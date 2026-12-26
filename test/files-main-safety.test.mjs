@@ -57,7 +57,7 @@ test('in-session replacement reports choose-again status and rechoosing the same
   const record = f.controls.history.add(historyInput(file));
   const oldCard = (await f.invoke('historyList'))[0].cardId;
   const moved = path.join(f.dir, 'original'); fs.renameSync(f.root, moved);
-  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'owned');
+  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.linkSync(path.join(moved, 'youtube', 'old.mp4'), file);
   assert.equal((await f.invoke('importToMediaPool', oldCard, 'active')).kind, 'invalid-card');
   await assert.rejects(f.invoke('workspaceStatus'), /choose.*folder again/i);
   await assert.rejects(f.invoke('cleanupWorkspace'), /choose.*folder again/i);
@@ -91,6 +91,8 @@ test('a remounted custom folder is recaptured through the same-folder chooser wi
   const record = f.controls.history.add({ ...historyInput(file), subtitle: { filePath: subtitle } });
   const moved = path.join(f.dir, 'unmounted'); fs.renameSync(chosen, moved);
   fs.cpSync(moved, chosen, { recursive: true });
+  // A true remount keeps the files themselves; only the folders are new.
+  for (const name of ['keep.mp4', 'keep.srt']) { fs.rmSync(path.join(chosen, 'youtube', name)); fs.linkSync(path.join(moved, 'youtube', name), path.join(chosen, 'youtube', name)); }
   assert.match((await f.invoke('downloadFolderStatus')).error ?? '', /choose.*folder again/i);
   assert.equal((await f.invoke('historyList')).find(hit => hit.id === record.id).available, false);
   await assert.rejects(f.invoke('cleanupWorkspace'), /choose.*folder again/i);

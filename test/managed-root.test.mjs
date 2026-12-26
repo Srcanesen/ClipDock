@@ -40,7 +40,7 @@ test('replacement fails closed in session but history survives a new session at 
   const legacy = JSON.parse(fs.readFileSync(path.join(dir, 'history.json'), 'utf8'));
   legacy.records[0].rootIdentity = { ...snapshot, directories: snapshot.directories.map(entry => ({ ...entry, birthtimeMs: 123 })) };
   fs.writeFileSync(path.join(dir, 'history.json'), JSON.stringify(legacy));
-  fs.renameSync(folder, path.join(dir, 'original')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'owned');
+  fs.renameSync(folder, path.join(dir, 'original')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.linkSync(path.join(dir, 'original', 'youtube', 'clip.mp4'), file);
   assert.throws(() => root.verify(), /Managed root.*safety check/);
   assert.equal(ledger.resolve(card), null);
   assert.equal(ManagedRoot.restore(snapshot).resolve(file), null);

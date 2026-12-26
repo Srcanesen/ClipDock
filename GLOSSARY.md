@@ -40,6 +40,8 @@ Domain terms used in code, tests and reviews. Use these names for modules and in
 
 **Anchored directory**: a directory within a managed root whose identity and intervening directories remain bound to that root. A replacement at the same pathname is a different directory.
 
+**Stored identity**: the inode and birth time (on Windows also the volume serial) that History and the crash journal keep for each file ClipDock published, recorded or relinked. A pathname grants no ownership: History, queue deletion, conversion retry and crash recovery delete or replace a file only while it still matches, and crash recovery removes a retry leftover only while the file History names matches too (the explicit workspace cleanup deletes every unprotected file and does not ask). A missing, malformed or unprovable identity keeps the file.
+
 **Card**: the main process's record for one downloaded artifact that the renderer may drag, transfer or delete, addressed by an opaque card id.
 
 **Download ownership ledger**: the main-process module that is the single entrance to a downloaded file's life. It owns cards, their subtitle companions, their history binding, History itself, the crash journal and its startup recovery, the retry of a failed conversion, the set of paths protected from cleanup, and the delete decision. The History and journal stores are its internal files.

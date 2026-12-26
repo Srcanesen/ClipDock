@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { canonicalMediaPath } from './path-boundary';
 import { ManagedRoot } from './managed-root';
-import { AnchoredDir, captureFile, removeOwned, verifyFile, type OwnedFile } from './safe-fs';
+import { AnchoredDir, captureFile, matchesStored, removeOwned, storedIdentity, verifyFile, type OwnedFile, type StoredIdentity } from './safe-fs';
 import { DownloadHistory, historySourceUrl, recordHistory, type HistoryInput, type HistoryRecord } from './history';
 import type { HistoryThumbnailOptions } from './history-thumbnails';
 import { PendingArtifacts } from './pending-artifacts';
@@ -77,12 +77,16 @@ export class DownloadLedger {
       if (step.phase === 'settled') { pending.remove(id); return; }
       if (step.phase === 'prepared') {
         const entry = pending.list().find(entry => entry.id === id);
-        if (entry?.kind === 'download') pending.put({ ...entry, path: step.path, requestedProfile: undefined, record: { ...entry.record, profile: step.profile } });
+        if (entry?.kind === 'download') {
+          // An unchanged path keeps its proof; converted output was published just now.
+          const identity = step.path === entry.path ? entry.identity : publishedIdentity(this.history.admitRoot(entry.trustedRoot), step.path);
+          pending.put({ ...entry, path: step.path, identity, requestedProfile: undefined, record: { ...entry.record, profile: step.profile } });
+        }
         return;
       }
       const root = step.root();
       if (root.resolve(step.path) !== step.path) throw new Error('Pending download failed the root check.');
-      pending.put({ id, kind: 'download', path: step.path, trustedRoot: root.verify(), record: { ...step.record, filePath: step.path, profile: 'original', subtitle: step.subtitlePath ? { filePath: step.subtitlePath } : undefined }, ...(step.profile !== 'original' ? { requestedProfile: step.profile } : {}) });
+      pending.put({ id, kind: 'download', path: step.path, trustedRoot: root.verify(), identity: publishedIdentity(root, step.path), subtitleIdentity: publishedIdentity(root, step.subtitlePath), record: { ...step.record, filePath: step.path, profile: 'original', subtitle: step.subtitlePath ? { filePath: step.subtitlePath } : undefined }, ...(step.profile !== 'original' ? { requestedProfile: step.profile } : {}) });
     });
   }
 
@@ -128,7 +132,9 @@ export class DownloadLedger {
       const ownedMedia = captureFile(dir, card.path);
       let ownedSubtitle: OwnedFile | undefined;
       try { if (card.subtitlePath) ownedSubtitle = captureFile(dir, card.subtitlePath); } catch { /* Unavailable companions grant no deletion authority. */ }
-      card = { ...card, ownedMedia, ownedSubtitle };
+      // A History entry's paths come from disk: only its record says which files are ClipDock's.
+      const owned = record ? this.history.owned(record.id) : undefined;
+      card = { ...card, ownedMedia: record ? owned?.media ?? undefined : ownedMedia, ownedSubtitle: record ? owned?.subtitle ?? undefined : ownedSubtitle };
     }
     const id = randomUUID(); this.cards.set(id, Object.freeze(card)); return id;
   }
@@ -188,7 +194,7 @@ export class DownloadLedger {
     if (failed && failedId === hit.record.id && !hit.record.preparationFailed && hit.record.profile === failed.profile && hit.trustedRoot) {
       // A replaced source moves every active alias, preserving opaque card ids.
       // Relinking leaves the failure marker in place and does not move active cards.
-      const media = captureFile(AnchoredDir.capture(hit.trustedRoot.verify(), hit.trustedRoot), hit.path);
+      const media = this.history.owned(hit.record.id)?.media ?? undefined;
       for (const [id, card] of this.cards) {
         if (card.passive) continue;
         if (card.path === failed.path) this.cards.set(id, Object.freeze({ ...card, path: hit.path, profile: hit.record.profile, historyId: card.historyId ? hit.record.id : undefined, ownedMedia: card.trustedRoot ? media : undefined }));
@@ -277,6 +283,18 @@ export class DownloadLedger {
   }
 }
 
+/** The identity of a file ClipDock has just published, for the journal. */
+function publishedIdentity(root: ManagedRoot | null, path: string | undefined): StoredIdentity | undefined {
+  try { return root && path ? storedIdentity(captureFile(AnchoredDir.capture(root.verify(), root), path)) : undefined; } catch { return undefined; }
+}
+
+/** The file at a journalled path, only while it is still the one the journal identified. */
+function journalledFile(root: ManagedRoot, path: string, identity: StoredIdentity | undefined): OwnedFile | null {
+  if (root.resolve(path) !== path) return null;
+  const file = captureFile(AnchoredDir.capture(root.verify(), root), path);
+  return matchesStored(file, identity) ? file : null;
+}
+
 /** Journal failures must never turn successful media work into a failure. */
 function journalAttempt(operation: () => void): void {
   try { operation(); } catch (error) { console.warn('ClipDock pending artifacts could not be updated.', error); }
@@ -298,15 +316,17 @@ export function recoverPendingArtifacts(history: DownloadHistory, pending: Pendi
           }
           verifyFile(media);
           const unconverted = entry.path === entry.record.filePath && entry.requestedProfile;
-          history.addRecovered({ ...entry.record, filePath: entry.path, subtitle, ...(unconverted ? { profile: 'original', preparationFailed: { profile: unconverted } } : entry.requestedProfile ? { profile: entry.requestedProfile, preparationFailed: undefined } : {}) }, root);
+          history.addRecovered({ ...entry.record, filePath: entry.path, subtitle, ...(unconverted ? { profile: 'original', preparationFailed: { profile: unconverted } } : entry.requestedProfile ? { profile: entry.requestedProfile, preparationFailed: undefined } : {}) }, root, entry);
         }
       } else {
         const hit = history.recoveryArtifact(entry.historyId);
         const root = hit?.trustedRoot;
-        const path = hit?.path === entry.outputPath ? entry.sourcePath : hit?.path === entry.sourcePath ? entry.outputPath : undefined;
-        if (root && path && path !== hit?.path && root.contains(path) && root.resolve(path) === path) {
-          const media = captureFile(AnchoredDir.capture(root.verify(), root), path);
-          history.deleteUnrecorded(path, root, history.resolveUsedPaths(), { media, subtitle: null });
+        const source = [entry.sourcePath, entry.sourceIdentity] as const, output = [entry.outputPath, entry.outputIdentity] as const;
+        // The file History does not name is the leftover. It goes only while the one History names is intact.
+        const [kept, leftover] = hit?.path === entry.outputPath ? [output, source] : hit?.path === entry.sourcePath ? [source, output] : [];
+        if (root && kept && leftover && kept[0] !== leftover[0] && journalledFile(root, ...kept)) {
+          const media = journalledFile(root, ...leftover);
+          if (media) history.deleteUnrecorded(media.path, root, history.resolveUsedPaths(), { media, subtitle: null });
         }
       }
       pending.remove(entry.id);
@@ -346,7 +366,7 @@ export function createHistoryPreparationHandlers(deps: {
     try {
       const prepared = await deps.prepareMedia({ jobId: run.jobId, inputPath: hit.path, allowedRoot: root, source, preserveSource: true, profile: record.preparationFailed.profile, subtitlePath: deps.history.resolveSubtitle(id)?.path, emit: event => emit({ id, percent: event.percent }) });
       if (prepared.filePath !== hit.path) output = captureFile(AnchoredDir.capture(root.verify(), root), prepared.filePath);
-      if (output) journalAttempt(() => deps.pendingArtifacts?.put({ id: run.jobId, kind: 'retry', historyId: id, sourcePath: hit.path, outputPath: output!.path }));
+      if (output) journalAttempt(() => deps.pendingArtifacts?.put({ id: run.jobId, kind: 'retry', historyId: id, sourcePath: hit.path, outputPath: output!.path, sourceIdentity: deps.history.mediaIdentity(id), outputIdentity: storedIdentity(output!) }));
       verifyFile(source);
       if (run.cancelled) throw new ProviderJobCancelledError('Conversion cancelled.');
       let next: (HistoryRecord & { originalKept?: true }) | null;

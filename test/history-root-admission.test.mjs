@@ -7,7 +7,7 @@ import { DownloadHistory } from '../dist/history.js';
 import { createHistoryPreparationHandlers, DownloadLedger } from '../dist/download-ledger.js';
 import { ManagedRoot } from '../dist/managed-root.js';
 import { claimDownloadFolder, defaultDownloadFolder } from '../dist/settings.js';
-import { historyInput } from './helpers/files-main.mjs';
+import { historyInput, identityOf } from './helpers/files-main.mjs';
 
 function fixture(t, kind) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'history-admission-')));
@@ -23,7 +23,7 @@ function fixture(t, kind) {
   const original = path.join(active.verify(), 'original.mp4'); fs.writeFileSync(original, 'original');
   const record = writer.add({ ...historyInput(original), preparationFailed: { profile: 'fast' } });
   const raw = JSON.parse(fs.readFileSync(store, 'utf8'));
-  Object.assign(raw.records[0], { trustedRoot: folder, filePath: file, fileName: 'victim.mp4' });
+  Object.assign(raw.records[0], { trustedRoot: folder, filePath: file, fileName: 'victim.mp4', identity: identityOf(file) });
   fs.writeFileSync(store, JSON.stringify(raw));
   const before = fs.readFileSync(store, 'utf8');
   const history = new DownloadHistory(store, active, () => null, undefined, fallback);

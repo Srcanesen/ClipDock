@@ -3,13 +3,14 @@
 import { existsSync, readFileSync, renameSync } from 'node:fs';
 import { basename, dirname, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { prepareDirectory, removeOwned, replaceOwned, writeExclusive, type AnchoredDir } from './safe-fs';
+import { prepareDirectory, removeOwned, replaceOwned, writeExclusive, type AnchoredDir, type StoredIdentity } from './safe-fs';
 import { safeHistorySource, supportedHistoryMediaPath, type HistoryInput } from './history';
 import { validatePinterestUrl } from './ytdlp-url';
 
+// Identities are not validated here: a missing or malformed one only means recovery keeps the file.
 export type PendingArtifact =
-  | { id: string; kind: 'download'; path: string; trustedRoot: string; record: HistoryInput; requestedProfile?: 'fast' | 'editing' }
-  | { id: string; kind: 'retry'; historyId: string; sourcePath: string; outputPath: string };
+  | { id: string; kind: 'download'; path: string; trustedRoot: string; record: HistoryInput; requestedProfile?: 'fast' | 'editing'; identity?: StoredIdentity; subtitleIdentity?: StoredIdentity }
+  | { id: string; kind: 'retry'; historyId: string; sourcePath: string; outputPath: string; sourceIdentity?: StoredIdentity; outputIdentity?: StoredIdentity };
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const path = (value: unknown): value is string => typeof value === 'string' && isAbsolute(value) && value.length <= 4096;

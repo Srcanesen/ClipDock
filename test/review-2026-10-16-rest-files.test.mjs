@@ -176,7 +176,10 @@ for (const replacement of ['regular file', 'destination symlink']) {
 test('history admits remounted files only after an explicit root selection', t => {
   const {base, dir} = fixture(t), media = path.join(dir, 'clip.mp4'); fs.writeFileSync(media, 'original');
   const history = new DownloadHistory(path.join(base, 'history.json'), dir), record = history.add(input(media));
-  fs.renameSync(dir, `${dir}-original`); fs.mkdirSync(dir); fs.writeFileSync(media, 'remounted');
+  fs.renameSync(dir, `${dir}-original`); fs.mkdirSync(dir);
+  // A true remount: the published file itself appears under a new folder identity. The old folder keeps a stand-in.
+  fs.renameSync(path.join(`${dir}-original`, 'clip.mp4'), media); fs.writeFileSync(media, 'remounted');
+  fs.writeFileSync(path.join(`${dir}-original`, 'clip.mp4'), 'original');
   assert.equal(history.delete(record.id, [], false, true).deleted, false);
   assert.equal(fs.readFileSync(media, 'utf8'), 'remounted');
   history.setManagedRoot(ManagedRoot.capture(dir));
@@ -207,7 +210,7 @@ test('explicit root selection admits history loaded while its volume was unavail
   const record = new DownloadHistory(store, dir).add(input(media));
   fs.renameSync(dir, `${dir}-unmounted`);
   const history = new DownloadHistory(store, dir);
-  fs.cpSync(`${dir}-unmounted`, dir, {recursive: true});
+  fs.mkdirSync(dir); fs.linkSync(path.join(`${dir}-unmounted`, 'clip.mp4'), media);
   history.setManagedRoot(ManagedRoot.capture(dir));
   assert.equal(history.delete(record.id, []).deleted, true); assert.equal(fs.existsSync(media), false);
   assert.equal(fs.readFileSync(path.join(`${dir}-unmounted`, 'clip.mp4'), 'utf8'), 'original');

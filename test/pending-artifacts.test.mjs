@@ -9,7 +9,7 @@ import { DownloadHistory } from '../dist/history.js';
 import { ManagedRoot } from '../dist/managed-root.js';
 import { createProviderDownloadHandlers } from '../dist/main-process.js';
 import { createHistoryPreparationHandlers, DownloadLedger, recoverPendingArtifacts } from '../dist/download-ledger.js';
-import { mainFixture, historyInput, deferred } from './helpers/files-main.mjs';
+import { mainFixture, historyInput, deferred, identityOf } from './helpers/files-main.mjs';
 import { providerIpcFixture } from './helpers/provider-ipc.mjs';
 import { claimDownloadFolder } from '../dist/settings.js';
 
@@ -195,7 +195,7 @@ test('recovery never adopts or deletes outside admitted roots, including symlink
   f.pending.put({ ...f.entry, id: 'outside', path: victim });
   f.pending.put({ ...f.entry, id: 'symlink', path: path.join(f.root.verify(), 'linked', 'victim.mp4') });
   const record = f.history.add({ ...historyInput(f.source), preparationFailed: { profile: 'fast' } });
-  f.pending.put({ id: 'retry-outside', kind: 'retry', historyId: record.id, sourcePath: f.source, outputPath: victim });
+  f.pending.put({ id: 'retry-outside', kind: 'retry', historyId: record.id, sourcePath: f.source, outputPath: victim, sourceIdentity: identityOf(f.source), outputIdentity: identityOf(victim) });
   recoverPendingArtifacts(f.history, f.pending);
   assert.equal(f.history.list().length, 1);
   assert.equal(fs.readFileSync(victim, 'utf8'), 'victim');
@@ -221,8 +221,9 @@ test('retry recovery preserves a source shared by another record and an output r
   const original = f.history.add({ ...historyInput(f.source), preparationFailed: { profile: 'fast' } });
   const shared = f.history.add(historyInput(f.source));
   f.history.replacePreparedArtifact(original.id, { filePath: f.output, profile: 'fast' });
-  f.pending.put({ id: 'post', kind: 'retry', historyId: original.id, sourcePath: f.source, outputPath: f.output });
-  f.pending.put({ id: 'pre', kind: 'retry', historyId: shared.id, sourcePath: f.source, outputPath: f.output });
+  const identities = { sourceIdentity: identityOf(f.source), outputIdentity: identityOf(f.output) };
+  f.pending.put({ id: 'post', kind: 'retry', historyId: original.id, sourcePath: f.source, outputPath: f.output, ...identities });
+  f.pending.put({ id: 'pre', kind: 'retry', historyId: shared.id, sourcePath: f.source, outputPath: f.output, ...identities });
   recoverPendingArtifacts(f.history, f.pending);
   assert.equal(fs.readFileSync(f.source, 'utf8'), 'source');
   assert.equal(fs.readFileSync(f.output, 'utf8'), 'prepared');
@@ -236,7 +237,8 @@ for (const artifact of ['media', 'subtitle']) {
     const used = f.history.add({ ...historyInput(f.source), subtitle: { filePath: subtitle } });
     f.history.noteResolveUse(f.source, 'import');
     const prepared = f.history.add(historyInput(f.output));
-    f.pending.put({ id: 'postcommit', kind: 'retry', historyId: prepared.id, sourcePath: artifact === 'media' ? f.source : subtitle, outputPath: f.output });
+    const retired = artifact === 'media' ? f.source : subtitle;
+    f.pending.put({ id: 'postcommit', kind: 'retry', historyId: prepared.id, sourcePath: retired, outputPath: f.output, sourceIdentity: identityOf(retired), outputIdentity: identityOf(f.output) });
     const restarted = new DownloadHistory(path.join(f.dir, 'history.json'), f.root); t.after(() => restarted.dispose());
     assert.equal(restarted.get(used.id).sentToResolve, true);
     recoverPendingArtifacts(restarted, new PendingArtifacts(f.file));
@@ -365,5 +367,95 @@ for (const mode of ['finished', 'failed', 'cancelled']) {
     assert.equal(fs.existsSync(f.output), mode === 'finished');
     assert.equal(fs.existsSync(f.source), mode !== 'finished');
     assert.equal(f.history.resolve(record.id).path, mode === 'finished' ? f.output : f.source);
+  });
+}
+
+/** Run a real crash, then let the test tamper with the disk before the next start. */
+async function restartAfterCrash(t, mode, tamper) {
+  const seen = {};
+  const f = await mainFixture(t, { setup({ root, userData }) {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', crashChild, mode, root, userData], { encoding: 'utf8' });
+    assert.equal(result.status, 74, result.stderr);
+    seen.source = path.join(root, 'youtube', 'source.mkv'); seen.output = path.join(root, 'youtube', 'prepared.mp4');
+    tamper(seen, path.join(userData, 'pending-artifacts.json'));
+  } });
+  const list = await f.invoke('historyList');
+  assert.deepEqual(new PendingArtifacts(path.join(f.userData, 'pending-artifacts.json')).list(), []);
+  return { f, list, ...seen };
+}
+const replaceFile = file => { fs.renameSync(file, `${file}.original`); fs.writeFileSync(file, 'UNRELATED USER FILE'); };
+const content = file => fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+
+// Before the commit History still names the source, so the output is the leftover; after it, the source is.
+// A leftover goes only while it and the file History names are both the journalled ones.
+const unchanged = () => {};
+const replaced = key => seen => replaceFile(seen[key]);
+const missing = key => seen => fs.unlinkSync(seen[key]);
+for (const [mode, change, tamper, expected] of [
+  ['retry-precommit', 'unchanged files', unchanged, { source: 'source', output: null }],
+  ['retry-precommit', 'a replaced output', replaced('output'), { source: 'source', output: 'UNRELATED USER FILE' }],
+  ['retry-precommit', 'a replaced source', replaced('source'), { source: 'UNRELATED USER FILE', output: 'prepared' }],
+  ['retry-precommit', 'a missing source', missing('source'), { source: null, output: 'prepared' }],
+  ['retry-postcommit', 'unchanged files', unchanged, { source: null, output: 'prepared' }],
+  ['retry-postcommit', 'a replaced source', replaced('source'), { source: 'UNRELATED USER FILE', output: 'prepared' }],
+  ['retry-postcommit', 'a replaced output', replaced('output'), { source: 'source', output: 'UNRELATED USER FILE' }],
+  ['retry-postcommit', 'a missing output', missing('output'), { source: 'source', output: null }],
+]) {
+  test(`${mode} crash with ${change}: recovery removes a leftover only beside an intact recorded file`, async t => {
+    const r = await restartAfterCrash(t, mode, tamper);
+    assert.equal(r.list.length, 1);
+    assert.deepEqual({ source: content(r.source), output: content(r.output) }, expected);
+    await r.f.controls.history.dispose();
+  });
+}
+
+for (const mode of ['retry-precommit', 'retry-postcommit']) {
+  test(`${mode} journal written without identities keeps both files`, async t => {
+    const r = await restartAfterCrash(t, mode, (_seen, journal) => {
+      const data = JSON.parse(fs.readFileSync(journal, 'utf8'));
+      for (const entry of data.entries) { delete entry.sourceIdentity; delete entry.outputIdentity; }
+      fs.writeFileSync(journal, JSON.stringify(data));
+    });
+    assert.deepEqual({ source: content(r.source), output: content(r.output) }, { source: 'source', output: 'prepared' });
+    await r.f.controls.history.dispose();
+  });
+}
+
+for (const [mode, key, bytes] of [['normal-original', 'source', 'source'], ['normal-prepared', 'output', 'prepared']]) {
+  for (const state of ['unchanged', 'replaced', 'journalled without identity']) {
+    test(`download recovered after a ${mode} crash, ${state}: History delete ${state === 'unchanged' ? 'deletes' : 'keeps'} the file`, async t => {
+      const r = await restartAfterCrash(t, mode, (seen, journal) => {
+        if (state === 'replaced') replaceFile(seen[key]);
+        if (state === 'journalled without identity') {
+          const data = JSON.parse(fs.readFileSync(journal, 'utf8'));
+          for (const entry of data.entries) delete entry.identity;
+          fs.writeFileSync(journal, JSON.stringify(data));
+        }
+      });
+      assert.equal(r.list.length, 1);
+      const result = await r.f.invoke('historyDelete', r.list[0].id);
+      assert.equal(result.deleted, state === 'unchanged');
+      assert.equal(result.removed, true);
+      assert.equal(content(r[key]), { unchanged: null, replaced: 'UNRELATED USER FILE', 'journalled without identity': bytes }[state]);
+      await r.f.controls.history.dispose();
+    });
+  }
+}
+
+for (const state of ['unchanged', 'replaced']) {
+  test(`recovered subtitle companion, ${state}, is deleted only when it is the journalled file`, async t => {
+    const f = fixture(t);
+    const subtitle = path.join(f.root.providerPath('youtube'), 'source.srt'); fs.writeFileSync(subtitle, 'captions');
+    const { filePath: _filePath, ...record } = historyInput(f.source);
+    new DownloadLedger(f.history, () => false, undefined, { pending: f.pending }).journal('job', { phase: 'downloaded', path: f.source, subtitlePath: subtitle, record, profile: 'original', root: () => f.root });
+    assert.deepEqual(f.pending.list()[0].subtitleIdentity, identityOf(subtitle));
+    if (state === 'replaced') replaceFile(subtitle);
+    const restarted = new DownloadHistory(path.join(f.dir, 'history.json'), f.root); t.after(() => restarted.dispose());
+    recoverPendingArtifacts(restarted, new PendingArtifacts(f.file));
+    const result = new DownloadLedger(restarted, () => false).deleteHistory(restarted.list()[0].id);
+    assert.equal(result.deleted, true);
+    assert.equal(fs.existsSync(f.source), false);
+    assert.equal(content(subtitle), state === 'unchanged' ? null : 'UNRELATED USER FILE');
+    assert.equal(result.warning, state === 'unchanged' ? undefined : 'Media deleted, but its subtitle could not be deleted.');
   });
 }

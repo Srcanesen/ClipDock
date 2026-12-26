@@ -13,7 +13,7 @@ import {createMainTransferHandlers, createProviderDownloadHandlers, resolveMainP
 import {ProviderJobCancelledError} from '../dist/provider-job.js';
 import {claimDownloadFolder} from '../dist/settings.js';
 import {cleanupWorkspace, inspectWorkspace} from '../dist/workspace.js';
-import {deferred, historyInput, mainFixture} from './helpers/files-main.mjs';
+import {deferred, historyInput, identityOf, mainFixture} from './helpers/files-main.mjs';
 import {createHarness} from './helpers/renderer-harness.mjs';
 
 const IN_USE = 'This file is being used by a transfer or conversion. Wait for it to finish.';
@@ -37,7 +37,7 @@ function fixture(t) {
   return {dir, root, store, journalFile, history, pending, ledger, file, open, disk};
 }
 const downloadEntry = (f, file, extra = {}) => ({id: 'download-crash', kind: 'download', path: file, trustedRoot: f.root.verify(), record: historyInput(file), ...extra});
-const retryEntry = (id, source, output, entryId = 'retry-crash') => ({id: entryId, kind: 'retry', historyId: id, sourcePath: source, outputPath: output});
+const retryEntry = (id, source, output, entryId = 'retry-crash') => ({id: entryId, kind: 'retry', historyId: id, sourcePath: source, outputPath: output, sourceIdentity: identityOf(source), outputIdentity: identityOf(output)});
 function replay(f, history = f.history) {
   recoverPendingArtifacts(history, new PendingArtifacts(f.journalFile));
   return new PendingArtifacts(f.journalFile).list();
@@ -63,7 +63,7 @@ for (const mode of ['unmarked', 'directory marker', 'wrong marker', 'symlink mar
     }
     const media = f.file('former.mkv', 'keep', folder);
     const record = f.history.add({...historyInput(media), preparationFailed: {profile: 'fast'}});
-    const stored = f.disk(); stored.records[0].managed = true; stored.records[0].trustedRoot = folder;
+    const stored = f.disk(); stored.records[0].managed = true; stored.records[0].trustedRoot = folder; stored.records[0].identity = identityOf(media);
     if (mode === 'symlink root') {
       const alias = path.join(f.dir, 'alias'); fs.symlinkSync(folder, alias);
       stored.records[0].trustedRoot = alias; stored.records[0].filePath = path.join(alias, 'former.mkv');
@@ -84,7 +84,7 @@ for (const mode of ['active', 'default', 'marked', 'marked nested']) {
     if (mode === 'marked nested') { folder = path.join(folder, 'nested'); fs.mkdirSync(folder); }
     if (mode.startsWith('marked')) claimDownloadFolder(ManagedRoot.capture(folder));
     const media = f.file('clip.mp4', 'owned', folder), record = f.history.add(historyInput(media));
-    const stored = f.disk(); stored.records[0].managed = true; stored.records[0].trustedRoot = folder; fs.writeFileSync(f.store, JSON.stringify(stored));
+    const stored = f.disk(); stored.records[0].managed = true; stored.records[0].trustedRoot = folder; stored.records[0].identity = identityOf(media); fs.writeFileSync(f.store, JSON.stringify(stored));
     const h = f.open(f.root, mode === 'default' ? folder : undefined);
     assert.equal(h.resolve(record.id)?.trustedRoot?.verify(), folder);
     assert.equal(h.delete(record.id, []).deleted, true); assert.equal(fs.existsSync(media), false);
@@ -93,7 +93,7 @@ for (const mode of ['active', 'default', 'marked', 'marked nested']) {
 test('A: a root absent at startup stays external until a later session after it returns', t => {
   const f = fixture(t), former = emptyRoot(path.join(f.dir, 'former')); claimDownloadFolder(former);
   const media = f.file('clip.mkv', 'keep', former.verify()); const r = f.history.add(historyInput(media));
-  const data = f.disk(); data.records[0].managed = true; data.records[0].trustedRoot = former.verify(); fs.writeFileSync(f.store, JSON.stringify(data));
+  const data = f.disk(); data.records[0].managed = true; data.records[0].trustedRoot = former.verify(); data.records[0].identity = identityOf(media); fs.writeFileSync(f.store, JSON.stringify(data));
   const folder = former.verify(), away = `${folder}.away`; fs.renameSync(folder, away);
   const h = f.open(), before = fs.readFileSync(f.store, 'utf8'); fs.renameSync(away, folder);
   assert.equal(h.resolve(r.id)?.trustedRoot, undefined); h.reuse(r.id);

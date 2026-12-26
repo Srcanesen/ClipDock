@@ -121,6 +121,31 @@ function verifiedFileStat(file: OwnedFile): BigIntStats {
 }
 export function verifyFile(file: OwnedFile): string { verifiedFileStat(file); return file.path; }
 
+/** What History and the crash journal keep to prove, after a restart, that a file is still
+ * the one ClipDock owned. Decimal strings keep 64-bit values exact in JSON. */
+export type StoredIdentity = Readonly<{dev: string; ino: string; birth: string}>;
+const integer = (value: unknown): value is string => typeof value === 'string' && /^-?\d{1,20}$/.test(value);
+/** A file system that cannot prove an identity yields none: no birth time, a zero inode, or
+ * the negative placeholder macOS exFAT gives an empty file. */
+export function parseIdentity(value: unknown): StoredIdentity | undefined {
+  const {dev, ino, birth} = (value ?? {}) as Partial<StoredIdentity>;
+  if (!integer(dev) || !integer(ino) || !integer(birth)) return undefined;
+  if (BigInt(birth) <= 0n || BigInt(ino) === 0n || (BigInt(ino) < 0n && process.platform !== 'win32')) return undefined;
+  return Object.freeze({dev, ino, birth});
+}
+export function storedIdentity(file: OwnedFile): StoredIdentity | undefined {
+  try {
+    const info = verifiedFileStat(file);
+    return parseIdentity({dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs)});
+  } catch (error) { if (error instanceof SafeFsError) return undefined; throw error; }
+}
+/** macOS can renumber an external or network volume between mounts, so only Windows compares the device. */
+export function matchesStored(file: OwnedFile, stored: unknown): boolean {
+  const expected = parseIdentity(stored), actual = expected && storedIdentity(file);
+  return !!expected && !!actual && actual.ino === expected.ino && actual.birth === expected.birth
+    && (actual.dev === expected.dev || process.platform !== 'win32');
+}
+
 export function verifyFileDescriptor(file: OwnedFile, fd: number): BigIntStats {
   const info = fstatSync(fd, {bigint: true});
   if (!info.isFile() || (!sameFile(file.identity, info)

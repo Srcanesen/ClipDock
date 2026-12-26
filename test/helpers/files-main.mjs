@@ -57,3 +57,5 @@ export async function mainFixture(t, options={}) {
 }
 export const historyInput=filePath=>({provider:'youtube',source:'https://www.youtube.com/watch?v=dQw4w9WgXcQ',filePath,assetId:null,title:'Clip',creator:null,profile:'original',quality:'best',mediaMode:'video',selection:null,automation:{provider:'youtube',source:'https://www.youtube.com/watch?v=dQw4w9WgXcQ',selection:null,chapters:[]}});
 export const download=f=>f.invoke('downloadYoutube','https://www.youtube.com/watch?v=dQw4w9WgXcQ','best','original','job',{mediaMode:'video',audioFormat:'wav',subtitles:false,subtitleLanguage:'en'});
+/** What the app stores to prove a file is still its own; undefined for a file that is not there. */
+export const identityOf=file=>{const info=fs.lstatSync(file,{bigint:true,throwIfNoEntry:false});return info&&{dev:String(info.dev),ino:String(info.ino),birth:String(info.birthtimeNs)};};
