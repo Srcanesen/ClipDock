@@ -4,10 +4,10 @@
 ClipDock, a DaVinci Resolve Studio Workflow Integration panel (Electron) that finds media on YouTube, social sites, Pinterest, Pexels and Pixabay, downloads it with yt-dlp, gallery-dl or HTTP, prepares it with ffmpeg, and imports it into the open Resolve project, bin and timeline. `AGENTS.md` holds the verification ladder; `GLOSSARY.md` holds the domain words.
 
 ## Already enforced: do not re-flag
-`npm test` (unit and integration suites, fake spawn and fake Resolve seams) and `npm run check` (build plus the shipped-surface rules that `npm run verify` prints: completed build, preload and IPC contract, path boundary, Electron and native-preview security, credential command, hygiene). `npm run test:resolve:headless` and `npm run test:resolve:e2e` cover the Resolve API surface and the download → prepare → import → timeline chain against real Resolve.
+`npm test` (unit and integration suites, fake spawn and fake Resolve seams) and `npm run check` (build plus the shipped-surface rules that `npm run verify` prints: completed build, preload and IPC contract, path boundary, Electron and native-preview security, credential command, hygiene). `npm run test:resolve:headless` and `npm run test:resolve:e2e` cover the Resolve API surface and the download → prepare → import → timeline chain against real Resolve. `npm run test:panel` clicks the built panel through its user flows (`-- --no-resolve` uses a fake host and may run while Resolve is open).
 
 ## Risk tiers
-- high: `scripts/install-plugin.mjs`, `scripts/lib/install-files.mjs`, `scripts/lib/process-owner.cjs`, `scripts/resolve-smoke/**`, `src/safe-fs.ts`, `src/path-boundary.ts`, `src/managed-root.ts`, `src/workspace.ts`, `src/file-lock.ts`, `src/history.ts`, `src/download-ledger.ts`, `src/pexels-credential.ts`, `src/preload.ts`, the Electron and native-preview setup in `src/main.ts`, `package.json` dependency changes.
+- high: `scripts/install-plugin.mjs`, `scripts/lib/install-files.mjs`, `scripts/lib/process-owner.cjs`, `scripts/resolve-smoke/**`, `scripts/panel-smoke/lib/**`, `scripts/panel-smoke/entry.cjs`, `scripts/panel-smoke/run.mjs`, `src/safe-fs.ts`, `src/path-boundary.ts`, `src/managed-root.ts`, `src/workspace.ts`, `src/file-lock.ts`, `src/history.ts`, `src/download-ledger.ts`, `src/pexels-credential.ts`, `src/preload.ts`, the Electron and native-preview setup in `src/main.ts`, `package.json` dependency changes.
 - low: docs only, with no code path changed.
 - normal: everything else.
 
