@@ -1726,6 +1726,8 @@ function renderSelection(): void {
 function selectManualRange(event?: Event): void {
   const start = (document.getElementById('range-in') as HTMLInputElement | null)?.value ?? '';
   const end = (document.getElementById('range-out') as HTMLInputElement | null)?.value ?? '';
+  const range = outputSession.range;
+  if (range.plan.mode !== 'manual' && start === range.inText && end === range.outText) return;
   outputSession.setManualRange(start, end, event?.type !== 'input');
   applyDetailOutput(); renderSelectionToolbar();
 }
