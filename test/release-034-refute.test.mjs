@@ -5,11 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {DownloadHistory} from '../dist/history.js';
-import {DownloadLedger} from '../dist/download-ledger.js';
+import {createHistoryPreparationHandlers, DownloadLedger, recoverPendingArtifacts} from '../dist/download-ledger.js';
 import {ManagedRoot} from '../dist/managed-root.js';
 import {PendingArtifacts} from '../dist/pending-artifacts.js';
 import {createEngineHost} from '../dist/engine-host.js';
-import {createHistoryPreparationHandlers, createMainTransferHandlers, createProviderDownloadHandlers, recoverPendingArtifacts, resolveMainProcessCard, serializeMediaPreparation} from '../dist/main-process.js';
+import {createMainTransferHandlers, createProviderDownloadHandlers, resolveMainProcessCard, serializeMediaPreparation} from '../dist/main-process.js';
 import {ProviderJobCancelledError} from '../dist/provider-job.js';
 import {claimDownloadFolder} from '../dist/settings.js';
 import {cleanupWorkspace, inspectWorkspace} from '../dist/workspace.js';
@@ -25,7 +25,7 @@ function fixture(t) {
   const root = ManagedRoot.prepare(path.join(dir, 'active'));
   const store = path.join(dir, 'data', 'history.json'), journalFile = path.join(dir, 'data', 'pending-artifacts.json');
   const history = new DownloadHistory(store, root), pending = new PendingArtifacts(journalFile);
-  const ledger = new DownloadLedger(history, () => false, () => new Set());
+  const ledger = new DownloadLedger(history, () => false, () => new Set(), {pending});
   const file = (name, bytes = 'source', folder = root.verify()) => {
     const target = path.join(folder, name); fs.mkdirSync(path.dirname(target), {recursive: true}); fs.writeFileSync(target, bytes); return target;
   };
@@ -222,7 +222,7 @@ function providerFixture(t, mode) {
   const handlers = createProviderDownloadHandlers({ffprobeAvailable: true, cancelMediaPreparation: () => {release.resolve(); return null;}, registerSubtitle: () => ({cardId: 'subtitle'}),
     youtube: {emit() {}, worker: {metadata: async () => ({id: 'dQw4w9WgXcQ', title: 'Clip', channel: 'Creator', duration: 10, chapters: []}), cancel() {release.resolve();},
       download: async () => { downloaded = f.file('download.mkv'); return {filePath: downloaded, fileName: 'download.mkv'}; }}},
-    completion: {pendingArtifacts: f.pending, artifactRoot: () => f.root, isSafeMediaFile: file => f.root.resolve(file) === file,
+    completion: {journal: (jobId, step) => f.ledger.journal(jobId, step), artifactRoot: () => f.root, isSafeMediaFile: file => f.root.resolve(file) === file,
       prepareMedia: async request => {
         entered.resolve(); await release.promise;
         if (mode === 'conversion failure') throw new Error('injected conversion failure');

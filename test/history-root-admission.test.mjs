@@ -4,10 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { DownloadHistory } from '../dist/history.js';
-import { DownloadLedger } from '../dist/download-ledger.js';
+import { createHistoryPreparationHandlers, DownloadLedger } from '../dist/download-ledger.js';
 import { ManagedRoot } from '../dist/managed-root.js';
 import { claimDownloadFolder, defaultDownloadFolder } from '../dist/settings.js';
-import { createHistoryPreparationHandlers } from '../dist/main-process.js';
 import { historyInput } from './helpers/files-main.mjs';
 
 function fixture(t, kind) {

@@ -7,7 +7,8 @@ import { spawnSync } from 'node:child_process';
 import { PendingArtifacts } from '../dist/pending-artifacts.js';
 import { DownloadHistory } from '../dist/history.js';
 import { ManagedRoot } from '../dist/managed-root.js';
-import { createHistoryPreparationHandlers, createProviderDownloadHandlers, recoverPendingArtifacts } from '../dist/main-process.js';
+import { createProviderDownloadHandlers } from '../dist/main-process.js';
+import { createHistoryPreparationHandlers, DownloadLedger, recoverPendingArtifacts } from '../dist/download-ledger.js';
 import { mainFixture, historyInput, deferred } from './helpers/files-main.mjs';
 import { providerIpcFixture } from './helpers/provider-ipc.mjs';
 import { claimDownloadFolder } from '../dist/settings.js';
@@ -82,11 +83,13 @@ import path from 'node:path';
 import { PendingArtifacts } from './dist/pending-artifacts.js';
 import { DownloadHistory } from './dist/history.js';
 import { ManagedRoot } from './dist/managed-root.js';
-import { createHistoryPreparationHandlers, createProviderDownloadHandlers } from './dist/main-process.js';
+import { createProviderDownloadHandlers } from './dist/main-process.js';
+import { createHistoryPreparationHandlers, DownloadLedger } from './dist/download-ledger.js';
 const [mode, folder, userData] = process.argv.slice(1);
 const root = ManagedRoot.prepare(folder);
 const history = new DownloadHistory(path.join(userData, 'download-history.json'), root);
 const pending = new PendingArtifacts(path.join(userData, 'pending-artifacts.json'));
+const ledger = new DownloadLedger(history, () => false, undefined, { pending });
 const source = path.join(root.providerPath('youtube'), 'source.mkv'); fs.writeFileSync(source, 'source');
 const output = path.join(root.providerPath('youtube'), 'prepared.mp4');
 const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
@@ -100,7 +103,7 @@ if (mode.startsWith('retry')) {
 } else {
   const api = createProviderDownloadHandlers({
     ffprobeAvailable: true, cancelMediaPreparation: () => null, registerSubtitle() {},
-    completion: { pendingArtifacts: pending, artifactRoot: () => root, isSafeMediaFile: file => !!root.resolve(file), refreshHistoryProject: async () => process.exit(74), recordHistory: input => ({ record: history.add(input) }), registerCard: () => 'card', prepareMedia: async () => { const result = await prepare(); fs.unlinkSync(source); return result; } },
+    completion: { journal: (jobId, step) => ledger.journal(jobId, step), artifactRoot: () => root, isSafeMediaFile: file => !!root.resolve(file), refreshHistoryProject: async () => process.exit(74), recordHistory: input => ({ record: history.add(input) }), registerCard: () => 'card', prepareMedia: async () => { const result = await prepare(); fs.unlinkSync(source); return result; } },
     youtube: { emit() {}, worker: { metadata: async () => ({ id: 'dQw4w9WgXcQ', title: 'Clip', channel: null, duration: 10, chapters: [] }), download: async () => ({ filePath: source, fileName: 'source.mkv' }), cancel: () => null } }, social: {}, pinterest: {}, pexels: {}, pixabay: {},
   });
   await api.youtube({ sender: {} }, url, 'best', mode === 'normal-prepared' ? 'fast' : 'original', 'crash', { mediaMode: 'video', audioFormat: 'm4a', subtitles: false, subtitleLanguage: 'en' });
@@ -261,9 +264,10 @@ test('one recovery failure is logged and does not prevent later entries', t => {
 function downloads(f, { refresh = async () => {}, prepare = async () => { throw new Error('fixture preparation failed'); }, record = input => ({ record: f.history.add(input) }) } = {}) {
   const observations = [];
   const put = f.pending.put.bind(f.pending); f.pending.put = entry => { put(entry); observations.push(new PendingArtifacts(f.file).list()); };
+  const ledger = new DownloadLedger(f.history, () => false, undefined, { pending: f.pending });
   const api = createProviderDownloadHandlers({
     ffprobeAvailable: true, cancelMediaPreparation: () => null, registerSubtitle() {},
-    completion: { pendingArtifacts: f.pending, artifactRoot: () => f.root, isSafeMediaFile: file => !!f.root.resolve(file), refreshHistoryProject: refresh, recordHistory: record, registerCard: () => 'card', prepareMedia: prepare },
+    completion: { journal: (jobId, step) => ledger.journal(jobId, step), artifactRoot: () => f.root, isSafeMediaFile: file => !!f.root.resolve(file), refreshHistoryProject: refresh, recordHistory: record, registerCard: () => 'card', prepareMedia: prepare },
     youtube: { emit() {}, worker: { metadata: async () => ({ id: 'dQw4w9WgXcQ', title: 'Clip', channel: null, duration: 10, chapters: [] }), download: async () => ({ filePath: f.source, fileName: 'source.mkv' }), cancel: () => null } }, social: {}, pinterest: {}, pexels: {}, pixabay: {},
   });
   const start = profile => api.youtube({ sender: {} }, f.entry.record.source, 'best', profile, 'job', { mediaMode: 'video', audioFormat: 'm4a', subtitles: false, subtitleLanguage: 'en' });

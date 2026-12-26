@@ -22,7 +22,7 @@ import { pathToFileURL } from 'node:url';
 const WorkflowIntegration = require('./WorkflowIntegration.node');
 
 import { IPC_CHANNELS, PLUGIN_ID } from './shared';
-import { recoverPendingArtifacts, createHistoryPreparationHandlers, serializeMediaPreparation, normalizeSearchOptions, isSafeMediaFile as isSafeMediaFileHelper, normalizePreviewBounds, registerMainTransferInvokeHandlers, SessionTransferCards, resolveMainProcessCard, createSensitiveIpcHandler as sensitiveHandler, discoverEnginePaths, applyDockIcon, runStartupSequence, youtubePreviewUrl, YOUTUBE_PREVIEW_REFERRER, type ArtifactCompletionDependencies, type MainIpcRegistrar, type PreviewBounds } from './main-process';
+import { serializeMediaPreparation, normalizeSearchOptions, isSafeMediaFile as isSafeMediaFileHelper, normalizePreviewBounds, registerMainTransferInvokeHandlers, SessionTransferCards, resolveMainProcessCard, createSensitiveIpcHandler as sensitiveHandler, discoverEnginePaths, applyDockIcon, runStartupSequence, youtubePreviewUrl, YOUTUBE_PREVIEW_REFERRER, type ArtifactCompletionDependencies, type MainIpcRegistrar, type PreviewBounds } from './main-process';
 import { createStatusProvider } from './status-provider';
 import { createTransfer, type TimelineAutomation } from './transfer';
 import { createSharedWorkflowIntegration } from './workflow-integration';
@@ -35,8 +35,6 @@ import { PixabayClient, safePixabayExternal } from './pixabay';
 import type { StockClient } from './stock';
 import { MacKeychainPexelsCredentialStore, PexelsCredentialStore, PEXELS_CREDENTIAL, PIXABAY_CREDENTIAL, type CredentialSource, type PexelsCredentialPersistence } from './pexels-credential';
 import { cleanupWorkspaceAsync, inspectWorkspaceAsync } from './workspace';
-import { DownloadHistory, historySourceUrl } from './history';
-import { PendingArtifacts } from './pending-artifacts';
 import { MEDIA_EXTENSIONS } from './media-extensions';
 import { loadDownloadFolder, claimDownloadFolder, saveDownloadFolder, defaultDownloadFolder } from './settings';
 
@@ -104,7 +102,6 @@ const transfer = createTransfer(workflowIntegration, PLUGIN_ID, {
 // It is loaded before the root-bound services below so every worker starts on
 // the selected folder; changing it later re-points those services (see
 // engineHost.changeFolder) without moving or deleting any existing files.
-const pendingArtifacts = new PendingArtifacts(path.join(app.getPath('userData'), 'pending-artifacts.json'));
 const settingsFile = path.join(app.getPath('userData'), 'clipdock-settings.json');
 const folderPreference = loadDownloadFolder(settingsFile, app.getPath('downloads'));
 let userSelectedFolder = folderPreference.userSelected;
@@ -137,11 +134,11 @@ async function refreshHistoryProject(): Promise<void> {
   catch { currentProjectName = null; currentProjectReadAt = null; }
 }
 
-// One shared completion-service dependency bundle: the card registry, history
-// store, project refresh, file validation, and media-prep runner are common to
+// One shared completion-service dependency bundle: the card registry, ledger,
+// project refresh, file validation, and media-prep runner are common to
 // every provider; only the provider event channel differs per handler.
 const completionDeps: Omit<ArtifactCompletionDependencies, 'emitCompleted'> = {
-  pendingArtifacts, artifactRoot: () => engineHost.operationRoot(),
+  journal: (jobId, step) => ledger.journal(jobId, step), artifactRoot: () => engineHost.operationRoot(),
   // Provider artifacts must remain under the root their active job used.
   isSafeMediaFile: (filePath) => engineHost.operationRoot().resolve(filePath) !== null,
   refreshHistoryProject,
@@ -189,15 +186,16 @@ const engineHost = createEngineHost({
   disposeCredential: async () => { await Promise.all([stockCredentials.pexels.dispose?.(), stockCredentials.pixabay.dispose?.()]); },
 });
 
-// History can consult the root while loading legacy records; capture it first.
-const history = new DownloadHistory(path.join(app.getPath('userData'), 'download-history.json'), activeRoot, () => currentProjectName, { tools: () => engineHost.ready() }, defaultDownloadFolder(app.getPath('downloads')));
-const ledger = new DownloadLedger(history, mediaInUse, () => engineHost.mediaPathsInUse());
-const historyPreparation = createHistoryPreparationHandlers({
-  history, pendingArtifacts,
+// History can consult the root while loading legacy records; the host above captured it.
+const ledger = DownloadLedger.open({
+  historyFile: path.join(app.getPath('userData'), 'download-history.json'),
+  journalFile: path.join(app.getPath('userData'), 'pending-artifacts.json'),
+  managedRoot: activeRoot, projectName: () => currentProjectName,
+  thumbnails: { tools: () => engineHost.ready() }, defaultFolder: defaultDownloadFolder(app.getPath('downloads')),
+  mediaInUse, mediaPathsInUse: () => engineHost.mediaPathsInUse(),
   prepareMedia: request => engineHost.prepareMedia(request),
   cancelMediaPreparation: jobId => mediaPreparation.cancel(jobId),
-  protectedPaths: () => ledger.protectedPaths(),
-  replaced: (id, preparedId) => { ledger.bindHistory(id, preparedId); },
+  operation: work => engineHost.operation(work),
 });
 
 // OS drag icon. macOS startDrag REQUIRES a non-empty icon; a 32x32 PNG data URL
@@ -452,24 +450,19 @@ function registerWorkspaceHandlers(): void {
 }
 
 function registerHistoryHandlers(): void {
-  ipcMain.handle(IPC_CHANNELS.historyRetryPreparation, createSensitiveIpcHandler(requireTrustedSender, async (event, id: unknown) => {
-    ledger.bindHistory(id);
-    return engineHost.operation(() => historyPreparation.retryPreparation(id, update => sendProviderEvent(event, IPC_CHANNELS.historyPreparationProgress, update)));
-  }));
-  ipcMain.handle(IPC_CHANNELS.historyCancelPreparation, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => historyPreparation.cancelPreparation(id)));
-  ipcMain.handle(IPC_CHANNELS.historyList, createSensitiveIpcHandler(requireTrustedSender, async (_event, cardId?: unknown) => {
-    return ledger.listHistory(cardId).map(record => ({ ...record, preparing: historyPreparation.isPreparing(record.id) }));
-  }, 'immediate'));
+  ipcMain.handle(IPC_CHANNELS.historyRetryPreparation, createSensitiveIpcHandler(requireTrustedSender, async (event, id: unknown) => ledger.retryConversion(id, update => sendProviderEvent(event, IPC_CHANNELS.historyPreparationProgress, update))));
+  ipcMain.handle(IPC_CHANNELS.historyCancelPreparation, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => ledger.cancelConversion(id)));
+  ipcMain.handle(IPC_CHANNELS.historyList, createSensitiveIpcHandler(requireTrustedSender, async (_event, cardId?: unknown) => ledger.listHistory(cardId), 'immediate'));
   ipcMain.handle(IPC_CHANNELS.queueDelete, createSensitiveIpcHandler(requireTrustedSender, async (_event, cardId: unknown) => ledger.deleteCard(cardId)));
-  ipcMain.handle(IPC_CHANNELS.historyThumbnail, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => history.thumbnail(id), 'immediate'));
+  ipcMain.handle(IPC_CHANNELS.historyThumbnail, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => ledger.thumbnail(id), 'immediate'));
   ipcMain.handle(IPC_CHANNELS.historyClear, createSensitiveIpcHandler(requireTrustedSender, async () => ledger.clearHistory(), 'immediate'));
   ipcMain.handle(IPC_CHANNELS.historyReuse, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => engineHost.operation(async () => { await refreshHistoryProject(); return ledger.reuseHistory(id); })));
-  ipcMain.handle(IPC_CHANNELS.historyReveal, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const hit = history.resolve(id); if (!hit) return false; sessionTransferCards.noteExposed(hit.path); shell.showItemInFolder(hit.path); return true; }));
+  ipcMain.handle(IPC_CHANNELS.historyReveal, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const hit = ledger.resolveHistory(id); if (!hit) return false; sessionTransferCards.noteExposed(hit.path); shell.showItemInFolder(hit.path); return true; }));
   // Subtitle companions resolve only in main; the renderer gets a boolean, never a path.
-  ipcMain.handle(IPC_CHANNELS.historyRevealSubtitle, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const hit = history.resolveSubtitle(id); if (!hit) return false; sessionTransferCards.noteExposed(hit.path); shell.showItemInFolder(hit.path); return true; }));
-  ipcMain.handle(IPC_CHANNELS.historySource, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const record = history.get(id); if (!record) return false; const source = historySourceUrl(record.provider, record.source); if (!source) return false; try { await shell.openExternal(source); return true; } catch { return false; } }));
-  ipcMain.handle(IPC_CHANNELS.historyCopy, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const hit = history.resolve(id); if (!hit) return false; sessionTransferCards.noteExposed(hit.path); clipboard.writeText(hit.path); return true; }));
-  ipcMain.handle(IPC_CHANNELS.historyRelink, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { if (typeof id !== 'string') return null; const result = mainWindow ? await dialog.showOpenDialog(mainWindow, { filters: [{ name: 'Supported media', extensions: RELINK_EXTENSIONS }], properties: ['openFile'] }) : await dialog.showOpenDialog({ filters: [{ name: 'Supported media', extensions: RELINK_EXTENSIONS }], properties: ['openFile'] }); return result.canceled || !result.filePaths[0] ? null : history.relink(id, result.filePaths[0]); }));
+  ipcMain.handle(IPC_CHANNELS.historyRevealSubtitle, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const hit = ledger.resolveSubtitle(id); if (!hit) return false; sessionTransferCards.noteExposed(hit.path); shell.showItemInFolder(hit.path); return true; }));
+  ipcMain.handle(IPC_CHANNELS.historySource, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const source = ledger.sourceUrl(id); if (!source) return false; try { await shell.openExternal(source); return true; } catch { return false; } }));
+  ipcMain.handle(IPC_CHANNELS.historyCopy, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const hit = ledger.resolveHistory(id); if (!hit) return false; sessionTransferCards.noteExposed(hit.path); clipboard.writeText(hit.path); return true; }));
+  ipcMain.handle(IPC_CHANNELS.historyRelink, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { if (typeof id !== 'string') return null; const result = mainWindow ? await dialog.showOpenDialog(mainWindow, { filters: [{ name: 'Supported media', extensions: RELINK_EXTENSIONS }], properties: ['openFile'] }) : await dialog.showOpenDialog({ filters: [{ name: 'Supported media', extensions: RELINK_EXTENSIONS }], properties: ['openFile'] }); return result.canceled || !result.filePaths[0] ? null : ledger.relink(id, result.filePaths[0]); }));
   ipcMain.handle(IPC_CHANNELS.historyDelete, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => {
     return ledger.deleteHistory(id);
   }));
@@ -580,7 +573,7 @@ app.whenReady().then(() => {
   // One panel process per persistent store also prevents cross-process workspace cleanup during a live download.
   const instanceApp = app as typeof app & { requestSingleInstanceLock(): boolean };
   if (!instanceApp.requestSingleInstanceLock()) { app.quit(); return; }
-  recoverPendingArtifacts(history, pendingArtifacts);
+  ledger.recover();
   applyDockIcon(app.dock, path.join(__dirname, 'icons', 'dock-icon.png'));
   runStartupSequence({
     registerHandlers: () => {
@@ -617,7 +610,7 @@ app.on('before-quit', (event) => {
   quitPending = true;
   shutdown.beginShutdown('window-quit');
   closeYoutubePreview('closed', false);
-  void historyPreparation.shutdown().then(() => Promise.allSettled([engineHost.dispose(), history.dispose()])).finally(() => {
+  void ledger.shutdown(() => engineHost.dispose()).finally(() => {
     try { WorkflowIntegration.CleanUp(); } catch { /* best-effort cleanup */ }
     quitReady = true;
     app.quit();

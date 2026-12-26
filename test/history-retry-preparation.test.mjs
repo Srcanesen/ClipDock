@@ -10,7 +10,7 @@ import { createHarness } from './helpers/renderer-harness.mjs';
 
 const require = createRequire(import.meta.url);
 const { DownloadHistory } = require('../dist/history.js');
-const { DownloadLedger } = require('../dist/download-ledger.js');
+const { createHistoryPreparationHandlers, DownloadLedger } = require('../dist/download-ledger.js');
 const { createMediaPrep } = require('../dist/media-prep.js');
 const mainProcess = require('../dist/main-process.js');
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -42,7 +42,7 @@ function fixture(t, { marked = true, mode = 'success', profile = 'fast' } = {}) 
   } });
   const ledger = new DownloadLedger(history, () => worker.isActive());
   t.after(async () => { await worker.dispose(); await history.dispose(); rmSync(temp, { recursive: true, force: true }); });
-  const controller = () => mainProcess.createHistoryPreparationHandlers({ history, prepareMedia: worker.prepare, cancelMediaPreparation: worker.cancel, replaced: id => ledger.bindHistory(id) });
+  const controller = () => createHistoryPreparationHandlers({ history, prepareMedia: worker.prepare, cancelMediaPreparation: worker.cancel, replaced: id => ledger.bindHistory(id) });
   return { temp, managed, file, store, history, record, worker, ledger, events, calls, controller, emit: event => events.push(event), release: () => release(), wait: async () => { for (let i = 0; i < 50 && !release; i++) await tick(); assert.equal(typeof release, 'function'); } };
 }
 
@@ -316,7 +316,7 @@ test('retry shutdown marks published work cancelled synchronously, drains cleanu
   const f = fixture(t); let published, release;
   const reached = new Promise(resolve => { published = resolve; });
   const gate = new Promise(resolve => { release = resolve; });
-  const api = mainProcess.createHistoryPreparationHandlers({
+  const api = createHistoryPreparationHandlers({
     history: f.history,
     prepareMedia: async request => { const prepared = await f.worker.prepare(request); published(); await gate; return prepared; },
     cancelMediaPreparation: f.worker.cancel,
@@ -337,7 +337,7 @@ test('a direct retry refreshes active and passive card profiles without deleting
   const f = fixture(t); const passive = f.ledger.listHistory()[0].cardId;
   assert.equal(f.ledger.resolve(passive).profile, 'original');
   const reused = f.ledger.reuseHistory(f.record.id);
-  const api = mainProcess.createHistoryPreparationHandlers({ history: f.history,
+  const api = createHistoryPreparationHandlers({ history: f.history,
     prepareMedia: async () => ({ filePath: f.file, fileName: path.basename(f.file), action: 'direct' }),
     cancelMediaPreparation: f.worker.cancel, replaced: id => f.ledger.bindHistory(id),
   });
@@ -423,7 +423,7 @@ for (const reason of ['shared History file', 'protected path']) test(`retry pres
   const card = reason === 'protected path' ? f.ledger.reuseHistory(f.record.id) : null;
   if (reason === 'shared History file') f.history.add({ ...metadata, filePath: f.file });
   const count = f.history.list().length;
-  const api = mainProcess.createHistoryPreparationHandlers({ history: f.history, prepareMedia: f.worker.prepare, cancelMediaPreparation: f.worker.cancel,
+  const api = createHistoryPreparationHandlers({ history: f.history, prepareMedia: f.worker.prepare, cancelMediaPreparation: f.worker.cancel,
     protectedPaths: () => reason === 'protected path' ? [f.file] : [], replaced: (id, preparedId) => f.ledger.bindHistory(id, preparedId) });
   assert.deepEqual(await api.retryPreparation(f.record.id), { cancelled: false, profile: 'fast', originalKept: true });
   assert.equal(f.history.list().length, count + 1); assert.equal(f.history.resolve(f.record.id).path, f.file);
@@ -481,7 +481,7 @@ test('a post-save public projection failure preserves the committed artifact and
 test('a post-save exception during a retained-source addition preserves both committed records and files', async t => {
   const f = fixture(t); const save = f.history.save.bind(f.history);
   t.mock.method(f.history, 'save', () => { save(); throw new Error('after durable save'); });
-  const api = mainProcess.createHistoryPreparationHandlers({ history: f.history, prepareMedia: f.worker.prepare, cancelMediaPreparation: f.worker.cancel,
+  const api = createHistoryPreparationHandlers({ history: f.history, prepareMedia: f.worker.prepare, cancelMediaPreparation: f.worker.cancel,
     protectedPaths: () => [f.file], replaced: (id, preparedId) => f.ledger.bindHistory(id, preparedId) });
   assert.deepEqual(await api.retryPreparation(f.record.id), { cancelled: false, profile: 'fast', originalKept: true });
   assert.equal(f.history.list().length, 2); assert.equal(f.history.resolve(f.record.id).path, f.file);
@@ -493,7 +493,7 @@ test('a refused direct retry cannot mistake another record for its own successfu
   const f = fixture(t); f.history.add({ ...metadata, filePath: f.file, profile: 'fast' });
   const before = readFileSync(f.store, 'utf8'); const { tryAcquireFileLock } = require('../dist/file-lock.js');
   const lock = tryAcquireFileLock(`${f.store}.lock`); assert.ok(lock);
-  const api = mainProcess.createHistoryPreparationHandlers({ history: f.history,
+  const api = createHistoryPreparationHandlers({ history: f.history,
     prepareMedia: async () => ({ filePath: f.file, fileName: path.basename(f.file), action: 'direct' }), cancelMediaPreparation: f.worker.cancel, replaced() {} });
   try { await assert.rejects(api.retryPreparation(f.record.id), /locked by another writer/); } finally { lock.release(); }
   assert.equal(readFileSync(f.store, 'utf8'), before); assert.deepEqual(f.history.get(f.record.id).preparationFailed, { profile: 'fast' });
@@ -506,7 +506,7 @@ test('an in-use original keeps every existing ledger reference when its prepared
   const root = f.history.resolve(f.record.id).trustedRoot;
   const alias = f.ledger.register({ path: f.file, historyId: f.record.id }, root);
   const external = f.ledger.registerExternal(f.file);
-  const api = mainProcess.createHistoryPreparationHandlers({ history: f.history, prepareMedia: f.worker.prepare, cancelMediaPreparation: f.worker.cancel,
+  const api = createHistoryPreparationHandlers({ history: f.history, prepareMedia: f.worker.prepare, cancelMediaPreparation: f.worker.cancel,
     protectedPaths: () => f.ledger.protectedPaths(), replaced: (id, preparedId) => f.ledger.bindHistory(id, preparedId) });
   assert.deepEqual(await api.retryPreparation(f.record.id), { cancelled: false, profile: 'fast', originalKept: true });
   for (const id of [passive, reused.cardId, alias, external]) assert.equal(f.ledger.resolve(id).path, f.file);

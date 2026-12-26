@@ -5,59 +5,20 @@
 
 import { searchOrientation, type ORIENTATION_SUPPORT, type SearchOptions } from './renderer-state/search-session';
 import { SHARE_ENV, Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { randomUUID } from 'node:crypto';
 import {dirname} from 'node:path';
 import { isSafeMediaFile as pathIsSafeMediaFile } from './path-boundary';
 import {PIN_ID, validatePinterestUrl, validateSocialUrl} from './ytdlp-url';
 import type {createMediaPrep, MediaPrepEvent} from './media-prep';
 import type {PinterestMetadata, TargetBin, TimelinePlacement, MediaProfile, YoutubeDownloadOptions} from './shared';
-import type {DownloadHistory, HistoryInput, HistoryRecord} from './history';
-import type {DownloadLedger} from './download-ledger';
+import type {HistoryInput, HistoryRecord} from './history';
+import type {DownloadLedger, JournalStep} from './download-ledger';
 import {ManagedRoot} from './managed-root';
-import { AnchoredDir, captureFile, removeOwned, verifyFile, type OwnedFile } from './safe-fs';
+import type { OwnedFile } from './safe-fs';
 import {ProviderJobRejectedError, ProviderJobRunner, ProviderJobCancelledError, ProviderJobFailureError, requireFfprobe, type ProviderJobContext} from './provider-job';
 import type {TimelineAutomation, Transfer, TransferResult} from './transfer';
 import type {DownloadEvent, DownloadOptions, Quality, YtdlpWorker} from './ytdlp';
 import {PINTEREST_OPAQUE_VIDEO_ERROR, type GalleryDlWorker, type PinterestDownloadEvent} from './gallerydl';
 import type {StockAsset, StockClient, StockEvent} from './stock';
-import type { PendingArtifacts } from './pending-artifacts';
-
-/** Journal failures must never turn successful media work into a failure. */
-function journalAttempt(operation: () => void): void {
-  try { operation(); } catch (error) { console.warn('ClipDock pending artifacts could not be updated.', error); }
-}
-
-/** Synchronous startup replay runs before History IPC or the panel is available. */
-export function recoverPendingArtifacts(history: DownloadHistory, pending: PendingArtifacts): void {
-  for (const entry of pending.list()) {
-    try {
-      if (entry.kind === 'download') {
-        const root = history.admitRoot(entry.trustedRoot);
-        if (root && root.contains(entry.path) && root.resolve(entry.path) === entry.path && !history.hasPath(entry.path)) {
-          const directory = AnchoredDir.capture(root.verify(), root);
-          const media = captureFile(directory, entry.path);
-          const companion = entry.record.subtitle?.filePath;
-          let subtitle: HistoryInput['subtitle'];
-          if (companion && root.contains(companion) && root.resolve(companion) === companion) {
-            verifyFile(captureFile(directory, companion)); subtitle = { filePath: companion };
-          }
-          verifyFile(media);
-          const unconverted = entry.path === entry.record.filePath && entry.requestedProfile;
-          history.addRecovered({ ...entry.record, filePath: entry.path, subtitle, ...(unconverted ? { profile: 'original', preparationFailed: { profile: unconverted } } : entry.requestedProfile ? { profile: entry.requestedProfile, preparationFailed: undefined } : {}) }, root);
-        }
-      } else {
-        const hit = history.recoveryArtifact(entry.historyId);
-        const root = hit?.trustedRoot;
-        const path = hit?.path === entry.outputPath ? entry.sourcePath : hit?.path === entry.sourcePath ? entry.outputPath : undefined;
-        if (root && path && path !== hit?.path && root.contains(path) && root.resolve(path) === path) {
-          const media = captureFile(AnchoredDir.capture(root.verify(), root), path);
-          history.deleteUnrecorded(path, root, history.resolveUsedPaths(), { media, subtitle: null });
-        }
-      }
-      pending.remove(entry.id);
-    } catch (error) { console.warn(`ClipDock pending artifact recovery failed (${entry.id}).`, error); }
-  }
-}
 
 /** Own the entire admitted operation, including provider preflight and host waits. */
 export class ManagedOperations {
@@ -396,7 +357,8 @@ export interface CompletionPrepareRequest {
 }
 
 export interface ArtifactCompletionDependencies {
-  pendingArtifacts?: PendingArtifacts;
+  /** Ledger crash journal; it never throws into the media work. */
+  journal?: (jobId: string, step: JournalStep) => void;
   artifactRoot?: () => ManagedRoot;
   /** Re-validate the final artifact exactly like the card registry does. */
   isSafeMediaFile(filePath: string): boolean;
@@ -468,7 +430,7 @@ export function createArtifactCompletionService(deps: ArtifactCompletionDependen
         try { job.owned(request.artifact.filePath); } catch { return; }
         const {record} = deps.recordHistory({...history, filePath: request.artifact.filePath, profile: 'original', preparationFailed: request.prepare ? { profile: request.prepare.profile } : undefined, subtitle: undefined});
         if (record) {
-          journalAttempt(() => deps.pendingArtifacts?.remove(`download-${jobId}`));
+          deps.journal?.(jobId, { phase: 'settled' });
           job.retain(request.artifact.filePath);
           failure.message += ' The original download was kept in History.';
         }
@@ -490,7 +452,7 @@ export function createArtifactCompletionService(deps: ArtifactCompletionDependen
     const commit = () => {
       if (!request.job) bindSubtitle();
       const historyResult = deps.recordHistory({...history, filePath: final.filePath, profile: final.profile});
-      if (historyResult.record) journalAttempt(() => deps.pendingArtifacts?.remove(`download-${jobId}`));
+      if (historyResult.record) deps.journal?.(jobId, { phase: 'settled' });
       if (historyResult.record) retainReferences();
       let warning = final.warning;
       if (historyResult.warning) warning = warningWith(warning, historyResult.warning);
@@ -561,83 +523,6 @@ export function serializeMediaPreparation(worker: ReturnType<typeof createMediaP
     return disposal;
   }
   return { prepare, cancel, dispose, isActive: () => !!current || waiting.length > 0 || worker.isActive() };
-}
-
-/** Retry a retained source using the same preparation worker and shutdown lifecycle as downloads. */
-export function createHistoryPreparationHandlers(deps: {
-  history: DownloadHistory;
-  pendingArtifacts?: PendingArtifacts;
-  prepareMedia: (request: Parameters<ReturnType<typeof createMediaPrep>['prepare']>[0] & { subtitlePath?: string }) => ReturnType<ReturnType<typeof createMediaPrep>['prepare']>;
-  cancelMediaPreparation: ReturnType<typeof createMediaPrep>['cancel'];
-  protectedPaths?: () => Iterable<string>;
-  replaced: (id: string, preparedId?: string) => void;
-}) {
-  const active = new Map<string, { jobId: string; cancelled: boolean; done: Promise<void> }>();
-  let shuttingDown = false;
-  let shutdownPromise: Promise<void> | undefined;
-  const validId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(id);
-  async function retryPreparation(id: unknown, emit: (event: { id: string; percent: number | null }) => void = () => undefined): Promise<{ cancelled: true } | { cancelled: false; profile: Exclude<MediaProfile, 'original'>; originalKept?: true }> {
-    if (!validId(id)) throw new Error('Invalid history record ID.');
-    if (shuttingDown) throw new ProviderJobRejectedError('disposed', 'History conversion is shut down.');
-    if (active.has(id)) throw new ProviderJobRejectedError('busy', 'Conversion is already running for this item.');
-    const record = deps.history.get(id);
-    if (!record?.preparationFailed) throw new Error('This item has no failed conversion to retry.');
-    const hit = deps.history.resolve(id);
-    if (!hit?.trustedRoot) throw new Error('Retry conversion requires an existing managed file.');
-    const root = hit.trustedRoot;
-    const source = captureFile(AnchoredDir.capture(root.verify(), root), hit.path);
-    const release = deps.history.holdPreparation(id);
-    let finish!: () => void;
-    const done = new Promise<void>(resolve => { finish = resolve; });
-    const run = { jobId: `history-${randomUUID()}`, cancelled: false, done };
-    active.set(id, run);
-    let output: OwnedFile | undefined;
-    try {
-      const prepared = await deps.prepareMedia({ jobId: run.jobId, inputPath: hit.path, allowedRoot: root, source, preserveSource: true, profile: record.preparationFailed.profile, subtitlePath: deps.history.resolveSubtitle(id)?.path, emit: event => emit({ id, percent: event.percent }) });
-      if (prepared.filePath !== hit.path) output = captureFile(AnchoredDir.capture(root.verify(), root), prepared.filePath);
-      if (output) journalAttempt(() => deps.pendingArtifacts?.put({ id: run.jobId, kind: 'retry', historyId: id, sourcePath: hit.path, outputPath: output!.path }));
-      verifyFile(source);
-      if (run.cancelled) throw new ProviderJobCancelledError('Conversion cancelled.');
-      let next: (HistoryRecord & { originalKept?: true }) | null;
-      try { next = deps.history.replacePreparedArtifact(id, { filePath: prepared.filePath, profile: record.preparationFailed.profile }, deps.protectedPaths?.() ?? []); }
-      catch (error) {
-        // A durable commit can precede a failing cache/public projection step.
-        const original = deps.history.get(id);
-        const committed = original && !original.preparationFailed ? deps.history.list().find(candidate => candidate.profile === record.preparationFailed!.profile && !candidate.preparationFailed && deps.history.resolve(candidate.id)?.path === prepared.filePath) : undefined;
-        if (!committed) throw error;
-        next = { ...committed, ...(committed.id !== id ? { originalKept: true as const } : {}) };
-      }
-      if (!next) throw new Error('History item could not be updated.');
-      // The saved record now owns the prepared output. Cleanup cannot roll back that commit.
-      const converted = output; output = undefined;
-      try { deps.replaced(id, next.id); } catch { /* The next History listing retries the ledger binding. */ }
-      if (converted && !next.originalKept) { try { removeOwned(source); } catch { /* Preserve the source if safe cleanup is no longer possible. */ } }
-      journalAttempt(() => deps.pendingArtifacts?.remove(run.jobId));
-      return { cancelled: false, profile: record.preparationFailed.profile, ...(next.originalKept ? { originalKept: true } : {}) };
-    } catch (error) {
-      if (output) removeOwned(output);
-      if (error instanceof ProviderJobCancelledError) return { cancelled: true };
-      throw error;
-    } finally { journalAttempt(() => deps.pendingArtifacts?.remove(run.jobId)); active.delete(id); release(); finish(); }
-  }
-  async function cancelPreparation(id: unknown): Promise<boolean> {
-    if (!validId(id)) throw new Error('Invalid history record ID.');
-    const run = active.get(id);
-    if (!run) return false;
-    run.cancelled = true;
-    await deps.cancelMediaPreparation(run.jobId);
-    return true;
-  }
-  function shutdown(): Promise<void> {
-    if (shutdownPromise) return shutdownPromise;
-    shuttingDown = true;
-    const runs = [...active.values()];
-    // Mark every continuation cancelled before yielding or disposing the worker.
-    const cancellations = [...active.keys()].map(id => cancelPreparation(id));
-    shutdownPromise = Promise.allSettled(cancellations).then(async () => { await Promise.all(runs.map(run => run.done)); });
-    return shutdownPromise;
-  }
-  return { retryPreparation, cancelPreparation, shutdown, isPreparing: (id: string) => active.has(id) };
 }
 
 // ---- Provider download orchestration seam ---------------------------------
@@ -717,12 +602,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
   };
   const registerDownload = (job: ProviderJobContext, jobId: string, artifact: {filePath: string; subtitlePath?: string}, record: Omit<HistoryInput, 'filePath'>, profile: MediaProfile) => {
     registerArtifact(job, artifact);
-    journalAttempt(() => {
-      if (!deps.completion.pendingArtifacts) return;
-      const root = deps.completion.artifactRoot!();
-      if (root.resolve(artifact.filePath) !== artifact.filePath) throw new Error('Pending download failed the root check.');
-      deps.completion.pendingArtifacts.put({ id: `download-${jobId}`, kind: 'download', path: artifact.filePath, trustedRoot: root.verify(), record: { ...record, filePath: artifact.filePath, profile: 'original', subtitle: artifact.subtitlePath ? { filePath: artifact.subtitlePath } : undefined }, ...(profile !== 'original' ? { requestedProfile: profile } : {}) });
-    });
+    deps.completion.journal?.(jobId, { phase: 'downloaded', path: artifact.filePath, subtitlePath: artifact.subtitlePath, record, profile, root: () => deps.completion.artifactRoot!() });
   };
   async function runJob(
     jobId: string,
@@ -742,10 +622,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
         () => deps.cancelMediaPreparation(request.jobId),
         prepared => {
           registerArtifact(job, prepared);
-          journalAttempt(() => {
-            const entry = deps.completion.pendingArtifacts?.list().find(entry => entry.id === `download-${jobId}`);
-            if (entry?.kind === 'download') deps.completion.pendingArtifacts!.put({ ...entry, path: prepared.filePath, requestedProfile: undefined, record: { ...entry.record, profile: request.profile } });
-          });
+          deps.completion.journal?.(jobId, { phase: 'prepared', path: prepared.filePath, profile: request.profile });
         }),
       refreshHistoryProject: () => {
         job.check();
@@ -761,7 +638,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
     })), {
       ...admission,
       terminal: outcome => {
-        journalAttempt(() => deps.completion.pendingArtifacts?.remove(`download-${jobId}`));
+        deps.completion.journal?.(jobId, { phase: 'settled' });
         if (outcome.state !== 'completed') {
           if (outcome.state === 'failed' && !(outcome.error instanceof ProviderJobFailureError && outcome.error.notify)) return;
           emit({jobId, state: outcome.state, percent: null, message: outcome.state === 'cancelled' ? outcome.error.terminalMessage : outcome.error.message});

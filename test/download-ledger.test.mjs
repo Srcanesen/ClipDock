@@ -30,10 +30,9 @@ test('History clear IPC immediately empties ledger bindings and keeps session ca
   const result = await download(f);
   const passive = (await f.invoke('historyList'))[0].cardId;
   const media = ledger.resolve(result.cardId).path;
-  assert.equal(ledger.historyCards.size, 1);
+  assert.equal(ledger.resolve(passive).passive, true);
   assert.equal(await f.invoke('historyClear'), 1);
-  assert.equal(ledger.historyCards.size, 0, 'clear must not wait for listHistory to drop bindings');
-  assert.equal(ledger.resolve(passive), null);
+  assert.equal(ledger.resolve(passive), null, 'clear must not wait for listHistory to drop bindings');
   assert.equal(ledger.resolve(result.cardId).path, media);
   assert.equal(ledger.resolve(result.cardId).historyId, undefined);
   assert.equal(fs.readFileSync(media, 'utf8'), 'media');

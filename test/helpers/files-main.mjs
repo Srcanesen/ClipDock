@@ -46,7 +46,11 @@ export async function mainFixture(t, options={}) {
   mocks['./engine-host']=hostModule.exports;
   const module={exports:{}};
   context.module=module;context.exports=module.exports;
-  vm.runInContext('(function(module,exports,require){'+(options.mainSource??fs.readFileSync('dist/main.js','utf8'))+'\n})(module,exports,require);',context);
+  // The ledger opens History itself, so substitute the class where the ledger looks it up.
+  const historyModule=require('../../dist/history.js'), realHistory=historyModule.DownloadHistory;
+  historyModule.DownloadHistory=mocks['./history'].DownloadHistory;
+  try { vm.runInContext('(function(module,exports,require){'+(options.mainSource??fs.readFileSync('dist/main.js','utf8'))+'\n})(module,exports,require);',context); }
+  finally { historyModule.DownloadHistory=realHistory; }
   await new Promise(r=>setImmediate(r));
   const event={sender:windows[0]?.webContents,senderFrame:windows[0]?.webContents.mainFrame};
   return {dir,root,userData,windows,previews,order,workers,controls,lifecycle,events,handlers,registrations,registerInvoke:electron.ipcMain.handle,callbacks,event,invokeEvent:(channel,event,...args)=>handlers.get(channel)(event,...args),invokeRaw:(channel,...args)=>handlers.get(channel)(event,...args),quit:()=>electron.app.quit(),invoke:(channel,...args)=>handlers.get(IPC_CHANNELS[channel])(event,...args)};
