@@ -335,8 +335,9 @@ export type CompletedDownloadEvent = {
   fileName: string;
   subtitle?: CompletionSubtitle;
   warning?: string;
+  quality?: string;
 };
-export type CompletedDownloadResult = {cardId: string; fileName: string; subtitle?: CompletionSubtitle; warning?: string};
+export type CompletedDownloadResult = {cardId: string; fileName: string; subtitle?: CompletionSubtitle; warning?: string; quality?: string};
 
 /** Provider-validated optional preparation; the service runs requested-profile preparation. */
 export interface CompletionPrepareRequest {
@@ -373,7 +374,7 @@ export interface CompleteDownloadRequest {
   bindSubtitle?: () => CompletionSubtitle;
   automation: TimelineAutomation;
   /** The downloaded artifact as resolved by the provider (final when no preparation applies). */
-  artifact: {filePath: string; fileName: string; warning?: string; subtitle?: CompletionSubtitle};
+  artifact: {filePath: string; fileName: string; warning?: string; subtitle?: CompletionSubtitle; quality?: string};
   /** When present, the service resolves the final artifact through optional preparation. */
   prepare?: CompletionPrepareRequest;
   /** Provider-specific history metadata; the service fills filePath/profile from the resolved final artifact. */
@@ -433,7 +434,8 @@ export function createArtifactCompletionService(deps: ArtifactCompletionDependen
     await deps.refreshHistoryProject();
     // The runner fills this same result object during its synchronous commit,
     // before the public handler resolves; no staged card id reaches IPC.
-    const result: CompletedDownloadResult = {cardId: '', fileName: final.fileName};
+    const quality = request.artifact.quality;
+    const result: CompletedDownloadResult = {cardId: '', fileName: final.fileName, ...(quality ? {quality} : {})};
     let subtitle = final.subtitle;
     const subtitlePath = history.subtitle?.filePath;
     const bindSubtitle = () => { subtitle = request.bindSubtitle?.() ?? subtitle; };
@@ -450,11 +452,11 @@ export function createArtifactCompletionService(deps: ArtifactCompletionDependen
       if (historyResult.warning) warning = warningWith(warning, historyResult.warning);
       const cardId = deps.registerCard({path: final.filePath, automation, historyId: historyResult.record?.id});
       retainReferences();
-      Object.assign(result, {cardId, subtitle, warning});
+      Object.assign(result, {cardId, subtitle, warning, ...(quality ? {quality} : {})});
       deps.emitCompleted({
         jobId, state: 'completed', percent: 100,
         message: warning ? 'Ready for Resolve with a warning.' : 'Ready for Resolve.',
-        cardId, fileName: final.fileName, subtitle, warning,
+        cardId, fileName: final.fileName, subtitle, warning, ...(quality ? {quality} : {}),
       });
     };
     if (request.job) {
@@ -680,7 +682,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
         jobId,
         emit as (update: DownloadEvent) => void,
         {...downloadOptions, selection, preferH264: profile === 'fast'} as DownloadOptions,
-      ), () => deps.youtube.worker.cancel(jobId), artifact => registerDownload(job, jobId, artifact, history, downloadOptions.mediaMode === 'audio' ? 'original' : profile));
+      ), () => deps.youtube.worker.cancel(jobId), artifact => registerDownload(job, jobId, artifact, {...history, ...(artifact.quality ? {quality: artifact.quality} : {})}, downloadOptions.mediaMode === 'audio' ? 'original' : profile));
       if (!deps.completion.isSafeMediaFile(downloaded.filePath)) throw new Error('Downloaded file is no longer available.');
       const subtitlePath = downloaded.subtitlePath && downloaded.subtitleFileName && deps.completion.isSafeMediaFile(downloaded.subtitlePath)
         ? downloaded.subtitlePath
@@ -688,14 +690,15 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
       const bindSubtitle = subtitlePath && downloaded.subtitleFileName
         ? () => deps.registerSubtitle(subtitlePath, downloaded.subtitleFileName!)
         : undefined;
+      const deliveredQuality = downloaded.quality;
       return await artifactCompletion.completeDownload({
         jobId, job, bindSubtitle,
         automation,
-        artifact: {filePath: downloaded.filePath, fileName: downloaded.fileName, warning: downloaded.warning},
+        artifact: {filePath: downloaded.filePath, fileName: downloaded.fileName, warning: downloaded.warning, ...(deliveredQuality ? {quality: deliveredQuality} : {})},
         prepare: downloadOptions.mediaMode === 'video' && profile !== 'original'
           ? {jobId, inputPath: downloaded.filePath, allowedRoot: dirname(downloaded.filePath), profile, emit}
           : undefined,
-        history: { ...history, filePath: downloaded.filePath, subtitle: subtitlePath ? { filePath: subtitlePath } : undefined },
+        history: { ...history, ...(deliveredQuality ? {quality: deliveredQuality} : {}), filePath: downloaded.filePath, subtitle: subtitlePath ? { filePath: subtitlePath } : undefined },
       });
     }, false, false, {
       invalidMessage: 'Invalid download request.', busyMessage: 'Another YouTube job with this ID is already active.',

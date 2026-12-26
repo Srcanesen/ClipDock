@@ -244,6 +244,8 @@ export type SpawnBoundedOptions = {
   idleTimeoutMs?: number | (() => number);
   /** Download files can grow while the tool prints nothing. */
   progressBytes?: () => number;
+  /** Stop when the sampled progress bytes exceed this cap; null disables the cap. */
+  maxProgressBytes?: number | (() => number | null);
   /** When supplied, only these complete lines renew the output stall window. */
   progressLine?: (line: string) => boolean;
   killGraceMs?: number;
@@ -258,6 +260,7 @@ export type SpawnBoundedResult = {
   stdoutTruncated: boolean;
   stdoutBytes: number;
   timedOut: boolean;
+  sizeExceeded: boolean;
 };
 
 /** Own each POSIX process group, including descendants that outlive the parent. */
@@ -270,7 +273,7 @@ export function spawnBounded(
   const child = spawn(binary, args, { shell: false, ...(platform !== 'win32' ? {detached: true} : {}), ...(opts.env ? {env: opts.env} : {}) });
   const outDecoder = new StringDecoder('utf8'), errDecoder = new StringDecoder('utf8');
   let stdout = '', stderr = '', pending = '', pendingStderr = '', stdoutBytes = 0, stderrBytes = 0;
-  let timedOut = false, overflow = false, stopping = false, settled = false;
+  let timedOut = false, sizeExceeded = false, overflow = false, stopping = false, settled = false;
   let timeoutTimer: NodeJS.Timeout | undefined, idleTimer: NodeJS.Timeout | undefined, progressTimer: NodeJS.Timeout | undefined, killTimer: NodeJS.Timeout | undefined, reapTimer: NodeJS.Timeout | undefined;
   let finish: (code: number | null, error?: Error) => void;
   function signalTree(signal: 'SIGTERM' | 'SIGKILL'): void {
@@ -316,6 +319,8 @@ export function spawnBounded(
     const bytes = opts.progressBytes();
     if (bytes > previousBytes) armIdle();
     previousBytes = bytes;
+    const limit = typeof opts.maxProgressBytes === 'function' ? opts.maxProgressBytes() : opts.maxProgressBytes;
+    if (limit !== null && limit !== undefined && bytes > limit) { sizeExceeded = true; stop(); return; }
     progressTimer = setTimeout(watchProgress, 1000);
   }
   function deliver(text: string): void {
@@ -351,7 +356,7 @@ export function spawnBounded(
       if (pendingStderr && opts.onStderrLine) opts.onStderrLine(pendingStderr);
       if (pending && opts.onLine && !overflow) opts.onLine(pending);
       if (error) reject(error);
-      else resolve({code, stdout, stderr, stdoutTruncated: overflow, stdoutBytes, timedOut});
+      else resolve({code, stdout, stderr, stdoutTruncated: overflow, stdoutBytes, timedOut, sizeExceeded});
     };
     child.stdout?.on('data', (chunk: Buffer | string) => {
       if (settled || overflow) return;

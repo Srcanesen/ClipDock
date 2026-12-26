@@ -37,7 +37,7 @@ export interface QueueItem {
   readonly title: string;
   readonly channel: string | null;
   readonly thumbnailDataUrl: string | null;
-  readonly quality: YoutubeQuality | 'original';
+  quality: YoutubeQuality | 'original';
   readonly profile: MediaProfile;
   readonly options: DownloadOptions;
   readonly targetBin: TargetBin;
@@ -99,8 +99,8 @@ export type QueueInput = {
   thumbnailDataUrl: string | null;
 };
 export type QueueInsertionMode = 'tail' | 'after-active';
-type DownloadResult = { cardId: string; fileName: string; subtitle?: MediaCard; warning?: string };
-export type QueueEvent = { jobId: string; state: string; message: string; percent: number | null; speedBytesPerSecond?: number | null; etaSeconds?: number | null; cardId?: string; fileName?: string; subtitle?: MediaCard; warning?: string };
+type DownloadResult = { cardId: string; fileName: string; subtitle?: MediaCard; warning?: string; quality?: string };
+export type QueueEvent = { jobId: string; state: string; message: string; percent: number | null; speedBytesPerSecond?: number | null; etaSeconds?: number | null; cardId?: string; fileName?: string; subtitle?: MediaCard; warning?: string; quality?: string };
 export interface QueueAdapter {
   newId(): string;
   download(item: Readonly<QueueItem>): Promise<DownloadResult>;
@@ -268,6 +268,7 @@ export class DownloadQueue {
     if (event.state === 'completed') {
       if (provider !== 'youtube') { item.cardId = event.cardId; item.fileName = event.fileName; }
       item.subtitle = event.subtitle; item.warning = event.warning;
+      if (event.quality) item.quality = event.quality as QueueItem['quality'];
     }
     if (event.state !== 'completed' || isStock(provider)) item.message = event.message;
     item.percent = Number.isFinite(event.percent) ? Math.max(0, Math.min(100, event.percent!)) : null;
@@ -287,7 +288,7 @@ export class DownloadQueue {
     try {
       const result = await this.adapter.download(item);
       if (item.status === 'cancelled') return;
-      Object.assign(item, { cardId: result.cardId, fileName: result.fileName, subtitle: result.subtitle, warning: result.warning, percent: 100 });
+      Object.assign(item, { cardId: result.cardId, fileName: result.fileName, subtitle: result.subtitle, warning: result.warning, percent: 100, ...(result.quality ? {quality: result.quality as QueueItem['quality']} : {}) });
       if (item.intent === 'download') { item.status = 'completed'; item.message = 'Download complete.'; }
       else {
         item.status = 'transferring'; item.speedBytesPerSecond = null; item.etaSeconds = null;

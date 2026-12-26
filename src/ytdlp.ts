@@ -32,7 +32,7 @@ export type DownloadEvent = { jobId: string; state: YtdlpState; percent: number 
 
 type Spawn = (binary: string, args: string[], options: { shell: false }) => ChildProcess;
 type Fetch = (url: string, init?: { redirect?: 'follow'; signal?: AbortSignal }) => Promise<{ ok: boolean; url?: string; headers: { get(name: string): string | null }; arrayBuffer(): Promise<ArrayBuffer> }>;
-type JobDetails = { jobDir: string; kind: 'metadata' | 'download' | 'search'; sharedMetadata?: boolean; cancelledLog?: string; emit?: (event: DownloadEvent) => void; jobId?: string; stallMs?: () => number };
+type JobDetails = { jobDir: string; kind: 'metadata' | 'download' | 'search'; sharedMetadata?: boolean; cancelledLog?: string; emit?: (event: DownloadEvent) => void; jobId?: string; stallMs?: () => number; maxBytes?: () => number | null };
 type WorkerOptions = { sessionDir?: string; platform?: NodeJS.Platform; processSpawn?: Spawn; killGraceMs?: number; ffmpegPath?: string | null; ffprobePath?: string | null; jsRuntime?: string | null; metadataTimeoutMs?: number; thumbnailTimeoutMs?: number; now?: () => number };
 type SearchCacheEntry = { query: string; createdAt: number; results: YoutubeSearchItem[] };
 // Workers using the same extractor dependencies share replies and in-flight work.
@@ -57,6 +57,7 @@ function metadataStore(spawn: Spawn, key: string, now: () => number): MetadataSt
 }
 
 const BASE = ['--ignore-config', '--no-warnings', '--no-colors', '--no-playlist', '--playlist-items', '1', '--socket-timeout', '15', '--max-filesize', '2147483648'];
+const MAX_MEDIA_BYTES = 2147483648;
 const BEST_SELECTOR = 'bv*+ba/b';
 const MAX_STDERR = 64 * 1024;
 const MAX_STDOUT = 2 * 1024 * 1024;
@@ -301,6 +302,11 @@ const DOWNLOAD_FAILURE_MESSAGES = new Set([
   'The requested format is not available. Choose another quality or media mode.',
   'Download failed.',
 ]);
+function youtubeMediaRefusal(result: {code: number | null; stderr: string}, selection: RangeSelection): boolean {
+  if (result.code === 0) return false;
+  if (selection) return /^\s*ERROR:\s*ffmpeg exited with code 8\s*$/im.test(result.stderr);
+  return /^\s*ERROR:\s*(?:\[[^\]]+\]\s*[^\s:]*:\s*)?unable to download video data:\s*HTTP Error 403\b/im.test(result.stderr);
+}
 export function downloadFailureMessage(detail: unknown): string {
   const raw = typeof detail === 'string' ? detail : '';
   const errors = raw.split(/\r?\n/).filter(line => /^\s*ERROR:/i.test(line)).map(withoutExtractorPrefix);
@@ -464,12 +470,14 @@ export class YtdlpWorker {
       timeoutMs: details.kind === 'download' ? undefined : this.metadataTimeoutMs,
       ...(details.kind === 'download' ? {
         ...downloadProgress(this.session.jobDirectories.get(details.jobDir)!, details.stallMs ?? (() => 30 * 60 * 1000)),
+        ...(details.maxBytes ? {maxProgressBytes: details.maxBytes} : {}),
         progressLine: (line: string) => /^(?:C|Q|S|P)\|/.test(line),
       } : {}),
       killGraceMs: this.killGraceMs, platform: this.platform, processSpawn: this.processSpawn,
     });
     return context.wait(bounded).then(result => {
       if (result.timedOut) throw new Error('yt-dlp request timed out.');
+      if (result.sizeExceeded) throw new Error('This video exceeds ClipDock’s 2 GB download limit.');
       return result;
     });
   }
@@ -668,13 +676,35 @@ export class YtdlpWorker {
       return new Error('Could not load public social video metadata.');
     });
   }
-  private async downloadValidated(valid: ValidYoutubeUrl | ValidSocialUrl, quality: Quality, jobId: string, emit: (event: DownloadEvent) => void, options: DownloadOptions): Promise<{ filePath: string; fileName: string; subtitlePath?: string; subtitleFileName?: string; warning?: string }> {
+  private selectedVideoHeight(formatId: string | null, infoKey: string, valid: ValidYoutubeUrl | ValidSocialUrl, quality: Quality): number | null {
+    if (!formatId) return null;
+    const raw = this.metadataStore.raw.get(infoKey);
+    if (raw) {
+      try {
+        const info = JSON.parse(raw) as {formats?: Array<{format_id?: unknown; height?: unknown}>};
+        const id = formatId.split('+')[0];
+        const format = info.formats?.find(item => item && item.format_id === id);
+        const height = Number(format?.height);
+        if (Number.isFinite(height) && height > 0) return height;
+      } catch { /* fall back to narrow metadata */ }
+    }
+    if ('videoId' in valid) {
+      const heights = this.metadataStore.youtube.get(valid.videoId)?.heights ?? [];
+      if (quality === 'best') return heights.length ? Math.max(...heights) : null;
+      const limit = Number(quality.slice(0, -1));
+      const below = heights.filter(height => height <= limit);
+      return below.length ? Math.max(...below) : null;
+    }
+    return null;
+  }
+  private async downloadValidated(valid: ValidYoutubeUrl | ValidSocialUrl, quality: Quality, jobId: string, emit: (event: DownloadEvent) => void, options: DownloadOptions): Promise<{ filePath: string; fileName: string; subtitlePath?: string; subtitleFileName?: string; warning?: string; quality?: string }> {
     const format = options.mediaMode === 'video' ? selector(quality) : 'ba/b';
     const selection = options.selection === undefined || options.selection === null ? null : validateRange(options.selection, null);
     if (!validOptions(options) || (options.selection && !selection) || !format) throw new Error('Invalid download request.');
     const selectedFormat = format;
     const fastHeight = options.mediaMode === 'video' && options.preferH264 === true && typeof quality === 'string' && /^\d+p$/.test(quality) ? Number(quality.slice(0, -1)) : null;
     const formatSort = fastHeight !== null && fastHeight <= 1080 ? ['-S', `res:${fastHeight},vcodec:h264,acodec:aac`] : [];
+    const m3u8Sort = ['-S', fastHeight !== null && fastHeight <= 1080 ? `proto:m3u8,res:${fastHeight},vcodec:h264,acodec:aac` : 'proto:m3u8'];
     const ffmpegPath = this.ffmpegPath!;
     const jobDir = join(this.sessionDir, `download-${randomUUID()}`);
     const infoKey = 'videoId' in valid ? valid.videoId : valid.url;
@@ -704,34 +734,66 @@ export class YtdlpWorker {
       if (cachedInfo) writeExclusive(this.session.jobDirectories.get(jobDir)!, basename(infoPath), cachedInfo);
       let bytesWritten = false;
       const combinedSubtitles = options.subtitles && !selection;
-      const runDownload = (loaded: boolean) => this.begin([...BASE, '--quiet', '--progress', '--progress-delta', '0.25', '--newline', '--progress-template', 'download:C|%(progress.status)s|%(progress._percent).1f|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.speed)s|%(progress.eta)s|%(info.format_id)s', '--progress-template', 'postprocess:Q|%(progress.status)s', '--print', 'before_dl:S|%(format_id)s|%(requested_formats.:.filesize)l|%(filesize,filesize_approx)s|%(duration)s', '--print', 'after_move:P|%(filepath)s', '--no-overwrites', '--windows-filenames', '--ffmpeg-location', literalPath(ffmpegPath, this.platform), ...(selection ? ['--download-sections', `*${selection.start.toFixed(3)}-${selection.end.toFixed(3)}`, '--force-keyframes-at-cuts'] : []), ...(combinedSubtitles ? ['--write-subs', '--write-auto-subs', '--sub-langs', subtitleLanguage, '--sub-format', 'srt/vtt', '--ignore-errors'] : []), ...conversion, '-f', selectedFormat, ...formatSort, '-o', literalPath(join(jobDir.replace(/%/g, '%%'), selection ? `%(title).120B [%(id)s] [${selection.label.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 50)}].%(ext)s` : '%(title).150B [%(id)s].%(ext)s'), this.platform, true), ...(loaded ? ['--load-info-json', literalPath(infoPath, this.platform)] : [valid.url])], { jobDir, kind: 'download', emit, jobId, stallMs }, (line) => {
-        if (line.startsWith('Q|')) { emit({jobId, state: 'processing', percent: null, message: 'Processing media…'}); return; }
-        if (line.startsWith('P|')) { output = line.slice(2); return; }
-        const fields = line.split('|');
-        if (fields[0] === 'S' && fields.length >= 4) {
-          const duration = Number(fields[4]);
-          if (Number.isFinite(duration) && duration > 0) mediaSeconds = duration;
-          streams = fields[1].trim().split('+').filter(Boolean);
-          const sizes = (streams.length > 1 ? fields[2].split(',') : [fields[3]]).map(size => Number(size.trim()));
-          weights = sizes.length === streams.length && sizes.every(size => Number.isFinite(size) && size > 0) ? sizes : streams.map(() => 1);
+      let shownPercent: number | null = null;
+      let attemptNumber = 0;
+      let postprocessing = false;
+      let firstFormatId: string | null = null;
+      let firstHeight: number | null = null;
+      let m3u8Height: number | null = null;
+      let m3u8Attempted = false;
+      const emitAttempt = (attempt: number, event: DownloadEvent) => {
+        if (attempt === 1) {
+          if (event.percent !== null && Number.isFinite(event.percent)) shownPercent = shownPercent === null ? event.percent : Math.max(shownPercent, event.percent);
+          emit(event);
           return;
         }
-        if (fields[0] !== 'C' || fields.length < 7) return;
-        bytesWritten ||= Number(fields[3]) > 0;
-        const percent = Number(fields[2]);
-        if (Number.isFinite(percent)) {
-          const speedRaw = fields[5].trim(); const speed = Number(speedRaw);
-          const etaRaw = fields[6].trim(); const eta = Number(etaRaw);
-          const streamPercent = Math.max(0, Math.min(100, percent));
-          const total = overallPercent((fields[7] ?? '').trim(), streamPercent);
-          const message = fields[1] === 'finished' ? 'Downloaded stream; processing media…' : total === null ? `Downloading stream (${streamPercent.toFixed(1)}%)…` : streams.length > 1 ? `Downloading stream ${streams.indexOf((fields[7] ?? '').trim()) + 1} of ${streams.length}…` : 'Downloading…';
-          emit({ jobId, state: 'downloading', percent: total, message, speedBytesPerSecond: speedRaw !== '' && Number.isFinite(speed) && speed >= 0 ? speed : null, etaSeconds: etaRaw !== '' && Number.isFinite(eta) && eta >= 0 ? Math.min(604800, eta) : null });
+        if (event.percent === null) {
+          if (event.state === 'processing' && shownPercent !== null) { emit({...event, percent: shownPercent}); return; }
+          emit(event); return;
         }
-      }, line => {
-        // yt-dlp emits postprocessor templates on stderr; keep stdout path
-        // handling separate and retain stderr in the bounded diagnostic log.
-        if (line.startsWith('Q|')) emit({jobId, state: 'processing', percent: null, message: 'Processing media…'});
-      });
+        const held = shownPercent === null ? event.percent : Math.max(shownPercent, event.percent);
+        shownPercent = held;
+        emit({...event, percent: held});
+      };
+      const runDownload = (loaded: boolean, m3u8 = false) => {
+        const attempt = ++attemptNumber;
+        postprocessing = false;
+        const sort = m3u8 ? m3u8Sort : formatSort;
+        return this.begin([...BASE, '--quiet', '--progress', '--progress-delta', '0.25', '--newline', '--progress-template', 'download:C|%(progress.status)s|%(progress._percent).1f|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.speed)s|%(progress.eta)s|%(info.format_id)s', '--progress-template', 'postprocess:Q|%(progress.status)s', '--print', 'before_dl:S|%(format_id)s|%(requested_formats.:.filesize)l|%(filesize,filesize_approx)s|%(duration)s', '--print', 'after_move:P|%(filepath)s', ...(m3u8 && options.mediaMode === 'video' ? ['--print', 'before_dl:H|%(height)s'] : []), '--no-overwrites', '--windows-filenames', '--ffmpeg-location', literalPath(ffmpegPath, this.platform), ...(selection ? ['--download-sections', `*${selection.start.toFixed(3)}-${selection.end.toFixed(3)}`, '--force-keyframes-at-cuts'] : []), ...(combinedSubtitles ? ['--write-subs', '--write-auto-subs', '--sub-langs', subtitleLanguage, '--sub-format', 'srt/vtt', '--ignore-errors'] : []), ...conversion, '-f', selectedFormat, ...sort, '-o', literalPath(join(jobDir.replace(/%/g, '%%'), selection ? `%(title).120B [%(id)s] [${selection.label.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 50)}].%(ext)s` : '%(title).150B [%(id)s].%(ext)s'), this.platform, true), ...(loaded ? ['--load-info-json', literalPath(infoPath, this.platform)] : [valid.url])], { jobDir, kind: 'download', emit, jobId, stallMs, maxBytes: () => postprocessing ? null : MAX_MEDIA_BYTES }, (line) => {
+          if (line.startsWith('Q|')) { postprocessing = true; emitAttempt(attempt, {jobId, state: 'processing', percent: null, message: 'Processing media…'}); return; }
+          if (line.startsWith('P|')) { output = line.slice(2); return; }
+          if (line.startsWith('H|')) {
+            if (m3u8) { const height = Number(line.slice(2).trim()); if (Number.isFinite(height) && height > 0) m3u8Height = height; }
+            return;
+          }
+          const fields = line.split('|');
+          if (fields[0] === 'S' && fields.length >= 4) {
+            if (attempt === 1) firstFormatId = fields[1].trim() || null;
+            const duration = Number(fields[4]);
+            if (Number.isFinite(duration) && duration > 0) mediaSeconds = duration;
+            streams = fields[1].trim().split('+').filter(Boolean);
+            const sizes = (streams.length > 1 ? fields[2].split(',') : [fields[3]]).map(size => Number(size.trim()));
+            weights = sizes.length === streams.length && sizes.every(size => Number.isFinite(size) && size > 0) ? sizes : streams.map(() => 1);
+            return;
+          }
+          if (fields[0] !== 'C' || fields.length < 7) return;
+          bytesWritten ||= Number(fields[3]) > 0;
+          const percent = Number(fields[2]);
+          if (Number.isFinite(percent)) {
+            const speedRaw = fields[5].trim(); const speed = Number(speedRaw);
+            const etaRaw = fields[6].trim(); const eta = Number(etaRaw);
+            const streamPercent = Math.max(0, Math.min(100, percent));
+            const total = overallPercent((fields[7] ?? '').trim(), streamPercent);
+            const messagePercent = attempt > 1 && shownPercent !== null ? Math.max(streamPercent, shownPercent) : streamPercent;
+            const message = fields[1] === 'finished' ? 'Downloaded stream; processing media…' : total === null ? `Downloading stream (${messagePercent.toFixed(1)}%)…` : streams.length > 1 ? `Downloading stream ${streams.indexOf((fields[7] ?? '').trim()) + 1} of ${streams.length}…` : 'Downloading…';
+            emitAttempt(attempt, { jobId, state: 'downloading', percent: total, message, speedBytesPerSecond: speedRaw !== '' && Number.isFinite(speed) && speed >= 0 ? speed : null, etaSeconds: etaRaw !== '' && Number.isFinite(eta) && eta >= 0 ? Math.min(604800, eta) : null });
+          }
+        }, line => {
+          // yt-dlp emits postprocessor templates on stderr; keep stdout path
+          // handling separate and retain stderr in the bounded diagnostic log.
+          if (line.startsWith('Q|')) { postprocessing = true; emitAttempt(attempt, {jobId, state: 'processing', percent: null, message: 'Processing media…'}); }
+        });
+      };
       let result = await runDownload(!!cachedInfo);
       context.check();
       const wroteMedia = () => readdirSync(jobDir).some(name => {
@@ -742,8 +804,19 @@ export class YtdlpWorker {
       if (cachedInfo && result.code !== 0 && (/HTTP.*(?:403|410)|expired|Requested format is not available/i.test(result.stderr) || (!bytesWritten && !wroteMedia()))) {
         this.metadataStore.raw.delete(infoKey);
         cleanJobDirectory(this.session.jobDirectories.get(jobDir)!, [infoPath]);
-        output = null; streams = []; weights = []; overall = 0;
+        output = null; streams = []; weights = []; overall = 0; postprocessing = false;
         result = await runDownload(false);
+        context.check();
+      }
+      if ('videoId' in valid && !m3u8Attempted && youtubeMediaRefusal(result, selection)) {
+        context.check();
+        firstHeight = this.selectedVideoHeight(firstFormatId, infoKey, valid, quality);
+        this.metadataStore.raw.delete(infoKey);
+        cleanJobDirectory(this.session.jobDirectories.get(jobDir)!, []);
+        output = null; streams = []; weights = []; overall = 0; bytesWritten = false; postprocessing = false; failureDetail = '';
+        m3u8Attempted = true;
+        this.log('youtube media refusal; retrying with m3u8');
+        result = await runDownload(false, true);
         context.check();
       }
       // With --quiet, yt-dlp's max-filesize skip exits successfully without a final
@@ -821,9 +894,15 @@ export class YtdlpWorker {
           }
         }
       }
+      const deliveredQuality = (() => {
+        if (options.mediaMode !== 'video' || m3u8Height === null) return undefined;
+        const requestedHeight = typeof quality === 'string' && /^\d+p$/.test(quality) ? Number(quality.slice(0, -1)) : null;
+        const baseline = firstHeight ?? requestedHeight;
+        return baseline !== null && m3u8Height < baseline ? `${m3u8Height}p` : undefined;
+      })();
       cleanJobDirectory(this.session.jobDirectories.get(jobDir)!, [filePath, ...(subtitlePath ? [subtitlePath] : []), ...subtitlePreserved]);
       context.publish(jobDir);
-      return { filePath, fileName: basename(filePath), subtitlePath, subtitleFileName: subtitlePath ? basename(subtitlePath) : undefined, warning };
+      return { filePath, fileName: basename(filePath), subtitlePath, subtitleFileName: subtitlePath ? basename(subtitlePath) : undefined, warning, ...(deliveredQuality ? {quality: deliveredQuality} : {}) };
     }, 'Download cancelled.', error => {
       const message = (error as Error).message;
       const userMessage = downloadFileSystemMessage(error) ?? (message.startsWith('Downloaded ') || message.startsWith('ffprobe ') || message.includes('timed out') ? message : DOWNLOAD_FAILURE_MESSAGES.has(message) ? message : downloadFailureMessage(failureDetail || message));
@@ -831,11 +910,11 @@ export class YtdlpWorker {
       return new Error(userMessage);
     });
   }
-  async download(input: unknown, quality: Quality, jobId: string, emit: (event: DownloadEvent) => void, options: DownloadOptions = { mediaMode: 'video', audioFormat: 'm4a', subtitles: false, subtitleLanguage: 'en' }): Promise<{ filePath: string; fileName: string; subtitlePath?: string; subtitleFileName?: string; warning?: string }> {
+  async download(input: unknown, quality: Quality, jobId: string, emit: (event: DownloadEvent) => void, options: DownloadOptions = { mediaMode: 'video', audioFormat: 'm4a', subtitles: false, subtitleLanguage: 'en' }): Promise<{ filePath: string; fileName: string; subtitlePath?: string; subtitleFileName?: string; warning?: string; quality?: string }> {
     const valid = validateYoutubeUrl(input); if (!valid) throw new Error('Enter a valid single YouTube video URL.');
     return this.downloadValidated(valid, quality, jobId, emit, options);
   }
-  async downloadSocial(input: unknown, quality: Quality, jobId: string, emit: (event: DownloadEvent) => void): Promise<{ filePath: string; fileName: string; warning?: string }> {
+  async downloadSocial(input: unknown, quality: Quality, jobId: string, emit: (event: DownloadEvent) => void): Promise<{ filePath: string; fileName: string; warning?: string; quality?: string }> {
     const valid = validateSocialUrl(input); if (!valid) throw new Error('Enter a valid public Instagram, X, or Facebook video URL.');
     const result = await this.downloadValidated(valid, quality, jobId, emit, { mediaMode: 'video', audioFormat: 'm4a', subtitles: false, subtitleLanguage: 'en' });
     return { filePath: result.filePath, fileName: result.fileName, warning: result.warning };
