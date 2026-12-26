@@ -76,6 +76,16 @@ function discoverAllowedExecutables({ env = process.env, execPath = process.exec
   const python = env.CLIPDOCK_PANEL_PYTHON || 'python3';
   add(python, 'Resolve scripting bridge Python', { explicit: Boolean(env.CLIPDOCK_PANEL_PYTHON) });
   for (const key of ENGINE_ENV_KEYS) if (env[key]) add(env[key], `engine tool override (${key})`, { requireAbsolute: true, explicit: true });
+  if (env.CLIPDOCK_PANEL_FAKE_YTDLP) {
+    const candidate = env.CLIPDOCK_PANEL_FAKE_YTDLP;
+    const real = path.isAbsolute(candidate) ? realExisting(candidate) : null;
+    if (!real || !isExecutable(real) || isForbiddenExecutable(real) || path.basename(real) !== 'fake-yt-dlp.mjs') {
+      errors.push({ source: 'test fake yt-dlp fixture (CLIPDOCK_PANEL_FAKE_YTDLP)', value: candidate, reason: 'not the allowed fake-yt-dlp.mjs file' });
+    } else {
+      if (!allowed.has(real)) allowed.set(real, new Set());
+      allowed.get(real).add('test fake yt-dlp fixture (CLIPDOCK_PANEL_FAKE_YTDLP)');
+    }
+  }
   const dirs = [];
   for (const dir of String(env.PATH || '').split(path.delimiter)) if (dir) dirs.push(dir);
   const extraDirs = ['/opt/homebrew/bin', '/usr/local/bin'];

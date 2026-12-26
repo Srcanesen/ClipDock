@@ -220,6 +220,22 @@ function main() {
     try {
       contents.startDrag = (...args) => { recordCall('webContents.startDrag', args); };
     } catch { /* instance not patchable */ }
+    // Renderer confirmations are real product interactions; keep them in the
+    // page so a hidden Electron window never shows a native JS dialog/sheet.
+    contents.on('dom-ready', () => {
+      try {
+        contents.executeJavaScript(`(() => {
+          if (window.__clipdockPanelConfirmPatched) return true;
+          window.__clipdockPanelConfirmPatched = true;
+          window.__clipdockPanelConfirmDialogs = [];
+          window.confirm = function confirm(message) {
+            window.__clipdockPanelConfirmDialogs.push({ type: 'confirm', message: String(message ?? ''), accepted: true, at: new Date().toISOString() });
+            return true;
+          };
+          return true;
+        })()`, true).catch(() => undefined);
+      } catch { /* page gone */ }
+    });
     contents.on('console-message', (...args) => {
       let level;
       let message;

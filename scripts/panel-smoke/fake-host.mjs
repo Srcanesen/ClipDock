@@ -2,7 +2,9 @@
 // scripts/resolve-smoke/bridge.py over a localhost TCP socket so both the panel
 // shim and the runner's readback share one project/timeline state.
 import { writeFileSync, appendFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import net from 'node:net';
+import path from 'node:path';
 
 const portFile = process.argv[2];
 const logFile = process.env.CLIPDOCK_PANEL_HOST_LOG || '';
@@ -57,21 +59,166 @@ function decode(value) {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, decode(item)]));
 }
 
+const probeCache = new Map();
+function clipFrames(filePath) {
+  if (probeCache.has(filePath)) return probeCache.get(filePath);
+  let frames = 100;
+  try {
+    const ffprobe = process.env.CLIPDOCK_FFPROBE_PATH || 'ffprobe';
+    const result = spawnSync(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate:format=duration', '-of', 'json', filePath], { encoding: 'utf8', timeout: 10000 });
+    const parsed = JSON.parse(result.stdout || '{}');
+    const duration = Number(parsed.format?.duration);
+    const rate = String(parsed.streams?.[0]?.avg_frame_rate || '25/1').split('/').map(Number);
+    const fps = rate[1] ? rate[0] / rate[1] : 25;
+    if (Number.isFinite(duration) && duration > 0 && Number.isFinite(fps) && fps > 0) frames = Math.max(1, Math.round(duration * fps));
+  } catch { /* deterministic fallback */ }
+  probeCache.set(filePath, frames);
+  return frames;
+}
+
+class MediaPoolItem {
+  constructor(filePath) {
+    this.filePath = String(filePath);
+    this.frames = clipFrames(this.filePath);
+    this.color = null;
+  }
+  GetClipProperty(property) {
+    if (property === 'File Path') return this.filePath;
+    if (property === 'Frames') return String(this.frames);
+    if (property === 'Clip Name') return path.basename(this.filePath);
+    return '';
+  }
+  SetClipColor(color) { this.color = String(color); return true; }
+  GetName() { return path.basename(this.filePath); }
+}
+
+class TimelineItem {
+  constructor(clip, start, duration) {
+    this.clip = clip;
+    this.start = start;
+    this.duration = duration;
+  }
+  GetStart() { return this.start; }
+  GetEnd() { return this.start + this.duration - 1; }
+  GetDuration() { return this.duration; }
+  GetMediaPoolItem() { return this.clip; }
+}
+
 class Timeline {
-  constructor(name) { this.name = String(name); }
+  constructor(name) {
+    this.name = String(name);
+    this.items = [];
+    this.markers = {};
+    this.startFrame = 0;
+    this.startTimecode = '00:00:00:00';
+    this.currentTimecode = '00:00:00:00';
+    this.frameRate = '25';
+  }
   GetName() { return this.name; }
   SetName(name) { this.name = String(name); log(`SetName ${this.name}`); return true; }
+  GetSetting(key) {
+    if (key === 'timelineFrameRate') return this.frameRate;
+    if (key === 'useCustomSettings') return '1';
+    return '';
+  }
+  GetStartFrame() { return this.startFrame; }
+  GetEndFrame() { return this.items.reduce((max, item) => Math.max(max, item.GetEnd()), 0); }
+  GetStartTimecode() { return this.startTimecode; }
+  GetCurrentTimecode() { return this.currentTimecode; }
+  SetCurrentTimecode(timecode) { this.currentTimecode = String(timecode); log(`SetCurrentTimecode ${this.currentTimecode}`); return true; }
+  GetItemListInTrack(type, index) {
+    if (type === 'video' && index === 1) return [...this.items].sort((a, b) => a.start - b.start);
+    return [];
+  }
+  AddMarker(frame, color, name, note, duration) {
+    this.markers[String(frame)] = { frame, color, name, note, duration };
+    log(`AddMarker ${frame} ${name}`);
+    return true;
+  }
+  GetMarkers() { return { ...this.markers }; }
+}
+
+class Folder {
+  constructor(name, pool) {
+    this.name = String(name);
+    this.pool = pool;
+    this.subfolders = [];
+    this.clips = [];
+  }
+  GetName() { return this.name; }
+  GetSubFolderList() { return [...this.subfolders]; }
+  GetClipList() { return [...this.clips]; }
 }
 
 class MediaPool {
-  constructor(project) { this.project = project; }
-  CreateEmptyTimeline(name) {
-    const timeline = new Timeline(name);
-    this.project.timelines.push(timeline);
-    log(`CreateEmptyTimeline ${timeline.name}`);
-    return timeline;
+  constructor(project) {
+    this.project = project;
+    this.root = new Folder('Master', this);
+    this.currentFolder = this.root;
   }
-  GetCurrentFolder() { return null; }
+  GetRootFolder() { return this.root; }
+  GetCurrentFolder() { return this.currentFolder; }
+  AddSubFolder(folder, name) {
+    if (!folder || !(folder instanceof Folder)) return null;
+    const child = new Folder(name, this);
+    folder.subfolders.push(child);
+    log(`AddSubFolder ${name}`);
+    return child;
+  }
+  SetCurrentFolder(folder) {
+    if (!folder || !(folder instanceof Folder)) return false;
+    this.currentFolder = folder;
+    log(`SetCurrentFolder ${folder.name}`);
+    return true;
+  }
+  appendClip(folder, clip) {
+    if (folder && !folder.clips.includes(clip)) folder.clips.push(clip);
+  }
+  AppendToTimeline(clips) {
+    const timeline = this.project.currentTimeline;
+    if (!timeline || !Array.isArray(clips)) return [];
+    const added = [];
+    for (const entry of clips) {
+      let clip = entry;
+      let start = null;
+      let duration = null;
+      if (entry && typeof entry === 'object' && entry.mediaPoolItem) {
+        clip = entry.mediaPoolItem;
+        start = Number.isFinite(Number(entry.recordFrame)) ? Number(entry.recordFrame) : null;
+        const first = Number(entry.startFrame);
+        const last = Number(entry.endFrame);
+        if (Number.isFinite(first) && Number.isFinite(last) && last >= first) duration = last - first + 1;
+      }
+      if (!(clip instanceof MediaPoolItem)) continue;
+      if (start === null) start = timeline.GetEndFrame() + (timeline.items.length ? 1 : 0);
+      if (duration === null) duration = clip.frames;
+      const item = new TimelineItem(clip, start, duration);
+      timeline.items.push(item);
+      added.push(item);
+      log(`AppendToTimeline ${clip.filePath} start=${start} duration=${duration}`);
+    }
+    return added;
+  }
+}
+
+class MediaStorage {
+  constructor(project) { this.project = project; }
+  AddItemListToMediaPool(paths) {
+    if (!Array.isArray(paths)) return [];
+    const folder = this.project.pool.currentFolder;
+    const clips = [];
+    for (const raw of paths) {
+      const filePath = String(raw);
+      let clip = folder.clips.find((item) => item.filePath === filePath);
+      if (!clip) {
+        clip = new MediaPoolItem(filePath);
+        folder.clips.push(clip);
+        log(`AddItemListToMediaPool ${filePath} folder=${folder.name}`);
+      }
+      clips.push(clip);
+    }
+    return clips;
+  }
 }
 
 class Project {
@@ -80,8 +227,11 @@ class Project {
     this.timelines = [];
     this.currentTimeline = null;
     this.pool = new MediaPool(this);
+    this.storage = new MediaStorage(this);
+    this.id = `fake-project-${name}`;
   }
   GetName() { return this.name; }
+  GetUniqueId() { return this.id; }
   GetCurrentTimeline() { return this.currentTimeline; }
   SetCurrentTimeline(timeline) {
     if (!this.timelines.includes(timeline)) return false;
@@ -90,7 +240,10 @@ class Project {
     return true;
   }
   GetMediaPool() { return this.pool; }
-  GetSetting() { return '25'; }
+  GetMediaStorage() { return this.storage; }
+  GetSetting(key) { if (key === 'timelineFrameRate') return '25'; return '25'; }
+  GetTimelineByIndex(index) { return this.timelines[Number(index) - 1] ?? null; }
+  GetTimelineCount() { return this.timelines.length; }
 }
 
 class ProjectManager {
@@ -125,9 +278,23 @@ class Resolve {
   constructor() { this.pm = new ProjectManager(); }
   GetProjectManager() { return this.pm; }
   GetVersionString() { return 'fake-resolve-21-panel'; }
+  OpenPage(page) { log(`OpenPage ${page}`); return true; }
+  GetMediaStorage() {
+    const project = this.pm.GetCurrentProject();
+    return project ? project.GetMediaStorage() : null;
+  }
 }
 
 const rootResolve = new Resolve();
+
+// Extend MediaPool.CreateEmptyTimeline to the project.
+MediaPool.prototype.CreateEmptyTimeline = function CreateEmptyTimeline(name) {
+  if (!Array.isArray(this.project.timelines)) this.project.timelines = [];
+  const timeline = new Timeline(name);
+  this.project.timelines.push(timeline);
+  log(`CreateEmptyTimeline ${timeline.name}`);
+  return timeline;
+};
 
 function respond(socket, response) {
   try { socket.write(JSON.stringify(response) + '\n'); } catch { /* client closed */ }

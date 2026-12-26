@@ -129,6 +129,16 @@ export async function createDriver({ port, pageMatch = /index\.html/, screenshot
   await cdp.send('Runtime.enable');
   await cdp.send('Page.enable');
   await cdp.send('Log.enable');
+  const dialogs = [];
+  let dialogHandler = () => true;
+  cdp.on('Page.javascriptDialogOpening', (params) => {
+    const entry = { type: params.type, message: params.message, accepted: null, at: new Date().toISOString() };
+    dialogs.push(entry);
+    Promise.resolve().then(() => dialogHandler(entry.message, entry.type)).catch(() => true).then((accept) => {
+      entry.accepted = accept !== false;
+      return cdp.send('Page.handleJavaScriptDialog', { accept: entry.accepted }).catch(() => undefined);
+    });
+  });
 
   const evalExpression = async (expression, { awaitPromise = true } = {}) => {
     const result = await cdp.send('Runtime.evaluate', { expression, awaitPromise, returnByValue: true });
@@ -160,10 +170,9 @@ export async function createDriver({ port, pageMatch = /index\.html/, screenshot
     throw new Error(`Timed out after ${waitMs} ms waiting for ${label}; expected ${expected}, last ${JSON.stringify(last)}${lastError ? ` (${lastError.message})` : ''}`);
   }
 
-  async function elementPosition(selector) {
+  async function positionFor(elementExpression) {
     const probe = await evalExpression(`(() => {
-      const selector = ${JSON.stringify(selector)};
-      const el = document.querySelector(selector);
+      const el = ${elementExpression};
       if (!el) return { ok: false, reason: 'missing' };
       if (el.disabled === true || el.getAttribute('aria-disabled') === 'true' || el.closest('[disabled], [aria-disabled="true"]')) return { ok: false, reason: 'disabled' };
       const style = getComputedStyle(el);
@@ -187,16 +196,35 @@ export async function createDriver({ port, pageMatch = /index\.html/, screenshot
     return probe;
   }
 
-  async function click(selector, { timeoutMs: waitMs = 5000 } = {}) {
-    await waitFor(`!!document.querySelector(${JSON.stringify(selector)})`, { timeoutMs: waitMs, label: `element ${selector}` });
-    const position = await elementPosition(selector);
+  async function clickElement(elementExpression, label) {
+    const position = await positionFor(elementExpression);
     if (!position.ok) {
-      throw new Error(`Cannot click ${selector}: ${position.reason}${position.coveredBy ? ` by ${position.coveredBy}` : ''}${position.rect ? ` rect=${JSON.stringify(position.rect)}` : ''}${position.viewport ? ` viewport=${JSON.stringify(position.viewport)}` : ''}`);
+      throw new Error(`Cannot click ${label}: ${position.reason}${position.coveredBy ? ` by ${position.coveredBy}` : ''}${position.rect ? ` rect=${JSON.stringify(position.rect)}` : ''}${position.viewport ? ` viewport=${JSON.stringify(position.viewport)}` : ''}`);
     }
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: position.x, y: position.y });
     await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: position.x, y: position.y, button: 'left', buttons: 1, clickCount: 1 });
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: position.x, y: position.y, button: 'left', buttons: 0, clickCount: 1 });
-    return { selector, x: position.x, y: position.y, rect: position.rect };
+    return { label, x: position.x, y: position.y, rect: position.rect };
+  }
+
+  async function click(selector, { timeoutMs: waitMs = 5000 } = {}) {
+    await waitFor(`!!document.querySelector(${JSON.stringify(selector)})`, { timeoutMs: waitMs, label: `element ${selector}` });
+    const clickResult = await clickElement(`document.querySelector(${JSON.stringify(selector)})`, selector);
+    return { selector, x: clickResult.x, y: clickResult.y, rect: clickResult.rect };
+  }
+
+  async function clickByText(scopeSelector, text, { selector = 'button', timeoutMs: waitMs = 5000 } = {}) {
+    const find = `(() => { const scope = document.querySelector(${JSON.stringify(scopeSelector)}); if (!scope) return null; const wanted = ${JSON.stringify(text)}; return Array.from(scope.querySelectorAll(${JSON.stringify(selector)})).find((el) => el.textContent.replace(/\\s+/g, ' ').trim() === wanted) || null; })()`;
+    await waitFor(`!!(${find})`, { timeoutMs: waitMs, label: `${selector} "${text}" in ${scopeSelector}` });
+    const result = await clickElement(find, `${scopeSelector} ${selector} "${text}"`);
+    return { selector: `${scopeSelector} ${selector}`, text, x: result.x, y: result.y, rect: result.rect };
+  }
+
+  async function clickContainsText(scopeSelector, text, { selector = 'button', timeoutMs: waitMs = 5000 } = {}) {
+    const find = `(() => { const scope = document.querySelector(${JSON.stringify(scopeSelector)}); if (!scope) return null; const wanted = ${JSON.stringify(text)}; return Array.from(scope.querySelectorAll(${JSON.stringify(selector)})).find((el) => el.textContent.replace(/\\s+/g, ' ').trim().includes(wanted)) || null; })()`;
+    await waitFor(`!!(${find})`, { timeoutMs: waitMs, label: `${selector} containing "${text}" in ${scopeSelector}` });
+    const result = await clickElement(find, `${scopeSelector} ${selector} ~ "${text}"`);
+    return { selector: `${scopeSelector} ${selector}`, text, x: result.x, y: result.y, rect: result.rect };
   }
 
   const keyMetadata = (key) => {
@@ -216,18 +244,35 @@ export async function createDriver({ port, pageMatch = /index\.html/, screenshot
 
   async function pressKey(key, { modifiers = 0 } = {}) {
     const meta = keyMetadata(key);
-    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: meta.code, windowsVirtualKeyCode: meta.keyCode, nativeVirtualKeyCode: meta.keyCode, modifiers });
-    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: meta.code, windowsVirtualKeyCode: meta.keyCode, nativeVirtualKeyCode: meta.keyCode, modifiers });
+    const base = { key, code: meta.code, windowsVirtualKeyCode: meta.keyCode, nativeVirtualKeyCode: meta.keyCode, modifiers };
+    const text = key === 'Enter' ? '\r' : key === ' ' ? ' ' : (key.length === 1 && !modifiers ? key : undefined);
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(text === undefined ? {} : { text, unmodifiedText: text }) });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
   }
 
-  async function type(selector, text, { timeoutMs: waitMs = 5000 } = {}) {
-    await click(selector, { timeoutMs: waitMs });
+  async function typeText(text) {
     for (const char of String(text)) {
       const upper = char.toUpperCase();
       const modifiers = char !== char.toLowerCase() && char === upper ? 8 : 0;
       const meta = char === ' ' ? { code: 'Space', keyCode: 32 } : (char.length === 1 && /[a-z0-9]/i.test(char) ? { code: /[0-9]/.test(char) ? `Digit${char}` : `Key${upper}`, keyCode: char.toUpperCase().charCodeAt(0) } : keyMetadata(char));
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: char, code: meta.code, text: char, unmodifiedText: char, windowsVirtualKeyCode: meta.keyCode, nativeVirtualKeyCode: meta.keyCode, modifiers });
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: char, code: meta.code, windowsVirtualKeyCode: meta.keyCode, nativeVirtualKeyCode: meta.keyCode, modifiers });
+    }
+  }
+
+  async function type(selector, text, { timeoutMs: waitMs = 5000 } = {}) {
+    await click(selector, { timeoutMs: waitMs });
+    await typeText(text);
+  }
+
+  async function fill(selector, text, { timeoutMs: waitMs = 5000 } = {}) {
+    await click(selector, { timeoutMs: waitMs });
+    await evalExpression(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.focus(); if (typeof el.select === 'function') el.select(); else if (typeof el.setSelectionRange === 'function') el.setSelectionRange(0, el.value.length); return true; })()`);
+    if (text === '') {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 });
+    } else {
+      await typeText(text);
     }
   }
 
@@ -267,7 +312,11 @@ export async function createDriver({ port, pageMatch = /index\.html/, screenshot
     resolve,
     waitFor,
     click,
+    clickByText,
+    clickContainsText,
     type,
+    typeText,
+    fill,
     pressKey,
     screenshot,
     text,
@@ -278,6 +327,17 @@ export async function createDriver({ port, pageMatch = /index\.html/, screenshot
     eval: evalExpression,
     read: evalExpression,
     recordedCalls,
+    get dialogs() { return dialogs; },
+    async confirms() { return evalExpression(`Array.isArray(window.__clipdockPanelConfirmDialogs) ? window.__clipdockPanelConfirmDialogs.map((entry) => ({ ...entry })) : []`); },
+    setDialogHandler(handler) { dialogHandler = typeof handler === 'function' ? handler : () => true; },
+    async setViewport(width, height) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await sleep(100);
+    },
+    async clearViewport() {
+      await cdp.send('Emulation.clearDeviceMetricsOverride');
+      await sleep(100);
+    },
     get rendererErrors() { return [...rendererErrors]; },
     close() { cdp.close(); },
     cdp,

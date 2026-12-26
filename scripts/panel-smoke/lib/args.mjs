@@ -19,6 +19,9 @@ Usage:
 
 Options:
   --no-resolve             fake Resolve host behind the same shim (no Resolve started)
+  --scenario <name>        run only this flow (repeatable or comma-separated)
+  --list-scenarios         list scenario names and exit
+  --real-download          separately run the real yt-dlp flow (needs network)
   --keep                   keep the temporary isolation folder after the run
   --total-timeout-ms <n>   hard total run time limit (default: 300000)
   --bundle <path>          Resolve installation or binary
@@ -39,16 +42,34 @@ running; 5 failed step/interrupted; 6 cleanup failure.`;
 const PANEL_DEFAULT_TOTAL_TIMEOUT_MS = 300000;
 
 export function parsePanelArgs(argv) {
-  if (argv.includes('--help')) return { help: true, noResolve: false, keep: false, totalTimeoutMs: PANEL_DEFAULT_TOTAL_TIMEOUT_MS };
+  if (argv.includes('--help')) return { help: true, noResolve: false, keep: false, totalTimeoutMs: PANEL_DEFAULT_TOTAL_TIMEOUT_MS, scenarios: [], realDownload: false, listScenarios: false };
   let noResolve = false;
   let keep = false;
+  let realDownload = false;
+  let listScenarios = false;
   let totalTimeoutMs = PANEL_DEFAULT_TOTAL_TIMEOUT_MS;
+  const scenarios = [];
   const smokeArgs = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--') continue;
     if (arg === '--no-resolve') { noResolve = true; continue; }
     if (arg === '--keep') { keep = true; continue; }
+    if (arg === '--real-download') { realDownload = true; continue; }
+    if (arg === '--list-scenarios') { listScenarios = true; continue; }
+    if (arg === '--scenario' || arg.startsWith('--scenario=')) {
+      const raw = arg === '--scenario' ? argv[++i] : arg.slice('--scenario='.length);
+      if (raw === undefined || raw.trim() === '' || raw.startsWith('--')) throw new PanelArgError('--scenario requires a scenario name');
+      for (const part of raw.split(',')) {
+        const name = part.trim();
+        if (!name) throw new PanelArgError('--scenario requires a scenario name');
+        scenarios.push(name);
+      }
+      continue;
+    }
+    if (arg.startsWith('--scenario=') || arg.startsWith('--real-download=') || arg.startsWith('--list-scenarios=')) {
+      throw new PanelArgError(`${arg.split('=')[0]} takes no value`);
+    }
     if (arg === '--total-timeout-ms' || arg.startsWith('--total-timeout-ms=')) {
       const raw = arg === '--total-timeout-ms' ? argv[++i] : arg.slice('--total-timeout-ms='.length);
       const value = Number(raw);
@@ -66,5 +87,5 @@ export function parsePanelArgs(argv) {
   catch (error) { if (error instanceof ArgError) throw new PanelArgError(error.message); throw error; }
   if (smoke.windowsInteractive) throw new PanelArgError('--windows-interactive is not supported by the panel harness');
   if (smoke.probe) throw new PanelArgError('--probe is not supported by the panel harness');
-  return { ...smoke, noResolve, keep, totalTimeoutMs };
+  return { ...smoke, noResolve, keep, totalTimeoutMs, scenarios, realDownload, listScenarios };
 }
