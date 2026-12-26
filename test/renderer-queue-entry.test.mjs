@@ -78,6 +78,19 @@ for (const outcome of ['completed', 'failed', 'cancelled']) {
   });
 }
 
+test('a queue card shows the delivered resolution when it is lower than the requested one', async () => {
+  const h = createHarness(); await h.fireReady();
+  const stage = { ...selection('youtube', 'aaaaaaaaaaa'), overrides: { quality: '1080p' } };
+  h.api.loadYoutube = async () => ({ id: 'aaaaaaaaaaa', title: 'A', channel: null, duration: 60, heights: [1080, 720], thumbnailUrl: null, formatSummary: [], chapters: [] });
+  await enqueue(h, stage, 'card');
+  const operation = node => node.dataset?.field === 'operation' ? node.textContent : node.children?.map(operation).find(Boolean);
+  const card = () => operation(h.elements.get('youtube-download-queue'));
+  assert.equal(card(), 'Best quality · 1080p · Download only · Source: YouTube');
+  h.downloads[0].resolve({ cardId: 'card', fileName: 'clip.mp4', quality: '720p' });
+  await h.flush();
+  assert.equal(card(), 'Best quality · 720p · Download only · Source: YouTube');
+});
+
 function findButton(node, label) {
   for (const child of node.children) {
     if (child.tagName === 'BUTTON' && child.textContent === label) return child;

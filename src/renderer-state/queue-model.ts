@@ -37,7 +37,9 @@ export interface QueueItem {
   readonly title: string;
   readonly channel: string | null;
   readonly thumbnailDataUrl: string | null;
-  quality: YoutubeQuality | 'original';
+  readonly quality: YoutubeQuality | 'original';
+  /** Lower resolution the source delivered; `quality` stays the request that repeats and duplicate checks use. */
+  deliveredQuality?: string;
   readonly profile: MediaProfile;
   readonly options: DownloadOptions;
   readonly targetBin: TargetBin;
@@ -200,7 +202,7 @@ export class DownloadQueue {
     if (!item || (again ? item.status !== 'completed' : !['failed', 'cancelled'].includes(item.status))) return { added: 0 };
     const duplicate = this.duplicate(item, !again);
     if (duplicate) return { added: 0, duplicate: duplicate.queueId };
-    const repeated: QueueItem = { ...item, queueId: this.adapter.newId(), jobId: this.adapter.newId(), status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: 'Queued.', cardId: undefined, fileName: undefined, fileDeleted: undefined, sentToResolve: undefined, subtitle: undefined, warning: undefined, transferError: undefined, actionError: undefined, stopping: false, deleting: false, handingOff: false };
+    const repeated: QueueItem = { ...item, queueId: this.adapter.newId(), jobId: this.adapter.newId(), status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: 'Queued.', cardId: undefined, fileName: undefined, fileDeleted: undefined, sentToResolve: undefined, subtitle: undefined, warning: undefined, deliveredQuality: undefined, transferError: undefined, actionError: undefined, stopping: false, deleting: false, handingOff: false };
     this.queue.push(repeated); this.sessionItems.push(repeated);
     this.changed(); this.pump();
     return { added: 1 };
@@ -268,7 +270,7 @@ export class DownloadQueue {
     if (event.state === 'completed') {
       if (provider !== 'youtube') { item.cardId = event.cardId; item.fileName = event.fileName; }
       item.subtitle = event.subtitle; item.warning = event.warning;
-      if (event.quality) item.quality = event.quality as QueueItem['quality'];
+      item.deliveredQuality = event.quality;
     }
     if (event.state !== 'completed' || isStock(provider)) item.message = event.message;
     item.percent = Number.isFinite(event.percent) ? Math.max(0, Math.min(100, event.percent!)) : null;
@@ -288,7 +290,7 @@ export class DownloadQueue {
     try {
       const result = await this.adapter.download(item);
       if (item.status === 'cancelled') return;
-      Object.assign(item, { cardId: result.cardId, fileName: result.fileName, subtitle: result.subtitle, warning: result.warning, percent: 100, ...(result.quality ? {quality: result.quality as QueueItem['quality']} : {}) });
+      Object.assign(item, { cardId: result.cardId, fileName: result.fileName, subtitle: result.subtitle, warning: result.warning, deliveredQuality: result.quality, percent: 100 });
       if (item.intent === 'download') { item.status = 'completed'; item.message = 'Download complete.'; }
       else {
         item.status = 'transferring'; item.speedBytesPerSecond = null; item.etaSeconds = null;

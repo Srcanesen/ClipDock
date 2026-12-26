@@ -401,12 +401,13 @@ test('m3u8 lower resolution for best records the real height in History and the 
   assert.equal(result.quality, '720p');
 });
 
-test('queue card quality updates to the delivered quality from the completed result', async () => {
+test('queue card records the delivered quality while Download again and duplicate checks keep the requested one', async () => {
   let id = 0;
   let resolveDownload;
+  const requested = [];
   const queue = new DownloadQueue({
     newId: () => `id-${++id}`,
-    download: () => new Promise(resolve => { resolveDownload = resolve; }),
+    download: item => { requested.push(item.quality); return new Promise(resolve => { resolveDownload = resolve; }); },
     cancel: async () => true,
     transfer: async () => ({ok: true, message: 'ok'}),
     deleteFile: async () => ({deleted: true, message: 'deleted'}),
@@ -415,13 +416,18 @@ test('queue card quality updates to the delivered quality from the completed res
   session.select({provider: 'youtube'});
   session.edit('defaults', {profile: 'original', quality: '1080p', mediaMode: 'video', audioFormat: 'mp3', intent: 'download', targetBin: 'active', subtitles: false, subtitleLanguage: 'en', selection: null});
   const meta = {id: 'a', title: 'a', channel: 'Creator', duration: 60, heights: [1080, 720], thumbnailUrl: 'thumb', formatSummary: [], chapters: []};
-  queue.add({provider: 'youtube', metadata: meta, output: session.output(undefined, {choices: sourceQualityChoices('youtube', meta.heights)}), source: '', thumbnailDataUrl: 'thumb'});
+  const input = {provider: 'youtube', metadata: meta, output: session.output(undefined, {choices: sourceQualityChoices('youtube', meta.heights)}), source: '', thumbnailDataUrl: 'thumb'};
+  queue.add(input);
   const item = queue.items[0];
   assert.equal(item.quality, '1080p');
   resolveDownload({cardId: 'card-1', fileName: 'clip.mp4', quality: '720p'});
   await turn();
-  assert.equal(item.quality, '720p');
+  assert.equal(item.deliveredQuality, '720p');
   assert.equal(item.status, 'completed');
+  assert.deepEqual(queue.add(input), {added: 0, duplicate: item.queueId});
+  assert.deepEqual(queue.repeat(item.queueId, true), {added: 1});
+  assert.deepEqual(requested, ['1080p', '1080p']);
+  assert.equal(queue.items[1].deliveredQuality, undefined);
 });
 
 test('HLS fallback enforces the 2 GB size limit while downloading and keeps --max-filesize', async t => {
@@ -447,6 +453,34 @@ test('HLS fallback enforces the 2 GB size limit while downloading and keeps --ma
   assert.deepEqual(downloads[1].child.signals, ['SIGTERM']);
   assert.equal(downloads.length, 2);
   assert.deepEqual(readdirSync(sessionDir).filter(name => name.startsWith('download-')), []);
+});
+
+test('the 2 GB sampler stops counting once merging starts, whose copy sits beside its inputs', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const {worker, downloads} = harness(t, {probeDuration: '10', runs: [child => { child.stdout.emit('data', Buffer.from(S_LINE('137+140'))); }]});
+  const pending = worker.download(url, '360p', 'job-merge', () => {}, baseOptions);
+  void pending.catch(() => {});
+  await until(() => downloads.length === 1);
+  await turn();
+  const {args, child, dir} = downloads[0];
+  child.stderr.emit('data', Buffer.from('Q|started\n'));
+  const copy = path.join(dir, 'Clip.temp.mp4');
+  writeFileSync(copy, 'x'); truncateSync(copy, 2147483649);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(child.signals, []);
+  rmSync(copy);
+  const file = materialize(args[args.indexOf('-o') + 1], 'mp4');
+  writeFileSync(file, 'media');
+  child.stdout.emit('data', Buffer.from(`P|${file}\n`));
+  child.emit('close', 0);
+  assert.equal((await pending).filePath.endsWith('Clip [dQw4w9WgXcQ].mp4'), true);
+});
+
+test('m3u8 at the height the refused format already had is not a lower delivery, even below the requested quality', async t => {
+  const {worker} = harness(t, {runs: [refuseRange({formatId: '605'}), succeed({height: 720, formatId: '606'})]});
+  worker.metadataStore.raw.set(videoId, JSON.stringify({id: videoId, title: 'Clip', duration: 10, formats: [{format_id: '605', height: 720}]}));
+  const result = await worker.download(url, '1080p', 'job-source-max', () => {}, {...baseOptions, selection: range});
+  assert.equal(Object.hasOwn(result, 'quality'), false);
 });
 
 test('HLS fallback keeps the stall time limit and a first-attempt timeout never switches', async t => {
