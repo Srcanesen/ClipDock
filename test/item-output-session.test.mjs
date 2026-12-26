@@ -186,7 +186,7 @@ test('reads and returned stages cannot mutate session snapshots, overrides or id
   assert.deepEqual(session.selected, identity('youtube:a'));
 });
 
-for (const [start, end, status] of [['-2', '-1', 'invalid'], ['1.01', '1.04', 'valid'], ['20', '10', 'invalid'], ['', '10', 'invalid']]) {
+for (const [start, end, status] of [['-2', '-1', 'invalid'], ['1.01', '1.04', 'valid'], ['20', '10', 'invalid'], ['', '10', 'valid']]) {
   test(`range plan ${start}/${end} survives switching and reopening as data`, () => {
     const session = new ItemOutputSession();
     session.stage('youtube:a', selection()); session.select(identity('youtube:a'));
@@ -225,12 +225,13 @@ test('inline enqueue can capture a stage without adding it to the staged selecti
   assert.equal(session.output('youtube:a').profile, 'editing');
 });
 
-test('user quality preference survives new sources, while unsupported fallback reads never change it', () => {
+test('detached draft quality stays while unavailable choices fall back to nearest lower or lowest above', () => {
   const session = new ItemOutputSession();
   session.edit('inspector', { quality: '720p' });
   session.select(null);
   assert.equal(session.output(undefined, { choices: ['2160p', '1080p', '720p'] }).quality, '720p');
-  assert.equal(session.output(undefined, { choices: ['2160p', '1080p'] }).quality, '2160p');
+  assert.equal(session.output(undefined, { choices: ['2160p', '1080p'] }).quality, '1080p');
+  assert.equal(session.output(undefined, { choices: ['1080p', '360p'] }).quality, '360p');
   session.select(null);
   assert.equal(session.output(undefined, { choices: ['2160p', '720p'] }).quality, '720p');
 });
@@ -319,12 +320,14 @@ test('manual range keeps raw input text during editing and formats losslessly on
   session.setManualRange('90', '', false);
   assert.equal(session.range.inText, '90');
   assert.equal(session.range.outText, '');
-  assert.equal(session.range.invalid, true);
-  assert.equal(session.range.modeLabel, 'Check In and Out');
-  assert.equal(session.range.lengthText, '—');
+  assert.equal(session.range.invalid, false);
+  assert.equal(session.range.modeLabel, 'Custom range');
+  assert.equal(session.range.lengthText, '1:50');
 
   session.setManualRange('90', '', true);
   assert.equal(session.range.inText, '1:30');
+  assert.equal(session.range.outText, '');
+  assert.deepEqual(session.range.selection, { start: 90, end: 200, label: 'Custom range' });
 
   session.setManualRange('1:30', '1:3', false);
   assert.equal(session.range.outText, '1:3');
@@ -400,14 +403,16 @@ test('chapter selection preserves corpus identity, clears on URL detach, and dro
   session.toggleChapter(1, true);
   assert.equal(session.range.chapters, corpusRef);
   assert.deepEqual([...session.range.selectedChapters], [1]);
-  assert.equal(session.range.inText, '0:30');
-  assert.equal(session.range.outText, '1:20');
+  assert.equal(session.range.inText, '');
+  assert.equal(session.range.outText, '');
+  assert.equal(session.range.lengthText, '0:50');
   assert.equal(session.range.modeLabel, '1 chapter');
 
   session.toggleChapter(0, true);
   assert.deepEqual([...session.range.selectedChapters], [0, 1]);
-  assert.equal(session.range.inText, '0:00');
-  assert.equal(session.range.outText, '1:20');
+  assert.equal(session.range.inText, '');
+  assert.equal(session.range.outText, '');
+  assert.equal(session.range.lengthText, '1:20');
   assert.equal(session.range.modeLabel, '2 chapters');
 
   session.select(null);

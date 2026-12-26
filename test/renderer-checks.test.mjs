@@ -275,12 +275,12 @@ test('radiogroups and session quality preference', async (t) => {
     expect('chip click selects the clicked quality', elements.get('youtube-quality').value, '720p');
     await load();
     expect('preference reapplies when the new video offers it', elements.get('youtube-quality').value, '720p');
-    metadata = { ...metadata, heights: [360, 1080, 2160] };
+    metadata = { ...metadata, heights: [1080, 2160] };
     await load();
-    expect('preference falls back to actual 2160p when unavailable', elements.get('youtube-quality').value, '2160p');
+    expect('preference falls back to lowest height above when no lower exists', elements.get('youtube-quality').value, '1080p');
     metadata = { ...metadata, heights: [360, 1080] };
     await load();
-    expect('no-4K video never shows or selects 2160p', [elements.get('youtube-quality').value, Array.from(elements.get('youtube-quality').children).some((option) => option.value === '2160p')], ['1080p', false]);
+    expect('unavailable quality takes the nearest lower height', [elements.get('youtube-quality').value, Array.from(elements.get('youtube-quality').children).some((option) => option.value === '2160p')], ['360p', false]);
     metadata = { ...metadata, heights: [] };
     await load();
     expect('empty heights fall back to best', elements.get('youtube-quality').value, 'best');

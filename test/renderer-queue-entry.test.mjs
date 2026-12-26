@@ -42,15 +42,16 @@ for (const path of ['card', 'bulk']) {
 }
 
 for (const path of ['card', 'bulk']) {
-  test(`YouTube ${path}: unavailable staged quality falls back to the supported current preference`, async () => {
+  test(`YouTube ${path}: unavailable staged quality falls back deterministically without another clip's quality`, async () => {
     const h = createHarness(); await h.fireReady();
     const stage = { ...selection('youtube', 'aaaaaaaaaaa'), overrides: { quality: '720p' } };
     h.test.stage(stage);
     h.test.commitCardOutput('youtube:bbbbbbbbbbb', { quality: '1080p' });
+    assert.equal(h.test.cardEffectiveOutput('youtube:bbbbbbbbbbb').quality, '1080p');
     assert.equal(h.test.cardEffectiveOutput(stage.key).quality, '720p', 'the staged request remains frozen');
     h.api.loadYoutube = async () => ({ id: 'aaaaaaaaaaa', title: 'A', channel: null, duration: 60, heights: [2160, 1080], thumbnailUrl: null, formatSummary: [], chapters: [] });
     await enqueue(h, stage, path);
-    assert.deepEqual(h.downloads.map(call => call.quality), ['1080p'], 'supported preference wins before the generic 2160p fallback');
+    assert.deepEqual(h.downloads.map(call => call.quality), ['1080p'], 'no lower height exists so the lowest height above wins without another clip preference');
     assert.deepEqual(Array.from(h.test.queue(), item => [item.videoId, item.quality]), [['aaaaaaaaaaa', '1080p']]);
   });
 }

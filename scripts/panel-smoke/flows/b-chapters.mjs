@@ -23,11 +23,11 @@ export default {
       const rangeOut = await driver.value('#range-out');
       const length = await driver.text('#range-length');
       expectEqual('chapter checks', [true, false, true], checks);
-      expectEqual('In', '0:00', rangeIn);
-      expectEqual('Out', '0:12', rangeOut);
-      expectEqual('length', '0:12', length);
+      expectEqual('In', '', rangeIn);
+      expectEqual('Out', '', rangeOut);
+      expectEqual('length', '0:08', length);
       return {
-        expected: { checks: [true, false, true], mode: '2 chapters', rangeIn: '0:00', rangeOut: '0:12', length: '0:12' },
+        expected: { checks: [true, false, true], mode: '2 chapters', rangeIn: '', rangeOut: '', length: '0:08' },
         actual: { checks, mode: await driver.text('#range-mode'), rangeIn, rangeOut, length },
         screenshot: await ctx.screenshot('02-chapters-selected.png'),
       };
@@ -45,10 +45,10 @@ export default {
       const rangeOut = await driver.value('#range-out');
       expectEqual('mode after untouched fields', '2 chapters', mode);
       expectEqual('chapter checks kept', [true, false, true], checks);
-      expectEqual('In kept', '0:00', rangeIn);
-      expectEqual('Out kept', '0:12', rangeOut);
+      expectEqual('In kept', '', rangeIn);
+      expectEqual('Out kept', '', rangeOut);
       return {
-        expected: { focus: 'range-out', mode: '2 chapters', checks: [true, false, true], rangeIn: '0:00', rangeOut: '0:12' },
+        expected: { focus: 'range-out', mode: '2 chapters', checks: [true, false, true], rangeIn: '', rangeOut: '' },
         actual: { focus: focused, mode, checks, rangeIn, rangeOut },
         screenshot: await ctx.screenshot('03-untouched-fields-kept-chapters.png'),
       };

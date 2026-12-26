@@ -89,7 +89,8 @@ test('bug 4: URL edits clear visible chapter selection along with range state', 
   await search(h); await open(h);
   const chapter = h.elements.get('chapter-list').children[1].children[0];
   chapter.checked = true; fire(chapter, 'change');
-  assert.equal(h.elements.get('range-in').value, '0:30');
+  assert.equal(h.elements.get('range-in').value, '');
+  assert.equal(h.elements.get('range-mode').textContent, '1 chapter');
   const url = h.elements.get('youtube-url'), original = url.value;
   url.value += 'x'; fire(url, 'input'); url.value = original; fire(url, 'input');
   assert.equal(h.elements.get('chapter-list').children[1].children[0].checked, false);
@@ -113,20 +114,22 @@ test('bug 5: inspector edits during bulk metadata loading reach queued output', 
   assert.equal(queued.profile, 'editing'); assert.equal(queued.intent, 'import');
 });
 
-test('bug 6: card, bulk and inspector resolve the same preferred quality', async () => {
+test('bug 6: a clip quality stays on that clip while card, bulk and inspector still agree per clip', async () => {
   const h = await boot(); await search(h); await open(h);
   change(h, 'youtube-quality', '720p');
-  assert.equal(field(rows(h)[1], 'quality').value, '720p');
+  assert.equal(field(rows(h)[0], 'quality').value, '720p');
+  assert.equal(field(rows(h)[1], 'quality').value, 'best');
+  assert.equal(h.elements.get('common-output-summary').textContent, 'Best quality · Best available · Download only · Active bin');
   fire(action(rows(h)[1], 'enqueue'), 'click'); await h.flush();
-  assert.equal(h.test.queue()[0].quality, '720p');
+  assert.equal(h.test.queue()[0].quality, '1080p');
   await open(h, 1);
-  assert.equal(h.elements.get('youtube-quality').value, '720p');
+  assert.equal(h.elements.get('youtube-quality').value, '1080p');
   fire(h.elements.get('download-youtube-btn'), 'click'); await h.flush();
   assert.equal(h.test.queue().length, 1);
   fire(h.elements.get('select-all-results-btn'), 'click');
   fire(h.elements.get('enqueue-selected-btn'), 'click'); await h.flush();
   assert.equal(h.test.queue().length, 2);
-  assert.deepEqual(Array.from(h.test.queue(), (item) => item.quality), ['720p', '720p']);
+  assert.deepEqual(Array.from(h.test.queue(), (item) => item.quality), ['1080p', '720p']);
 });
 
 const historyRecord = { id: 'r1', provider: 'youtube', source: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', project: null, fileName: 'clip.mp4', bytes: 10, assetId: null, title: 'Clip', creator: null, profile: 'original', quality: 'best', mediaMode: 'video', selection: null, automation: { provider: 'youtube', source: '', selection: null, chapters: [] }, createdAt: 1, lastUsedAt: 1, available: true, cardId: 'card-1' };

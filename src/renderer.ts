@@ -18,7 +18,7 @@ import {
 import { PreviewSession } from './renderer-state/preview-session';
 import { StatusRefreshSession } from './renderer-state/status-session';
 import { ItemOutputSession, formatTimecode, sourceQualityChoices, type RawItemOutput, type OutputDefaults, type StagedSelection, type ResultSelection, cloneOutputDefaults, cloneOutputOverrides, resultOptionsId, cardQualityLabel, cardOutputSummary, profileLabel, intentLabel, isStock, type StockProvider } from './renderer-state/item-output-session';
-import { DownloadQueue, resultKeyFor, type QueueItem as MutableQueueItem, type QueueInsertionMode, type QueueMetadata, type TargetBin, type TimelinePlacement, type YoutubeQuality, type MediaProfile, type MediaMode, type AudioFormat, type SubtitleLanguage, type YoutubeSelection, type DownloadOptions, type DownloadIntent, type SocialPlatform, type Provider, type PinterestMetadata, type PexelsKind, type PexelsAsset, type QueueState, type MediaCard, type YoutubeChapter, type YoutubeMetadata, type SocialMetadata } from './renderer-state/queue-model';
+import { DownloadQueue, resultKeyFor, selectionRowLabel, type QueueItem as MutableQueueItem, type QueueInsertionMode, type QueueMetadata, type TargetBin, type TimelinePlacement, type YoutubeQuality, type MediaProfile, type MediaMode, type AudioFormat, type SubtitleLanguage, type YoutubeSelection, type DownloadOptions, type DownloadIntent, type SocialPlatform, type Provider, type PinterestMetadata, type PexelsKind, type PexelsAsset, type QueueState, type MediaCard, type YoutubeChapter, type YoutubeMetadata, type SocialMetadata } from './renderer-state/queue-model';
 import { HistorySession, filterHistoryRecords as filterHistoryRecordsFromSession, type HistoryRecord, type HistoryProviderFilter, type HistoryAvailabilityFilter } from './renderer-state/history-session';
 type QueueItem = Readonly<MutableQueueItem>;
 type Surface = 'search' | 'queue' | 'library' | 'settings';
@@ -722,24 +722,54 @@ async function togglePinOnTop(): Promise<void> {
 }
 function readControlValue(id: string, fallback: string): string { return (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)?.value ?? fallback; }
 function readControlChecked(id: string, fallback: boolean): boolean { return (document.getElementById(id) as HTMLInputElement | null)?.checked ?? fallback; }
+const FIXED_COMMON_QUALITIES = ['2160p', '1440p', '1080p', '720p'];
+const MULTI_ITEM_PIN_REASON = 'This Pin has several items, so it downloads each one only.';
+function isMultiItemPinterest(): boolean {
+  const view = searchSession.view;
+  return view.provider === 'pinterest' && (view.pinterest?.items.length ?? 0) > 1;
+}
+function clipQualityChoices(key?: string): string[] | undefined {
+  if (key && key !== outputSession.selected?.key) return undefined;
+  const view = searchSession.view;
+  if (view.provider === 'youtube' && view.youtube) return sourceQualityChoices('youtube', view.youtube.heights);
+  if (view.provider === 'social' && view.social) return sourceQualityChoices('social', view.social.heights);
+  return undefined;
+}
+function cardOutput(key?: string, photo = false): OutputDefaults {
+  const choices = clipQualityChoices(key);
+  return outputSession.output(key, { photo, ...(choices ? { choices } : {}) });
+}
 function renderCommonOutputSummary(): void {
   const summary = document.getElementById('common-output-summary');
   if (!summary) return;
+  const multiPin = isMultiItemPinterest();
+  const quality = outputSession.defaults.quality;
   const audio = outputSession.defaults.mediaMode === 'audio';
-  const mode = audio ? `${outputSession.defaults.audioFormat === 'm4a' ? 'AAC (M4A)' : outputSession.defaults.audioFormat.toUpperCase()} audio` : `${profileLabel(outputSession.defaults.profile)} · ${outputSession.defaults.quality === 'best' ? 'Best available' : outputSession.defaults.quality}`;
-  summary.textContent = `${mode} · ${intentLabel(outputSession.defaults.intent)} · ${outputSession.defaults.targetBin === 'active' ? 'Active bin' : 'ClipDock bin'}`;
+  const mode = audio ? `${outputSession.defaults.audioFormat === 'm4a' ? 'AAC (M4A)' : outputSession.defaults.audioFormat.toUpperCase()} audio` : `${profileLabel(outputSession.defaults.profile)} · ${quality === 'best' ? 'Best available' : quality}`;
+  const intent = multiPin ? 'download' : outputSession.defaults.intent;
+  summary.textContent = `${mode} · ${intentLabel(intent)} · ${outputSession.defaults.targetBin === 'active' ? 'Active bin' : 'ClipDock bin'}`;
+  const qualitySelect = document.getElementById('common-quality') as HTMLSelectElement | null;
+  if (qualitySelect && Array.from(qualitySelect.options ?? []).some((option) => option.value === quality)) qualitySelect.value = quality;
 }
 function renderEffectiveOutputSummary(): void {
   const summary = document.getElementById('effective-output-summary');
   if (!summary) return;
-  if (!outputSession.selected?.key) { summary.textContent = 'Using common defaults'; summary.classList.add('hidden'); (summary as HTMLElement).hidden = true; summary.setAttribute('aria-hidden', 'true'); return; }
-  const overrides = outputSession.overrides(outputSession.selected?.key);
+  const multiPin = isMultiItemPinterest();
+  const key = outputSession.selected?.key;
+  const overrides = key ? outputSession.overrides(key) : {};
   const keys = Object.keys(overrides).length;
-  if (!keys) { summary.textContent = 'Using common defaults'; summary.classList.add('hidden'); (summary as HTMLElement).hidden = true; summary.setAttribute('aria-hidden', 'true'); return; }
-  const effective = outputSession.output(outputSession.selected?.key);
   const view = searchSession.view;
   const photo = isStock(view.provider) && view.stock?.kind === 'photo';
-  summary.textContent = `${keys} item override${keys === 1 ? '' : 's'} · ${cardOutputSummary(effective, photo)}`;
+  const effective = cardOutput(key, photo);
+  const line = cardOutputSummary(multiPin ? { ...effective, intent: 'download' } : effective, photo);
+  if (!multiPin && !keys && line === cardOutputSummary(outputSession.defaults, photo)) {
+    summary.textContent = 'Using common defaults'; summary.classList.add('hidden'); (summary as HTMLElement).hidden = true; summary.setAttribute('aria-hidden', 'true'); return;
+  }
+  const parts: string[] = [];
+  if (keys) parts.push(`${keys} item override${keys === 1 ? '' : 's'}`);
+  if (multiPin) parts.push(line, intentLabel('download'));
+  else parts.push(line);
+  summary.textContent = parts.join(' · ');
   summary.classList.remove('hidden'); (summary as HTMLElement).hidden = false; summary.setAttribute('aria-hidden', 'false');
 }
 function renderSelectionToolbar(): void {
@@ -794,7 +824,9 @@ function clearStagedSelection(): void {
 function detailOutput(): OutputDefaults {
   const view = searchSession.view;
   const choices = Array.from(($('youtube-quality') as HTMLSelectElement).options ?? []).map((option) => option.value);
-  return outputSession.output(undefined, { choices, ...(isStock(view.provider) && view.stock ? { files: view.stock.files, kind: view.stock.kind, photo: view.stock.kind === 'photo' } : { photo: view.provider === 'pinterest' && view.pinterest?.kind === 'image' }) });
+  const output = outputSession.output(undefined, { choices, ...(isStock(view.provider) && view.stock ? { files: view.stock.files, kind: view.stock.kind, photo: view.stock.kind === 'photo' } : { photo: view.provider === 'pinterest' && view.pinterest?.kind === 'image' }) });
+  if (isMultiItemPinterest()) output.intent = 'download';
+  return output;
 }
 function commitInspectorEdit(patch: RawItemOutput): void {
   outputSession.edit('inspector', patch);
@@ -838,8 +870,10 @@ function renderCommonOutputControls(): void {
 function updateCommonQualityOptions(values: string[]): void {
   const select = document.getElementById('common-quality') as HTMLSelectElement | null;
   if (!select) return;
-  const current = outputSession.defaults.quality; select.replaceChildren(); const best = document.createElement('option'); best.value = 'best'; best.textContent = 'Best available'; select.append(best);
-  for (const value of [...new Set(values)].filter((item) => item && item !== 'best')) { const option = document.createElement('option'); option.value = value; option.textContent = qualityLabel(Number(value.replace('p', ''))) || value; select.append(option); }
+  select.replaceChildren(); const best = document.createElement('option'); best.value = 'best'; best.textContent = 'Best available'; select.append(best);
+  const qualities = [...new Set([...FIXED_COMMON_QUALITIES, outputSession.defaults.quality, ...values])].filter((item) => /^\d+p$/.test(item)).sort((a, b) => Number(b.slice(0, -1)) - Number(a.slice(0, -1)));
+  for (const value of qualities) { const option = document.createElement('option'); option.value = value; option.textContent = qualityLabel(Number(value.replace('p', ''))) || value; select.append(option); }
+  const current = outputSession.defaults.quality;
   select.value = Array.from(select.options ?? []).some((option) => option.value === current) ? current : 'best'; renderCommonOutputSummary();
 }
 function renderSearchState(): void {
@@ -1176,7 +1210,7 @@ function decorateResultCard(row: HTMLElement, key: string, frame: string, code: 
   const number = document.createElement('span'); number.className = 'fno'; number.textContent = frame; number.innerHTML = `${frame}${RING_SVG}`;
   const source = document.createElement('span'); source.textContent = `▸ ${code}`;
   const rule = document.createElement('span'); rule.className = 'rule';
-  const quality = document.createElement('span'); quality.className = 'rq'; quality.dataset.field = 'rebate-quality'; quality.textContent = rebateQuality(outputSession.output(key, { photo }), photo);
+  const quality = document.createElement('span'); quality.className = 'rq'; quality.dataset.field = 'rebate-quality'; quality.textContent = rebateQuality(cardOutput(key, photo), photo);
   const override = document.createElement('span'); override.className = 'ovr'; override.textContent = 'OVR';
   rebate.append(number, source, rule, quality, override);
   const grease = document.createElement('span'); grease.className = 'grease'; grease.setAttribute('aria-hidden', 'true'); grease.innerHTML = GREASE_SVG;
@@ -1195,15 +1229,15 @@ function updateResultOutput(row: HTMLElement, key: string, photo = false): void 
   const line = findResultDescendant(output, (element) => element.dataset.field === 'output-line');
   const source = findResultDescendant(output, (element) => element.dataset.field === 'output-source');
   const overrides = outputSession.overrides(key);
-  if (line) line.textContent = resultOutputLine(outputSession.output(key, { photo }), photo);
+  if (line) line.textContent = resultOutputLine(cardOutput(key, photo), photo);
   if (source) { source.className = `result-output-source ${Object.keys(overrides).length ? 'override' : 'common'}`; source.textContent = Object.keys(overrides).length ? 'Override' : 'Common'; source.title = overrideFields(overrides); }
   const quality = findResultDescendant(row, (element) => element.dataset.field === 'rebate-quality');
-  if (quality) quality.textContent = rebateQuality(outputSession.output(key, { photo }), photo);
+  if (quality) quality.textContent = rebateQuality(cardOutput(key, photo), photo);
   row.dataset.override = String(Object.keys(overrides).length > 0);
 }
 function appendResultOutput(row: HTMLElement, key: string, photo = false): void {
   const output = document.createElement('span'); output.className = 'result-output'; output.dataset.field = 'effective-output';
-  const line = document.createElement('span'); line.className = 'result-output-main'; line.dataset.field = 'output-line'; line.textContent = resultOutputLine(outputSession.output(key, { photo }), photo);
+  const line = document.createElement('span'); line.className = 'result-output-main'; line.dataset.field = 'output-line'; line.textContent = resultOutputLine(cardOutput(key, photo), photo);
   const source = document.createElement('span'); source.dataset.field = 'output-source'; const overrides = outputSession.overrides(key); source.className = `result-output-source ${Object.keys(overrides).length ? 'override' : 'common'}`; source.textContent = Object.keys(overrides).length ? 'Override' : 'Common'; source.title = overrideFields(overrides);
   output.append(line, source); row.append(output);
 }
@@ -1218,7 +1252,7 @@ function createResultOptionSelect(labelText: string, field: string, value: strin
 }
 function updateResultOption(key: string, field: string, value: string, row: HTMLElement, photo = false): void {
   outputSession.edit(key, { [field]: value });
-  const output = outputSession.output(key, { photo });
+  const output = cardOutput(key, photo);
   const audioControl = findResultDescendant(row, (element) => element.dataset.field === 'audioFormat') as HTMLSelectElement | null;
   const audioField = audioControl?.parentElement;
   if (audioField) { audioField.classList.toggle('hidden', output.mediaMode !== 'audio'); audioControl.disabled = output.mediaMode !== 'audio'; }
@@ -1226,7 +1260,7 @@ function updateResultOption(key: string, field: string, value: string, row: HTML
   if (outputSession.selected?.key === key) applyDetailOutput();
 }
 function appendResultCardControls(row: HTMLElement, key: string, title: string, cardProvider: Provider, openInspector: () => void, play: () => void, previewAvailable: boolean, previewUnavailableLabel: string, photo = false): void {
-  let optionsOpen = cardOptionsOpen.get(key) ?? false; const effective = outputSession.output(key, { photo });
+  let optionsOpen = cardOptionsOpen.get(key) ?? false; const effective = cardOutput(key, photo);
   const busy = searchSession.view.busyCardKeys.has(key);
   const controls = document.createElement('div'); controls.className = 'result-card-controls download-line'; controls.dataset.field = 'card-controls'; controls.setAttribute('aria-busy', String(busy));
   const actions = document.createElement('div'); actions.className = 'result-card-actions download-actions'; actions.setAttribute('role', 'group'); actions.setAttribute('aria-label', `Actions for ${title}`); actions.dataset.field = 'card-actions';
@@ -1281,7 +1315,7 @@ function refreshInlineResultCards(): void {
     const key = row.dataset.resultKey;
     if (!key) continue;
     const photo = row.dataset.cardPhoto === 'true';
-    const effective = outputSession.output(key, { photo });
+    const effective = cardOutput(key, photo);
     updateResultOutput(row, key, photo);
     for (const field of ['profile', 'quality', 'intent', 'targetBin', 'mediaMode', 'audioFormat']) {
       const control = findResultDescendant(row, (element) => element.dataset.field === field) as HTMLSelectElement | null;
@@ -1586,17 +1620,27 @@ function loadPexels(id: number): Promise<void> {
 function renderPlacementWarning(): void {
   const warning = document.getElementById('timeline-placement-warning');
   const intent = document.getElementById('youtube-intent') as HTMLSelectElement | null;
-  warning?.classList.toggle('hidden', intent?.value !== 'playhead');
-  const value = outputSession.output().intent;
+  const multiPin = isMultiItemPinterest();
+  warning?.classList.toggle('hidden', multiPin || intent?.value !== 'playhead');
+  const value = multiPin ? 'download' : outputSession.output().intent;
   const action = document.getElementById('download-youtube-btn');
   if (action) { action.textContent = intentLabel(value); action.dataset.intent = value; }
+  const note = document.getElementById('multi-item-pin-note');
+  if (note) { note.textContent = multiPin ? MULTI_ITEM_PIN_REASON : ''; note.classList.toggle('hidden', !multiPin); }
   // Split button: the menu marks the chosen handoff; a Resolve handoff keeps a plain
   // Download only escape hatch beside the status line.
-  for (const item of Array.from(document.getElementById('intent-menu')?.children ?? []) as HTMLElement[]) { if (item.dataset?.intent) item.setAttribute('aria-checked', String(item.dataset.intent === value)); }
+  for (const item of Array.from(document.getElementById('intent-menu')?.children ?? []) as HTMLElement[]) {
+    if (!item.dataset?.intent) continue;
+    item.setAttribute('aria-checked', String(item.dataset.intent === value));
+    const blocked = multiPin && item.dataset.intent !== 'download';
+    (item as HTMLButtonElement).disabled = blocked;
+    item.setAttribute('aria-disabled', String(blocked));
+    item.removeAttribute('title');
+  }
   const downloadOnly = document.getElementById('download-only-btn') as HTMLButtonElement | null;
   if (downloadOnly) { downloadOnly.classList.toggle('hidden', value === 'download'); downloadOnly.disabled = (document.getElementById('download-youtube-btn') as HTMLButtonElement | null)?.disabled ?? true; }
 }
-function intentMenuItems(): HTMLElement[] { return (Array.from(document.getElementById('intent-menu')?.children ?? []) as HTMLElement[]).filter((item) => !!item.dataset?.intent); }
+function intentMenuItems(): HTMLElement[] { return (Array.from(document.getElementById('intent-menu')?.children ?? []) as HTMLElement[]).filter((item) => !!item.dataset?.intent && !(item as HTMLButtonElement).disabled); }
 function setIntentMenuOpen(open: boolean, focusItem = false): void {
   const menu = document.getElementById('intent-menu'); const trigger = document.getElementById('intent-menu-btn');
   if (!menu || !trigger) return;
@@ -1604,6 +1648,7 @@ function setIntentMenuOpen(open: boolean, focusItem = false): void {
   if (open && focusItem) { const items = intentMenuItems(); (items.find((item) => item.getAttribute('aria-checked') === 'true') ?? items[0])?.focus?.(); }
 }
 function chooseIntent(value: string): void {
+  if (isMultiItemPinterest() && value !== 'download') return;
   const select = document.getElementById('youtube-intent') as HTMLSelectElement | null; if (!select) return;
   select.value = value;
   commitInspectorEdit(readOutputControl('youtube', 'intent')); renderPlacementWarning(); updateControls();
@@ -1653,7 +1698,7 @@ function renderMediaMode(): void {
   document.getElementById('youtube-mode-controls')?.classList.toggle('hidden', view.provider !== 'youtube');
   document.getElementById('youtube-subtitle-controls')?.classList.toggle('hidden', view.provider !== 'youtube');
   document.getElementById('youtube-selection-controls')?.classList.toggle('hidden', view.provider !== 'youtube');
-  document.querySelector('.advanced-options')?.classList.toggle('hidden', view.provider === 'social');
+  document.querySelector('.advanced-options')?.classList.toggle('hidden', view.provider !== 'youtube');
   const audio = view.provider === 'youtube' && ($('youtube-media-mode') as HTMLSelectElement).value === 'audio';
   $('profile-controls').parentElement?.classList.toggle('hidden', isPexelsPhoto || audio || pinterestImageOnly);
   $('video-controls').classList.toggle('hidden', audio || isPinterest);
@@ -1677,6 +1722,7 @@ function renderRangeUi(): void {
   setOptionalText('range-hint', range.hintText);
   setOptionalText('detail-range-note', range.detailNote);
   setOptionalText('monitor-tc', range.monitorTc);
+  const input = document.getElementById('range-in') as HTMLInputElement | null; if (input) input.placeholder = range.plan.mode === 'chapters' ? '' : '0:00';
   const out = document.getElementById('range-out') as HTMLInputElement | null; if (out) out.placeholder = range.outPlaceholder;
   const ruler = document.getElementById('range-ruler');
   ruler?.classList.toggle('hidden', !range.rulerVisible);
@@ -1774,9 +1820,8 @@ function renderMetadata(): void {
     wireQualityChipKeyboard(chip);
     chips.append(chip);
   }
-  // Session quality preference: keep the last picked quality when the new video offers it,
-  // otherwise fall back to actual 2160p, then the highest actual, then best. Options only
-  // ever list actual heights, so an unavailable 4K is never shown.
+  // Per-clip quality stays on that clip; common quality is a fixed request that
+  // resolves deterministically against the loaded clip's actual heights.
   updateCommonQualityOptions(heights.map((height) => `${height}p`));
   applyDetailOutput();
   renderSelection(); renderRangeUi();
@@ -2022,7 +2067,9 @@ function renderQueue(): void {
     const img = document.createElement('img'); img.className = 'operation-thumbnail source-row-thumbnail'; img.dataset.field = 'source-thumbnail'; img.alt = item.title; img.src = item.thumbnailDataUrl ?? IMAGE_PLACEHOLDER;
     const details = document.createElement('div'); details.className = 'download-details operation-details';
     const title = document.createElement('p'); title.className = 'value operation-source'; title.dataset.field = 'source-title'; title.textContent = item.title;
-    const meta = document.createElement('p'); meta.className = 'hint operation-meta'; meta.dataset.field = 'operation'; const sourceLabel = item.provider === 'social' ? socialPlatformLabel(item.platform ?? null) : item.provider === 'pinterest' ? `${item.pinterestItem?.kind === 'image' ? 'Image' : 'Video'} · ${item.pinterestItem?.kind === 'image' ? 'Original' : profileLabel(item.profile)}` : isStock(item.provider) ? `${item.pexelsAsset?.kind === 'photo' ? 'Photo' : profileLabel(item.profile)} · ${item.quality}` : item.options.mediaMode === 'audio' ? item.options.audioFormat === 'm4a' ? 'AAC (M4A)' : item.options.audioFormat.toUpperCase() : `${profileLabel(item.profile)} · ${item.deliveredQuality ?? item.quality}`; meta.textContent = `${sourceLabel} · ${intentLabel(item.intent)} · Source: ${source}${item.channel ? ` · Creator: ${item.channel}` : ''}`;
+    const meta = document.createElement('p'); meta.className = 'hint operation-meta'; meta.dataset.field = 'operation'; const sourceLabel = item.provider === 'social' ? socialPlatformLabel(item.platform ?? null) : item.provider === 'pinterest' ? `${item.pinterestItem?.kind === 'image' ? 'Image' : 'Video'} · ${item.pinterestItem?.kind === 'image' ? 'Original' : profileLabel(item.profile)}` : isStock(item.provider) ? `${item.pexelsAsset?.kind === 'photo' ? 'Photo' : profileLabel(item.profile)} · ${item.quality}` : item.options.mediaMode === 'audio' ? item.options.audioFormat === 'm4a' ? 'AAC (M4A)' : item.options.audioFormat.toUpperCase() : `${profileLabel(item.profile)} · ${item.deliveredQuality ?? item.quality}`;
+    const rangeLabel = selectionRowLabel(item.options.selection);
+    meta.textContent = `${rangeLabel ? `${rangeLabel} · ` : ''}${sourceLabel} · ${intentLabel(item.intent)} · Source: ${source}${item.channel ? ` · Creator: ${item.channel}` : ''}`;
     const status = document.createElement('p'); status.className = item.transferError || item.actionError ? 'message err queue-state operation-status' : 'message queue-state operation-status'; status.dataset.state = item.status; status.dataset.field = 'status'; if (item.transferError || item.actionError || item.status === 'failed') status.tabIndex = 0; status.textContent = queueStatusText(item);
     const statusLine = document.createElement('div'); statusLine.className = 'status-line';
     const chip = queueStateChip(item); if (chip) statusLine.append(chip);
@@ -2076,10 +2123,9 @@ function enqueueStagedSelection(stage: StagedSelection, metadata: QueueMetadata,
   const snapshotSession = new ItemOutputSession();
   const requested = { ...stage.snapshot, ...stage.overrides };
   snapshotSession.select({ provider: stage.provider, kind: stage.pexelsKind });
-  // Pexels rendition IDs belong to this asset; a provider-wide preference may
-  // name an unrelated asset's Small rendition while this output requests Best.
-  // Resolve against capabilities before the snapshot session records this as
-  // its preference, so an unavailable request can use the live supported one.
+  // Pexels rendition IDs belong to this asset. Resolve the requested quality
+  // against this source's capabilities so card, bulk and inspector jobs queue
+  // and fingerprint the same effective quality.
   const quality = isStock(stage.provider) ? requested.quality : outputSession.resolveQuality(stage.provider, requested.quality, choices);
   snapshotSession.edit('defaults', { ...requested, quality });
   const output = snapshotSession.output(undefined, context);

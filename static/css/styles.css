@@ -538,6 +538,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .menu .mh { font-family: var(--f-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding: 6px 8px 4px; }
 .mi { display: grid; grid-template-columns: 20px 1fr; gap: 2px 8px; width: 100%; text-align: left; border: 0; background: none; padding: 8px; border-radius: var(--r-s); color: var(--paper); }
 .mi:hover, .mi:focus-visible { background: var(--carrier-2); outline: none; }
+.mi:disabled { opacity: .45; cursor: not-allowed; }
 .mi svg { width: 16px; height: 16px; grid-row: span 2; margin-top: 1px; color: var(--safelight); opacity: 0; }
 .mi[aria-checked="true"] svg { opacity: 1; }
 .mi b { font-size: 13px; font-weight: 600; }

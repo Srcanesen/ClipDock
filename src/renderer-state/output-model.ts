@@ -202,9 +202,12 @@ export function resolveSourceSelection(state: SourceSelection, source: string, d
   if (state.source !== source || state.mode === 'full') return { status: 'full', selections: [null] };
   let ranges = state.ranges;
   if (state.mode === 'manual') {
-    if (!state.start.trim() && !state.end.trim()) return { status: 'full', selections: [null] };
-    if (!state.start.trim() || !state.end.trim()) return { status: 'invalid', message: 'Enter both In and Out, or choose Full video.' };
-    ranges = [{ start: Number(state.start), end: Number(state.end), label: 'Custom range' }];
+    const startText = state.start.trim();
+    const endText = state.end.trim();
+    if (!startText && !endText) return { status: 'full', selections: [null] };
+    const start = startText ? Number(startText) : 0;
+    const end = endText ? Number(endText) : (duration ?? Number.NaN);
+    ranges = [{ start, end, label: 'Custom range' }];
   }
   if (!ranges.length || ranges.some(({ start, end }) => !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || (duration !== null && end > duration))) {
     return { status: 'invalid', message: 'In/Out must be a valid range within the source duration.' };
@@ -236,8 +239,23 @@ export function sourceQualityChoices(provider: Provider, heights: number[] = [],
   const actual = [...new Set(heights.filter((height) => Number.isInteger(height) && height >= 144 && height <= 4320))].sort((a, b) => b - a);
   return actual.length ? actual.map((height) => `${height}p`) : ['best'];
 }
-export function resolveQualityChoice(desired: string, choices: string[], fallback?: string | null): string {
-  return choices.includes(desired) ? desired : fallback && choices.includes(fallback) ? fallback : choices.includes('2160p') ? '2160p' : choices[0] ?? '';
+export function resolveQualityChoice(desired: string, choices: string[]): string {
+  if (choices.includes(desired)) return desired;
+  const heights = choices.flatMap((choice) => {
+    const matched = choice.match(/^(\d+)p$/);
+    return matched ? [{ choice, height: Number(matched[1]) }] : [];
+  });
+  if (desired !== 'best' && heights.length) {
+    const wanted = Number(desired.match(/^(\d+)p$/)?.[1]);
+    if (Number.isFinite(wanted)) {
+      const lower = heights.filter((entry) => entry.height < wanted).sort((a, b) => b.height - a.height)[0];
+      if (lower) return lower.choice;
+      const above = heights.filter((entry) => entry.height > wanted).sort((a, b) => a.height - b.height)[0];
+      if (above) return above.choice;
+    }
+  }
+  const highest = heights.length ? heights.reduce((best, entry) => entry.height > best.height ? entry : best).choice : '';
+  return highest || (choices.includes('best') ? 'best' : choices[0] ?? '');
 }
 export function normalizeSourceOutput(value: OutputDefaults, provider: Provider, photo = false): OutputDefaults {
   const output = cloneOutputDefaults(value);

@@ -1,4 +1,4 @@
-import { isStock, normalizeSourceOutput, resolvePexelsRendition, renditionHeight, resolveSourceSelection, transitionSourceSelection, type OutputDefaults } from './output-model';
+import { formatTimecode, isStock, normalizeSourceOutput, resolvePexelsRendition, renditionHeight, resolveSourceSelection, transitionSourceSelection, type OutputDefaults } from './output-model';
 
 export type TargetBin = 'active' | 'clipdock';
 export type TimelinePlacement = 'end' | 'playhead';
@@ -66,6 +66,14 @@ export interface QueueItem {
 
 export function resultKeyFor(providerValue: Provider, id: string, kind: PexelsKind = 'video'): string {
   return `${providerValue}:${isStock(providerValue) ? `${kind}:` : ''}${id}`;
+}
+
+export function selectionRowLabel(selection: YoutubeSelection | null | undefined): string {
+  if (!selection) return '';
+  const range = `${formatTimecode(selection.start)}–${formatTimecode(selection.end)}`;
+  if (selection.label === 'Custom range') return `Trim ${range}`;
+  if (/subtitle/i.test(selection.label)) return `${selection.label} · ${range}`;
+  return `Chapter: ${selection.label} · ${range}`;
 }
 
 function fingerprint(

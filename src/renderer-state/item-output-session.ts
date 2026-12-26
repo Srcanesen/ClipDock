@@ -91,6 +91,7 @@ function validateOutput(raw: RawItemOutput, provider: Provider): OutputOverrides
   const plan = raw.selectionPlan;
   if ('selectionPlan' in raw && (plan === undefined || (plan && typeof plan.source === 'string' && ['full', 'manual', 'chapters', 'cues'].includes(plan.mode) && typeof plan.start === 'string' && typeof plan.end === 'string' && Array.isArray(plan.indices) && plan.indices.every((index) => Number.isInteger(index) && index >= 0) && Array.isArray(plan.ranges) && plan.ranges.every((range) => Number.isFinite(range.start) && Number.isFinite(range.end) && typeof range.label === 'string')))) value.selectionPlan = plan;
   if (value.selectionPlan?.mode === 'full' || (value.selectionPlan?.mode === 'manual' && !value.selectionPlan.start.trim() && !value.selectionPlan.end.trim())) value.selectionPlan = undefined;
+  if (provider !== 'youtube') { delete value.selection; delete value.selectionPlan; }
   return cloneOutputOverrides(value);
 }
 function providerForKey(key: string): Provider {
@@ -113,7 +114,6 @@ export class ItemOutputSession {
   private draft: OutputOverrides = {};
   private provider: Provider = 'youtube';
   private kind: PexelsKind = 'video';
-  private qualityPreferences = new Map<Provider, string>();
   private sources = new Map<string, { selected: SelectedResult | null; draft: OutputOverrides }>();
   private activeSource: { id: string; duration: number | null; chapters: readonly Readonly<YoutubeChapter>[] } | null = null;
   private editingRangeText: { in: string; out: string } | null = null;
@@ -132,6 +132,7 @@ export class ItemOutputSession {
     const duration = this.activeSource?.duration ?? null;
     const chapters = this.provider === 'youtube' && this.activeSource ? this.activeSource.chapters : EMPTY_CHAPTERS;
     const value = this.output();
+    const trimmable = this.provider === 'youtube' && !!this.activeSource;
     const foreignPlan = this.provider === 'youtube' && !!this.activeSource && !!value.selectionPlan && value.selectionPlan.source !== sourceId;
     const plan: SourceSelection = this.provider === 'youtube' && this.activeSource && value.selectionPlan && !foreignPlan
       ? value.selectionPlan
@@ -143,9 +144,10 @@ export class ItemOutputSession {
     const full = !envelope && !invalid;
     const selectedChapters = plan.mode === 'chapters' ? new Set(plan.indices) : EMPTY_INDEX_SET;
     const selectedCues = plan.mode === 'cues' ? new Set(plan.indices) : EMPTY_INDEX_SET;
+    const chapterTotal = plan.mode === 'chapters' && !invalid ? ranges.reduce((sum, range) => sum + (range.end - range.start), 0) : null;
     const inText = this.editingRangeText !== null
       ? this.editingRangeText.in
-      : foreignPlan || !this.activeSource || this.provider !== 'youtube'
+      : foreignPlan || !this.activeSource || this.provider !== 'youtube' || plan.mode === 'chapters'
         ? ''
         : plan.mode === 'manual'
           ? formatTimecodeInput(plan.start)
@@ -154,7 +156,7 @@ export class ItemOutputSession {
             : '';
     const outText = this.editingRangeText !== null
       ? this.editingRangeText.out
-      : foreignPlan || !this.activeSource || this.provider !== 'youtube'
+      : foreignPlan || !this.activeSource || this.provider !== 'youtube' || plan.mode === 'chapters'
         ? ''
         : plan.mode === 'manual'
           ? formatTimecodeInput(plan.end)
@@ -179,7 +181,7 @@ export class ItemOutputSession {
       selection,
       inText,
       outText,
-      outPlaceholder: duration !== null ? formatTimecode(duration) : '0:00',
+      outPlaceholder: plan.mode === 'chapters' ? '' : duration !== null ? formatTimecode(duration) : '0:00',
       full,
       invalid,
       modeLabel: invalid
@@ -191,9 +193,9 @@ export class ItemOutputSession {
             : plan.mode === 'cues'
               ? `${plan.indices.length} subtitle line${plan.indices.length === 1 ? '' : 's'}`
               : 'Custom range',
-      lengthText: invalid ? '—' : envelope ? formatTimecode(envelope.end - envelope.start) : duration !== null ? formatTimecode(duration) : '0:00',
+      lengthText: invalid ? '—' : chapterTotal !== null ? formatTimecode(chapterTotal) : envelope ? formatTimecode(envelope.end - envelope.start) : duration !== null ? formatTimecode(duration) : '0:00',
       hintText: result?.status === 'invalid' ? result.message : 'Type an In or Out to trim before download.',
-      detailNote: invalid ? 'Range needs fixing' : envelope ? `${formatTimecode(envelope.start)}–${formatTimecode(envelope.end)}` : 'Full clip',
+      detailNote: invalid ? 'Range needs fixing' : chapterTotal !== null ? `${plan.indices.length} chapter${plan.indices.length === 1 ? '' : 's'} · ${formatTimecode(chapterTotal)}` : envelope ? `${formatTimecode(envelope.start)}–${formatTimecode(envelope.end)}` : trimmable ? 'Full clip' : '',
       monitorTc: duration === null ? '' : envelope ? `${formatTimecode(envelope.start)} / ${formatTimecode(duration)}` : formatTimecode(duration),
       rulerVisible: this.provider === 'youtube' && !!this.activeSource && !!duration,
       rulerFull: full || invalid,
@@ -246,7 +248,8 @@ export class ItemOutputSession {
   }
 
   setManualRange(startText: string, endText: string, commit = true): void {
-    const sourceId = this.activeSource?.id ?? '';
+    if (this.provider !== 'youtube' || !this.activeSource) return;
+    const sourceId = this.activeSource.id;
     const plan = transitionSourceSelection(
       { source: sourceId, mode: 'full', start: '', end: '', indices: [], ranges: [] },
       { type: 'manual', start: parseTimecodeSeconds(startText), end: parseTimecodeSeconds(endText) },
@@ -363,9 +366,8 @@ export class ItemOutputSession {
     return output;
   }
 
-  resolveQuality(provider: Provider, desired: string, choices?: string[]): string {
-    const preference = this.qualityPreferences.get(provider);
-    return choices ? resolveQualityChoice(desired, choices, preference) : desired === 'best' ? preference ?? desired : desired;
+  resolveQuality(_provider: Provider, desired: string, choices?: string[]): string {
+    return choices ? resolveQualityChoice(desired, choices) : desired;
   }
 
   // Return only the accepted requested fields so persistence cannot capture a
@@ -386,7 +388,6 @@ export class ItemOutputSession {
     const key = target === 'defaults' ? undefined : target === 'inspector' ? this.identity?.key : target;
     const provider = key ? providerForKey(key) : this.provider;
     const patch = validateOutput(raw, provider);
-    if ('quality' in patch) this.qualityPreferences.set(provider, patch.quality!);
     if (target === 'defaults') {
       this.common = cloneOutputDefaults({ ...this.common, ...patch });
       return cloneOutputOverrides(patch);

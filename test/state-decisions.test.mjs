@@ -11,14 +11,16 @@ const sourceA = { source: 'a', mode: 'chapters', start: '', end: '', indices: [0
 const fileSmall = { id: 'small-id', width: 1280, height: 720, label: 'HD', mime: 'video/mp4', size: 1 };
 const fileLarge = { id: 'large-id', width: 1920, height: 1080, label: 'FHD', mime: 'video/mp4', size: 2 };
 
-test('RND-3: blank intent is full, but incomplete, reversed, nonfinite and over-duration bounds are invalid', () => {
+test('RND-3: blank intent is full, one open end fills from the source, and reversed, nonfinite and over-duration bounds are invalid', () => {
   const initial = transitionSourceSelection(null, { type: 'source', source: 'a' });
-  for (const [start, end] of [['20', '10'], ['0', '101'], ['', '10'], ['0', ''], ['NaN', '10'], ['0', 'Infinity'], ['-1', '10'], ['10', '10']]) {
+  for (const [start, end] of [['20', '10'], ['0', '101'], ['NaN', '10'], ['0', 'Infinity'], ['-1', '10'], ['10', '10']]) {
     const plan = transitionSourceSelection(initial, { type: 'manual', start, end });
     assert.equal(resolveSourceSelection(plan, 'a', 100).status, 'invalid', `${start}/${end}`);
   }
   assert.deepEqual(resolveSourceSelection(transitionSourceSelection(initial, { type: 'manual', start: '', end: '' }), 'a', 100), { status: 'full', selections: [null] });
   assert.deepEqual(resolveSourceSelection(transitionSourceSelection(initial, { type: 'manual', start: '0', end: '10' }), 'a', null), { status: 'valid', selections: [{ start: 0, end: 10, label: 'Custom range' }] });
+  assert.deepEqual(resolveSourceSelection(transitionSourceSelection(initial, { type: 'manual', start: '30', end: '' }), 'a', 100), { status: 'valid', selections: [{ start: 30, end: 100, label: 'Custom range' }] });
+  assert.deepEqual(resolveSourceSelection(transitionSourceSelection(initial, { type: 'manual', start: '', end: '30' }), 'a', 100), { status: 'valid', selections: [{ start: 0, end: 30, label: 'Custom range' }] });
 });
 
 test('RND-2: source changes reset chapters, cues and manual range; source identity guards stale plans', () => {
@@ -64,9 +66,13 @@ test('RND-4: defaults resolve only to supported native choices', () => {
   assert.deepEqual(sourceQualityChoices('pinterest', [1080]), ['original']);
   assert.deepEqual(sourceQualityChoices('pexels', [], [fileSmall, fileLarge]), ['small-id', 'large-id']);
   assert.equal(resolveQualityChoice('best', ['1080p']), '1080p');
+  assert.equal(resolveQualityChoice('best', ['1080p', '720p']), '1080p');
   assert.equal(resolveQualityChoice('2160p', ['1080p', '720p']), '1080p');
   assert.equal(resolveQualityChoice('720p', ['1080p', '720p']), '720p');
-  assert.equal(resolveQualityChoice('best', ['1080p', '720p'], '720p'), '720p');
+  assert.equal(resolveQualityChoice('1080p', ['2160p', '1440p', '720p']), '720p');
+  assert.equal(resolveQualityChoice('720p', ['2160p', '1080p']), '1080p');
+  assert.equal(resolveQualityChoice('1440p', ['2160p', '1080p']), '1080p');
+  assert.equal(resolveQualityChoice('360p', ['2160p', '720p']), '720p');
   assert.equal(resolveQualityChoice('best', []), '');
 });
 

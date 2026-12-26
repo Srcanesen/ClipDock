@@ -221,5 +221,5 @@ test('keyed: a bin-only inspector edit names only the bin override', async () =>
   const row = h.elements.get('youtube-search-results').children[0];
   assert.equal(row.dataset.override, 'true');
   assert.equal(find(row, (el) => el.dataset.field === 'output-source').title, 'Overrides: Target bin');
-  await assertDownload(h, { quality: '720p', targetBin: 'clipdock' });
+  await assertDownload(h, { quality: '1080p', targetBin: 'clipdock' });
 });

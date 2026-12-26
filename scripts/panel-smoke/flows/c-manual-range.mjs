@@ -41,7 +41,7 @@ export default {
       const card = await driver.eval(`(() => { const card = document.querySelector('#youtube-download-queue .download-card'); return { state: card.dataset.state, status: card.querySelector('[data-field="status"]')?.textContent ?? '', meta: card.querySelector('[data-field="operation"]')?.textContent ?? '' }; })()`);
       expectEqual('card state', 'completed', card.state);
       expectEqual('card status', 'Download complete.', card.status);
-      expectEqual('card meta', 'Best quality · 1080p · Download only · Source: YouTube · Creator: ClipDock Fixtures', card.meta);
+      expectEqual('card meta', 'Trim 0:02–0:06 · Best quality · 1080p · Download only · Source: YouTube · Creator: ClipDock Fixtures', card.meta);
       return { expected: { state: 'completed', status: 'Download complete.' }, actual: card, screenshot: await ctx.screenshot('03-custom-range-downloaded.png') };
     });
 
