@@ -18,7 +18,7 @@ test('history persistence, reuse, deletion and source boundaries', async (t) => 
   const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'clipdock-checks-'));
   t.after(() => rmSync(fixtureRoot, { recursive: true, force: true }));
   const fixtureDir = () => fixtureRoot;
-  const { DownloadHistory, recordHistoryWarning, safeHistorySource, supportedHistoryMediaPath } = await import(pathToFileURL(path.join(dist, 'history.js')).href);
+  const { DownloadHistory, safeHistorySource, supportedHistoryMediaPath } = await import(pathToFileURL(path.join(dist, 'history.js')).href);
   {
     const temp = mkdtempSync(path.join(fixtureDir(), 'clipdock-history-')); const managed = path.join(temp, 'managed'); mkdirSync(managed); const media = path.join(managed, 'one.mp4'); writeFileSync(media, 'video');
     const store = path.join(temp, 'userData', 'download-history.json'); let project = 'Project A'; const source = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'; const automation = { provider: 'youtube', source, selection: { start: 2, end: 8, label: 'Intro' }, chapters: [{ start: 2, end: 8, title: 'Intro' }] }; const input = { provider: 'youtube', source, filePath: media, assetId: 'dQw4w9WgXcQ', title: 'Title', creator: 'Channel', profile: 'original', quality: '1080p', mediaMode: 'video', selection: automation.selection, automation };
@@ -48,7 +48,6 @@ test('history persistence, reuse, deletion and source boundaries', async (t) => 
     focusedExpect('history: social source keeps canonical allowlisted URL only', [safeHistorySource('social', 'https://www.instagram.com/reel/ABC_def-123/?utm_source=share'), safeHistorySource('social', 'https://www.instagram.com/stories/me/123'), safeHistorySource('social', 'https://evil.example/reel/ABC_def-123')], ['https://www.instagram.com/reel/ABC_def-123', null, null]);
     const socialMedia = path.join(managed, 'social.mp4'); writeFileSync(socialMedia, 'social'); const socialSource = 'https://www.instagram.com/reel/ABC_def-123/?utm_source=share'; const socialAutomation = { provider: 'social', source: socialSource, selection: null, chapters: [{ start: 1, end: 2, title: 'Ignored' }] }; const socialRecord = history.add({ ...input, provider: 'social', source: socialSource, filePath: socialMedia, assetId: 'instagram:social-video-1', creator: 'Social creator', automation: socialAutomation, selection: null });
     focusedExpect('history: social record persists canonical source without chapter automation', [socialRecord.provider, socialRecord.source, socialRecord.automation, socialRecord.selection], ['social', 'https://www.instagram.com/reel/ABC_def-123', { provider: 'social', source: 'https://www.instagram.com/reel/ABC_def-123', selection: null, chapters: [] }, null]);
-    focusedExpect('history: add failure becomes a warning instead of a download failure', [recordHistoryWarning({ add: () => { throw new Error('disk full'); } }, input), recordHistoryWarning({ add: () => first }, input)], ['Download history could not be updated.', undefined]);
     rmSync(temp, { recursive: true, force: true });
   }
 });

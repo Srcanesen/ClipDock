@@ -9,13 +9,14 @@ import {test} from 'node:test';
 import {
   DEFAULT_DOWNLOAD_FOLDER_NAME,
   DOWNLOAD_FOLDER_MARKER,
+  claimDownloadFolder,
   defaultDownloadFolder,
   loadDownloadFolder,
   ownedDownloadFolder,
-  prepareCustomDownloadFolder,
   saveDownloadFolder,
   usableDownloadFolder,
 } from '../dist/settings.js';
+import { ManagedRoot } from '../dist/managed-root.js';
 
 const withTemp = async (run) => {
   const dir = await mkdtemp(path.join(tmpdir(), 'clipdock-settings-test-'));
@@ -39,19 +40,20 @@ test('settings: usableDownloadFolder requires an absolute existing directory', (
 
 test('settings: an empty writable custom folder is claimed with the ownership marker', () => withTemp(async (dir) => {
   const chosen = await mkdtemp(path.join(dir, 'chosen-'));
-  assert.equal(prepareCustomDownloadFolder(chosen), chosen);
+  claimDownloadFolder(ManagedRoot.capture(chosen));
   assert.equal(ownedDownloadFolder(chosen), chosen);
   assert.deepEqual(await readdir(chosen), [DOWNLOAD_FOLDER_MARKER]);
   assert.match(await readFile(path.join(chosen, DOWNLOAD_FOLDER_MARKER), 'utf8'), /ClipDock managed/);
   // An already-owned folder may contain downloads and remains writable/prepared.
   await writeFile(path.join(chosen, 'existing.mp4'), 'media');
-  assert.equal(prepareCustomDownloadFolder(chosen), chosen);
+  claimDownloadFolder(ManagedRoot.capture(chosen));
+  assert.equal(ownedDownloadFolder(chosen), chosen);
 }));
 
 test('settings: a non-empty unowned folder is rejected without mutation', () => withTemp(async (dir) => {
   const chosen = await mkdtemp(path.join(dir, 'chosen-'));
   await writeFile(path.join(chosen, 'keep.txt'), 'keep');
-  assert.throws(() => prepareCustomDownloadFolder(chosen), /empty or already owned/);
+  assert.throws(() => claimDownloadFolder(ManagedRoot.capture(chosen)), /empty or already owned/);
   assert.deepEqual(await readdir(chosen), ['keep.txt']);
   assert.equal(await readFile(path.join(chosen, 'keep.txt'), 'utf8'), 'keep');
 }));
@@ -76,7 +78,7 @@ test('settings: missing/corrupt/invalid stores fall back; owned values round-tri
   const fallback = {folder: path.join(downloads, 'ClipDock'), userSelected: false};
   assert.deepEqual(loadDownloadFolder(store, downloads), fallback);
   const chosen = await mkdtemp(path.join(dir, 'chosen-'));
-  prepareCustomDownloadFolder(chosen);
+  claimDownloadFolder(ManagedRoot.capture(chosen));
   saveDownloadFolder(store, chosen);
   assert.deepEqual(loadDownloadFolder(store, downloads), {folder: chosen, userSelected: true});
   await writeFile(store, 'not json{');
@@ -89,7 +91,7 @@ test('settings: missing/corrupt/invalid stores fall back; owned values round-tri
 test('settings: save is atomic and leaves no temp debris', () => withTemp(async (dir) => {
   const store = path.join(dir, 'userData', 'clipdock-settings.json');
   const chosen = await mkdtemp(path.join(dir, 'chosen-'));
-  prepareCustomDownloadFolder(chosen);
+  claimDownloadFolder(ManagedRoot.capture(chosen));
   saveDownloadFolder(store, chosen);
   assert.deepEqual(await readdir(path.dirname(store)), ['clipdock-settings.json']);
   assert.deepEqual(JSON.parse(await readFile(store, 'utf8')), {downloadFolder: chosen});
@@ -99,7 +101,7 @@ test('settings: failed atomic rename cleans its temporary file', () => withTemp(
   const parent = path.join(dir, 'userData');
   const store = path.join(parent, 'clipdock-settings.json');
   const chosen = await mkdtemp(path.join(dir, 'chosen-'));
-  prepareCustomDownloadFolder(chosen);
+  claimDownloadFolder(ManagedRoot.capture(chosen));
   await mkdir(store, {recursive: true}); // rename(file, existing directory) must fail.
   assert.throws(() => saveDownloadFolder(store, chosen));
   assert.deepEqual(await readdir(parent), ['clipdock-settings.json']);
@@ -108,7 +110,7 @@ test('settings: failed atomic rename cleans its temporary file', () => withTemp(
 test('settings: parent directories are created on save', () => withTemp(async (dir) => {
   const store = path.join(dir, 'deep', 'nested', 'userData', 'clipdock-settings.json');
   const chosen = await mkdtemp(path.join(dir, 'chosen-'));
-  prepareCustomDownloadFolder(chosen);
+  claimDownloadFolder(ManagedRoot.capture(chosen));
   saveDownloadFolder(store, chosen);
   assert.equal((await readdir(path.dirname(store))).includes('clipdock-settings.json'), true);
 }));

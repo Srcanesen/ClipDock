@@ -224,27 +224,6 @@ export class LruCache<K, V> {
   }
 }
 
-export type SearchCacheEntry<R> = { query: string; createdAt: number; results: R[]; thumbnailUrls?: Map<string, string> };
-export type ThumbnailCacheEntry = { createdAt: number; data: string };
-
-/**
- * Factory returning LRU caches with pristine-get.
- * Mirrors the previously duplicated SEARCH_CACHE_MAX / THUMBNAIL_CACHE_MAX pattern.
- */
-export function createSearchCache<R>(
-  maxResults: number,
-  maxThumbnails: number,
-  opts: { ttlMs?: number; thumbnailTtlMs?: number; now?: () => number } = {},
-): { search: LruCache<string, SearchCacheEntry<R>>; thumbnails: LruCache<string, ThumbnailCacheEntry> } {
-  const now = opts.now ?? Date.now;
-  const ttl = opts.ttlMs ?? 5 * 60 * 1000;
-  const thumbTtl = opts.thumbnailTtlMs ?? 10 * 60 * 1000;
-  return {
-    search: new LruCache<string, SearchCacheEntry<R>>(maxResults, ttl, now),
-    thumbnails: new LruCache<string, ThumbnailCacheEntry>(maxThumbnails, thumbTtl, now),
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Bounded spawn helper — the single shell:false spawn site with capture/timeout
 // ---------------------------------------------------------------------------
@@ -422,11 +401,6 @@ export function downloadProgress(directory: AnchoredDir, minimumMs: () => number
     },
     idleTimeoutMs: () => Math.max(minimumMs(), largest * 2 / (1024 * 1024) * 1000),
   };
-}
-
-export function spawnBoundedWithChild(binary: string, args: string[], spawn: Spawn, opts: SpawnBoundedOptions = {}) {
-  const promise = spawnBounded(binary, args, spawn, opts);
-  return {promise, child: promise.child, cancel: promise.cancel};
 }
 
 export type BoundedResponse = {

@@ -31,8 +31,8 @@ import {
 } from './output-model';
 import { createGenerationGuard } from './search-session';
 
-export { cardOutputSummary, cardQualityLabel, resultOptionsId, profileLabel, intentLabel, cloneOutputDefaults, cloneOutputOverrides, normalizeSourceOutput, transitionSourceSelection, selectSourceSegments, resolveSourceSelection, selectionEnvelope, formatTimecode, renditionHeight, resolveQualityChoice, resolvePexelsRendition, sourceQualityChoices, isStock, type StockProvider } from './output-model';
-export type { OutputDefaults, OutputOverrides, SourceSelection, ResultSelection, StagedSelection, YoutubeChapter, SubtitleCue } from './output-model';
+export { cardOutputSummary, cardQualityLabel, resultOptionsId, profileLabel, intentLabel, cloneOutputDefaults, cloneOutputOverrides, resolveSourceSelection, formatTimecode, sourceQualityChoices, isStock, type StockProvider } from './output-model';
+export type { OutputDefaults, ResultSelection, StagedSelection } from './output-model';
 
 export interface RangeView {
   sourceId: string;

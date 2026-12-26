@@ -8,7 +8,6 @@ export type AudioFormat = 'wav' | 'mp3' | 'm4a';
 export type SubtitleLanguage = 'en' | 'es' | 'fr' | 'de' | 'tr';
 export type DownloadIntent = 'download' | 'import' | 'playhead' | 'end';
 export type TargetBin = 'active' | 'clipdock';
-export type TimelinePlacement = 'end' | 'playhead';
 export type YoutubeSelection = { start: number; end: number; label: string } | null;
 export interface YoutubeChapter { start: number; end: number; title: string; }
 export interface SubtitleCue { start: number; end: number; text: string; }

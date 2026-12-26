@@ -66,7 +66,6 @@ export function historySourceUrl(provider: HistoryProvider, source: unknown): st
 }
 
 export function recordHistory(history: Pick<DownloadHistory, 'add'>, input: HistoryInput): { record: HistoryRecord | null; warning?: string } { try { return { record: history.add(input) }; } catch { return { record: null, warning: 'Download history could not be updated.' }; } }
-export function recordHistoryWarning(history: Pick<DownloadHistory, 'add'>, input: HistoryInput): string | undefined { return recordHistory(history, input).warning; }
 
 export class DownloadHistory {
   private records: StoredRecord[] = [];

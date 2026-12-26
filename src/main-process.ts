@@ -132,13 +132,6 @@ export function resolveMainProcessCard(ledger: Pick<DownloadLedger, 'resolve'>, 
   return ledger.resolve(cardId);
 }
 
-/** Legacy path ingress for card callers; live downloads receive the captured value directly. */
-export function captureManagedRoot(root: string, filePath: string): string {
-  const captured = ManagedRoot.prepare(root);
-  if (!captured.resolve(filePath)) throw new Error('Could not safely register managed download.');
-  return captured.verify();
-}
-
 const invalidTargetBin = (value: unknown): boolean => value !== 'active' && value !== 'clipdock';
 const invalidTimelinePlacement = (value: unknown): boolean => value !== 'end' && value !== 'playhead';
 

@@ -7,13 +7,14 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as fs from 'node:fs';
-import { prepareCustomDownloadFolder, DOWNLOAD_FOLDER_MARKER } from '../dist/settings.js';
+import { claimDownloadFolder, DOWNLOAD_FOLDER_MARKER } from '../dist/settings.js';
+import { ManagedRoot } from '../dist/managed-root.js';
 
 function tempRoot(prefix) {
   return mkdtempSync(path.join(tmpdir(), prefix));
 }
 
-test('prepareCustomDownloadFolder ignores dotfiles in emptiness checks', () => {
+test('claimDownloadFolder ignores dotfiles in emptiness checks', () => {
   const root = tempRoot('clipdock-settings-dot-');
   try {
     const chosen = path.join(root, 'chosen');
@@ -21,8 +22,9 @@ test('prepareCustomDownloadFolder ignores dotfiles in emptiness checks', () => {
     writeFileSync(path.join(chosen, '.DS_Store'), 'finder');
     writeFileSync(path.join(chosen, '.hidden'), 'x');
     // Should not throw despite dotfiles present; should claim folder
-    const result = prepareCustomDownloadFolder(chosen);
-    assert.equal(result, chosen);
+    const captured = ManagedRoot.capture(chosen);
+    claimDownloadFolder(captured);
+    assert.equal(captured.verify(), fs.realpathSync(chosen));
     assert.ok(readdirSync(chosen).includes(DOWNLOAD_FOLDER_MARKER));
     assert.ok(readdirSync(chosen).includes('.DS_Store'));
   } finally {
@@ -30,14 +32,14 @@ test('prepareCustomDownloadFolder ignores dotfiles in emptiness checks', () => {
   }
 });
 
-test('prepareCustomDownloadFolder still rejects real non-dot files', () => {
+test('claimDownloadFolder still rejects real non-dot files', () => {
   const root = tempRoot('clipdock-settings-dot2-');
   try {
     const chosen = path.join(root, 'chosen');
     mkdirSync(chosen);
     writeFileSync(path.join(chosen, 'real.txt'), 'keep');
     writeFileSync(path.join(chosen, '.DS_Store'), 'dot');
-    assert.throws(() => prepareCustomDownloadFolder(chosen), /empty or already owned/);
+    assert.throws(() => claimDownloadFolder(ManagedRoot.capture(chosen)), /empty or already owned/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -61,10 +63,10 @@ test('preparation observes additions made concurrently with marker creation', ()
         } : id.startsWith('.') ? require(path.resolve('dist', id)) : require(id),
       });
       if (addedName.startsWith('.')) {
-        assert.equal(module.exports.prepareCustomDownloadFolder(root), root);
+        module.exports.claimDownloadFolder(ManagedRoot.capture(root));
         assert.equal(fs.existsSync(path.join(root, DOWNLOAD_FOLDER_MARKER)), true);
       } else {
-        assert.throws(() => module.exports.prepareCustomDownloadFolder(root), /changed while ClipDock/);
+        assert.throws(() => module.exports.claimDownloadFolder(ManagedRoot.capture(root)), /changed while ClipDock/);
         assert.equal(fs.existsSync(path.join(root, DOWNLOAD_FOLDER_MARKER)), false);
       }
       assert.equal(fs.readFileSync(path.join(root, addedName), 'utf8'), 'concurrent data');

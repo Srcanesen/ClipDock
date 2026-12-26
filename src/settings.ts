@@ -86,16 +86,6 @@ export function claimDownloadFolder(root: ManagedRoot, defaultFolder?: string): 
   }
 }
 
-/** Path ingress for settings callers; live folder changes use claimDownloadFolder. */
-export function prepareCustomDownloadFolder(value: unknown): string {
-  const folder = usableDownloadFolder(value);
-  if (!folder) throw new Error('The selected download folder is not usable.');
-  const root = ManagedRoot.capture(folder);
-  claimDownloadFolder(root);
-  root.verify();
-  return folder;
-}
-
 /**
  * Load the persisted download folder. Custom values require the ownership
  * marker; unsafe, missing, or corrupt values fall back without being mutated.

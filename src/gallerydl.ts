@@ -142,7 +142,7 @@ const PINTEREST_PRIVATE_ERROR = 'This Pin is private or requires login. Only pub
 const PINTEREST_YTDLP_ERROR = 'Pinterest video download requires the yt-dlp Python module. Install yt-dlp, then retry.';
 
 /** Parse the first semantic version printed by gallery-dl. */
-export function parseGalleryDlVersion(value: unknown): [number, number, number] | null {
+function parseGalleryDlVersion(value: unknown): [number, number, number] | null {
   if (typeof value !== 'string') return null;
   const match = value.match(/(?:^|\s|v)(\d+)\.(\d+)(?:\.(\d+))(?:[-+][0-9A-Za-z.-]+)?(?:\s|$)/i);
   if (!match) return null;
@@ -899,10 +899,3 @@ export class GalleryDlWorker {
 
   async dispose(): Promise<void> { await this.jobs.dispose(); }
 }
-
-export const galleryDlLimits = {
-  minVersion: '1.28.0',
-  maxArtifacts: MAX_ARTIFACTS,
-  maxImageBytes: MAX_IMAGE_BYTES,
-  maxVideoBytes: MAX_VIDEO_BYTES,
-};

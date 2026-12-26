@@ -9,7 +9,8 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-import { prepareCustomDownloadFolder, DOWNLOAD_FOLDER_MARKER } from '../dist/settings.js';
+import { claimDownloadFolder, usableDownloadFolder, DOWNLOAD_FOLDER_MARKER } from '../dist/settings.js';
+import { ManagedRoot } from '../dist/managed-root.js';
 
 
 // --- Bug 1: symlink custom folder must be rejected and must not write marker through target ---
@@ -21,7 +22,8 @@ test('safety: symlink custom folder is rejected and writes no marker through tar
     const link = path.join(root, 'link');
     fs.symlinkSync(target, link);
 
-    assert.throws(() => prepareCustomDownloadFolder(link), /usable|symlink|not usable/i, 'symlink folder must be rejected');
+    assert.equal(usableDownloadFolder(link), null, 'symlink folder must be rejected');
+    assert.throws(() => ManagedRoot.prepare(link, claimDownloadFolder), /safety check/i, 'symlink folder must be rejected');
 
     const markerInTarget = path.join(target, DOWNLOAD_FOLDER_MARKER);
     const markerInLink = path.join(link, DOWNLOAD_FOLDER_MARKER);

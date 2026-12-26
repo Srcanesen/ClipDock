@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { discoverBinary, LruCache, createSearchCache, spawnBounded } from '../dist/provider-platform.js';
+import { discoverBinary, LruCache, spawnBounded } from '../dist/provider-platform.js';
 import { EventEmitter } from 'node:events';
 
 function tempRoot(prefix) { return mkdtempSync(path.join(tmpdir(), prefix)); }
@@ -68,21 +68,6 @@ test('LruCache respects TTL and LRU eviction', async () => {
   now = 1001;
   assert.equal(cache.get('a'), null, 'expired entry returns null');
   assert.equal(cache.size, 1);
-});
-
-test('createSearchCache factory returns pristine LRU caches', () => {
-  let now = 0;
-  const { search, thumbnails } = createSearchCache(2, 2, { now: () => now });
-  search.set('q', { query: 'q', createdAt: now, results: [{ id: '1', thumbnailDataUrl: null }] });
-  const first = search.get('q');
-  first.results[0].thumbnailDataUrl = 'mutated';
-  const second = search.get('q');
-  assert.equal(second.results[0].thumbnailDataUrl, null);
-  thumbnails.set('t', { createdAt: now, data: 'data1' });
-  thumbnails.get('t');
-  thumbnails.set('t2', { createdAt: now, data: 'data2' });
-  thumbnails.set('t3', { createdAt: now, data: 'data3' });
-  assert.equal(thumbnails.size, 2);
 });
 
 test('spawnBounded is the single shell:false site with bounded capture', async () => {

@@ -184,11 +184,6 @@ function normalizeSlash(p: string): string {
   return p.replace(/\\/g, '/');
 }
 
-let transferPlatformOverride: string | null = null;
-export function __setTransferPlatform(platform: string | null): void {
-  transferPlatformOverride = platform;
-}
-
 /** Read a clip's 'File Path' property; any missing/throw is a non-match, never a blocker. */
 async function clipFilePath(clip: unknown): Promise<string | null> {
   try {
@@ -381,7 +376,7 @@ export function createTransfer(
     return validatePath ? validatePath(filePath) : filePath;
   }
   function instanceCurrentPlatform(): string {
-    return instancePlatform ?? transferPlatformOverride ?? process.platform;
+    return instancePlatform ?? process.platform;
   }
   async function pathKey(filePath: string): Promise<string> {
     const plat = instanceCurrentPlatform();

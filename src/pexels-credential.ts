@@ -23,7 +23,7 @@ export interface PexelsCredentialPersistence {
 }
 
 export const PEXELS_KEYCHAIN_SERVICE = 'com.clipdock.pexels';
-export const PIXABAY_KEYCHAIN_SERVICE = 'com.clipdock.pixabay';
+const PIXABAY_KEYCHAIN_SERVICE = 'com.clipdock.pixabay';
 export const PEXELS_KEYCHAIN_ACCOUNT = 'api-key';
 
 /** Each provider owns its Keychain item and its own transaction lock. */

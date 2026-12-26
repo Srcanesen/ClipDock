@@ -257,7 +257,6 @@ const queueProgressViews = new Map<string, {row: HTMLElement; status: HTMLElemen
 const dirtyQueueProgress = new Set<string>();
 let previewBoundsTimer: number | null = null;
 const previewSession = new PreviewSession<HTMLElement>();
-let observedResultListWidth = 0;
 const statusSession = new StatusRefreshSession();
 let statusRefreshTimer: number | null = null;
 let hostStatus: StatusSnapshot | null = null;
@@ -270,7 +269,6 @@ let settingsOpen = false;
 let settingsTrigger: HTMLElement | null = null;
 let currentSurface: Surface = 'search';
 let previousSurface: Surface = 'search';
-let surfaceTrigger: HTMLElement | null = null;
 let renderedChapters: readonly YoutubeChapter[] | undefined;
 let chapterChecks: HTMLInputElement[] = [];
 let renderedSubtitleCues: readonly SubtitleCue[] | null = null;
@@ -486,11 +484,10 @@ function setSurface(next: Surface, focus = true): void {
   if (focus) focusSurface(next);
   if (next === 'settings') { void refreshDownloadFolder(); }
   if (next === 'library') { void refreshHistory(); renderCompletedDownloads(); }
-  updateGlobalQueueStatus();
+  renderQueueCounts();
 }
 function openSurfaceFromNav(next: Surface): void {
-  surfaceTrigger = document.activeElement as HTMLElement | null;
-  if (next === 'settings') { settingsTrigger = surfaceTrigger; previousSurface = currentSurface; }
+  if (next === 'settings') { settingsTrigger = document.activeElement as HTMLElement | null; previousSurface = currentSurface; }
   setSurface(next);
 }
 function openSettings(): void {
@@ -504,7 +501,7 @@ function closeSettings(restoreFocus = true): void {
   if (currentSurface !== 'settings') return;
   const trigger = settingsTrigger;
   const target = previousSurface;
-  settingsTrigger = null; surfaceTrigger = null;
+  settingsTrigger = null;
   setSurface(target, false);
   if (restoreFocus) (trigger ?? document.getElementById(SURFACE_NAV_IDS[target]))?.focus?.();
 }
@@ -1859,18 +1856,6 @@ function loadSocial(url = (document.getElementById('social-url') as HTMLInputEle
   return searchSession.loadSocial(url);
 }
 
-function globalQueueStatusText(): string {
-  const active = downloadQueue.activeId ? queue.find((item) => item.queueId === downloadQueue.activeId) : queue.find((item) => ['downloading', 'preparing', 'transferring'].includes(item.status));
-  const pending = queue.filter((item) => item.status === 'queued').length;
-  if (!active) {
-    if (pending) return `Queue idle · ${pending} pending`;
-    const attention = queue.filter((item) => item.status === 'failed' || item.status === 'cancelled').length;
-    return attention ? `Queue idle · ${attention} need${attention === 1 ? 's' : ''} attention` : 'Queue idle';
-  }
-  const stage = active.status === 'downloading' ? 'Downloading' : active.status === 'preparing' ? 'Preparing' : active.intent === 'import' ? 'Adding to Media Pool' : 'Adding to timeline';
-  const percent = active.percent === null ? '' : ` ${Math.round(active.percent)}%`;
-  return `Queue: ${stage}${percent}${pending ? ` · ${pending} pending` : ''}`;
-}
 function queueStateChip(item: QueueItem): HTMLElement | null {
   const [kind, label] = item.fileDeleted ? ['fail', 'File deleted'] : item.status === 'downloading' ? ['dl', 'Downloading'] : item.status === 'preparing' ? ['cv', 'Preparing'] : item.status === 'transferring' ? ['cv', 'Handing off'] : item.status === 'queued' ? ['q', 'Queued'] : item.status === 'failed' ? ['fail', 'Failed'] : item.status === 'cancelled' ? ['fail', 'Cancelled'] : item.transferError ? ['fail', 'Handoff failed'] : ['ok', 'Ready'];
   const chip = document.createElement('span'); chip.className = `st ${kind}`; chip.textContent = label; chip.setAttribute('aria-hidden', 'true');
@@ -1887,12 +1872,6 @@ function renderQueueCounts(): void {
   if (count) { count.textContent = String(working + waiting); count.classList.toggle('hidden', working + waiting === 0); count.classList.toggle('live', working > 0); }
   document.getElementById('surface-nav-queue')?.setAttribute('aria-label', working + waiting ? `Downloads, ${working} working, ${waiting} queued` : 'Downloads');
 }
-function updateGlobalQueueStatus(): void {
-  renderQueueCounts();
-  const status = document.getElementById('global-queue-status');
-  if (!status) return;
-  const text = globalQueueStatusText(); status.textContent = text; status.setAttribute('aria-label', `${text}. Open Queue.`); status.dataset.state = downloadQueue.activeId ? 'active' : queue.some((item) => item.status === 'queued') ? 'pending' : queue.some((item) => item.status === 'failed' || item.status === 'cancelled') ? 'attention' : 'idle';
-}
 function scheduleQueueRender(immediate = false, item?: QueueItem): void {
   if (immediate) { if (queueRenderTimer !== null) { window.clearTimeout(queueRenderTimer); queueRenderTimer = null; } dirtyQueueProgress.clear(); renderQueue(); return; }
   if (item) dirtyQueueProgress.add(item.queueId);
@@ -1908,7 +1887,7 @@ function scheduleQueueRender(immediate = false, item?: QueueItem): void {
       if (view.progress) view.progress.value = current.percent ?? 0;
     }
     dirtyQueueProgress.clear();
-    updateGlobalQueueStatus();
+    renderQueueCounts();
     const active = queue.find(candidate => candidate.queueId === downloadQueue.activeId);
     if (active && !searchSession.view.metadataBusy) showYoutubeStatus(active.message, active.percent, active.speedBytesPerSecond, active.etaSeconds);
   }, 200);
@@ -2086,7 +2065,7 @@ function renderQueue(): void {
     if (canResolveDrag) { const drag = document.createElement('span'); drag.className = 'drag'; drag.setAttribute('aria-hidden', 'true'); drag.textContent = dragHintText.startsWith('Drag ') && dragHintText.includes('selected') ? `Drag ${dragHintText.split(' ')[1]}` : 'Drag'; row.append(drag); }
     row.append(details, actions); announceQueueStatus(item); container.append(row);
   }
-  restoreFocus(); updateGlobalQueueStatus(); renderCompletedDownloads(); updateControls(); renderSelectionToolbar();
+  restoreFocus(); renderQueueCounts(); renderCompletedDownloads(); updateControls(); renderSelectionToolbar();
 }
 function enqueueStagedSelection(stage: StagedSelection, metadata: QueueMetadata, mode: QueueInsertionMode = 'tail'): number {
   const choices = 'heights' in metadata ? sourceQualityChoices(stage.provider, metadata.heights) : undefined;
@@ -2583,7 +2562,6 @@ window.addEventListener('DOMContentLoaded', () => {
   renderPinState($('pin-on-top-btn').getAttribute?.('aria-pressed') === 'true');
   $('pin-on-top-btn').addEventListener('click', () => { void togglePinOnTop(); });
   for (const [surface, id] of Object.entries(SURFACE_NAV_IDS) as Array<[Surface, string]>) document.getElementById(id)?.addEventListener('click', () => openSurfaceFromNav(surface));
-  document.getElementById('global-queue-status')?.addEventListener('click', () => openSurfaceFromNav('queue'));
   document.getElementById('settings-close')?.addEventListener('click', () => closeSettings());
   // Escape cancels the modal dialog; it counts as the acknowledgement, like the button.
   document.getElementById('first-use-dialog')?.addEventListener('cancel', () => writePreference('permitted-content-ack', 'true'));
