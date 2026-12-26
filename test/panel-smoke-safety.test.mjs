@@ -215,6 +215,22 @@ test('process cleanup fails when the process list cannot be read instead of repo
   await assert.rejects(tracker.terminateOwned({ termWaitMs: 5, killWaitMs: 5 }), { message: 'ps failed' });
 });
 
+test('process cleanup reports an owned process whose start time cannot be read as remaining', async t => {
+  let start = 'start';
+  const kills = [];
+  const tracker = createProcessTracker({
+    psSnapshot: () => [{ pid: 402, ppid: 1, command: '/Resolve -nogui' }],
+    readLstart: () => start, probeStart: () => ({ state: 'started', startedAt: 1 }), liveness: () => 'live',
+    kill: pid => { kills.push(pid); }, sleep: async () => {}, pollMs: 100000,
+  });
+  t.after(() => tracker.stop());
+  tracker.track(402, 'resolve');
+  start = null;
+  const result = await tracker.terminateOwned({ termWaitMs: 5, killWaitMs: 5 });
+  assert.deepEqual(kills, []);
+  assert.deepEqual(result.remaining, [{ pid: 402, role: 'resolve', lstart: 'start' }]);
+});
+
 test('startup sweep removes only marked dead-owner temp roots and keeps anything doubtful', t => {
   const base = tempBase(t);
   const dead = createOwnedTempRoot(base);

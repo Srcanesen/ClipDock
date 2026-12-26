@@ -459,6 +459,7 @@ async function main() {
     if (!realScenario) electronEnv.CLIPDOCK_PANEL_FAKE_YTDLP = fakeYtdlp;
     if (mode === 'no-resolve') electronEnv.CLIPDOCK_PANEL_FAKE_PORT = String(report.fakePort ?? '');
     delete electronEnv.ELECTRON_RUN_AS_NODE;
+    if (abort.signal.aborted) throw abort.signal.reason;
     const mainFd = openSync(mainLogPath, 'w');
     const electron = spawn(electronPath, [`--user-data-dir=${sc.userData}`, '--remote-debugging-port=0', '--use-mock-keychain', ENTRY], {
       env: electronEnv,
@@ -507,7 +508,7 @@ async function main() {
     }
     await sleep(50);
     await collectSessionEvidence(sc, s);
-    sc.session = null;
+    if (sc.session === s) sc.session = null;
   };
 
   const prepareScenarioProject = async (sc) => {

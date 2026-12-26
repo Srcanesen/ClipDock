@@ -117,8 +117,9 @@ export function createProcessTracker({
       if (!record.lstart || !byPid.has(record.pid)) continue;
       let state;
       try { state = liveness(record.pid); } catch { state = 'unknown'; }
-      if (state !== 'live') continue;
-      if (readLstart(record.pid) !== record.lstart) continue;
+      if (state !== 'live' && !(strict && state === 'unknown')) continue;
+      const start = readLstart(record.pid);
+      if (start !== record.lstart && !(strict && start === null)) continue;
       verified.push({ ...record, command: byPid.get(record.pid).command });
     }
     return verified;
