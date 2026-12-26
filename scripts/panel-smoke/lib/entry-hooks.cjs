@@ -1,6 +1,4 @@
 'use strict';
-// Require-hook replacements for the test-only Electron entry. Matches modules
-// by file and directory identity (device and inode), not path spelling.
 const fs = require('node:fs');
 const path = require('node:path');
 

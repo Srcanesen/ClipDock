@@ -244,7 +244,6 @@ export type SpawnBoundedOptions = {
   idleTimeoutMs?: number | (() => number);
   /** Download files can grow while the tool prints nothing. */
   progressBytes?: () => number;
-  /** Stop when the sampled progress bytes exceed this cap; null disables the cap. */
   maxProgressBytes?: number | (() => number | null);
   /** When supplied, only these complete lines renew the output stall window. */
   progressLine?: (line: string) => boolean;

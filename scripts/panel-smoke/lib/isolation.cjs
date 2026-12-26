@@ -1,5 +1,4 @@
 'use strict';
-// Fail-closed isolation checks shared by the panel test entry and unit tests.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -7,7 +6,6 @@ const ROOT_PREFIX = 'clipdock-panel-';
 const ROOT_MARKER = '.clipdock-panel-run';
 const DOWNLOAD_MARKER_CONTENT = 'ClipDock managed download folder\n';
 
-/** Resolve symlinks in existing components; resolve the nearest existing parent for missing leaves. */
 function canonicalPath(value, depth = 0) {
   if (typeof value !== 'string' || value === '') return null;
   if (depth > 40) return path.resolve(value);
@@ -65,7 +63,6 @@ function ownedDownloadFolder(folder) {
   } catch { return false; }
 }
 
-/** Check the folder main will really use, including the default fallback when settings has no folder. */
 function determineDownloadFolder({ root, downloadsPath, settings } = {}) {
   if (typeof root !== 'string' || !path.isAbsolute(root)) return { ok: false, error: 'panel temp root is missing or not absolute' };
   let rootReal;

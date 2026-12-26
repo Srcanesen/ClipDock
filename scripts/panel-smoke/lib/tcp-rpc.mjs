@@ -1,7 +1,6 @@
 import net from 'node:net';
 import { createInterface } from 'node:readline';
 
-/** NDJSON client for the --no-resolve fake host; same handle protocol as bridge.mjs. */
 export function createTcpBridge(port, { timeoutMs = 10000 } = {}) {
   const socket = net.connect({ host: '127.0.0.1', port });
   socket.setEncoding('utf8');
@@ -80,8 +79,8 @@ export function createTcpBridge(port, { timeoutMs = 10000 } = {}) {
   const close = () => {
     if (!closing) {
       closing = new Promise((resolve) => {
-        try { socket.end(); } catch { /* closed */ }
-        try { socket.destroy(); } catch { /* closed */ }
+        try { socket.end(); } catch {}
+        try { socket.destroy(); } catch {}
         lines.close();
         objects.clear();
         resolve(true);

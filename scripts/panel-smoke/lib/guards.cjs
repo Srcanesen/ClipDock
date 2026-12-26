@@ -1,5 +1,4 @@
 'use strict';
-// Fail-closed child_process and clipboard guards for the panel test entry.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -49,7 +48,6 @@ function resolveExecutableOnPath(command, envPath) {
   return null;
 }
 
-/** Only the executables the panel's engines, workers and bridge Python actually need, by real path. */
 function discoverAllowedExecutables({ env = process.env, execPath = process.execPath, platform = process.platform } = {}) {
   const allowed = new Map();
   const forkAllowed = new Set();
@@ -128,7 +126,7 @@ function installSpawnGuard(childProcess, { allowed = [], forkAllowed = null, onV
   if (!forkSet.size) for (const file of allowedSet) if (path.basename(file) === 'node' || file === (realExisting(process.execPath) || process.execPath)) forkSet.add(file);
   const restored = [];
   const refuse = (api, command, reason, resolved = null) => {
-    try { onViolation({ kind: 'spawn-refused', api, command: String(command), reason, resolved }); } catch { /* recorder must not mask refusal */ }
+    try { onViolation({ kind: 'spawn-refused', api, command: String(command), reason, resolved }); } catch {}
     throw createSpawnRefusal(api, command, reason, resolved);
   };
   const checkExecutable = (api, command, options) => {
@@ -216,7 +214,7 @@ function createClipboardGuard(clipboard, { recordCall = () => {}, onRefusal = ()
       if (typeof value === 'function') {
         return function clipboardRefused(...args) {
           recordCall(`clipboard.refused.${String(prop)}`, args.map(clipArg));
-          try { onRefusal({ kind: 'clipboard-writer-unnamed', method: String(prop), argCount: args.length }); } catch { /* recorder must not mask refusal */ }
+          try { onRefusal({ kind: 'clipboard-writer-unnamed', method: String(prop), argCount: args.length }); } catch {}
           const error = new Error(`Blocked unnamed clipboard method: ${String(prop)}`);
           error.code = BLOCKED_CLIPBOARD_CODE;
           throw error;

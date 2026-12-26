@@ -178,6 +178,18 @@ test('clipboard guard records every writer and refuses unnamed writer methods', 
   assert.deepEqual(records.at(-1).fn, 'clipboard.refused.mysteryWrite');
 });
 
+test('a recorder that throws never masks a spawn or clipboard refusal', () => {
+  const fake = { spawn: () => 'ran' };
+  const restore = installSpawnGuard(fake, { allowed: [], onViolation: () => { throw new Error('recorder broke'); } });
+  assert.throws(() => fake.spawn('/usr/bin/security', []), { code: 'CLIPDOCK_BLOCKED_SECURITY' });
+  restore();
+  assert.equal(fake.spawn('/usr/bin/security', []), 'ran');
+  let wrote = 0;
+  const clipboard = createClipboardGuard({ writeNewThing: () => { wrote += 1; } }, { onRefusal: () => { throw new Error('recorder broke'); } });
+  assert.throws(() => clipboard.writeNewThing('x'), { code: 'CLIPDOCK_BLOCKED_CLIPBOARD' });
+  assert.equal(wrote, 0);
+});
+
 test('cleanup removes only temp roots that carry the harness ownership marker and token', t => {
   const base = tempBase(t);
   const owned = createOwnedTempRoot(base);

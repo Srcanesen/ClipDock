@@ -1,6 +1,3 @@
-// Scenario driver for the hidden ClipDock panel over the DevTools protocol.
-// Clicks are real CDP mouse events at the element's live viewport position and
-// fail when the target is missing, disabled, covered or off screen.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -77,7 +74,7 @@ class CdpConnection {
   }
 
   close() {
-    try { this.ws?.close(); } catch { /* already closed */ }
+    try { this.ws?.close(); } catch {}
   }
 }
 
@@ -101,7 +98,7 @@ export async function createDriver({ port, pageMatch = /index\.html/, screenshot
   const writeRendererLog = (entry) => {
     if (!rendererLogPath) return;
     try { appendFileSync(rendererLogPath, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n'); }
-    catch { /* log evidence failure does not break the run */ }
+    catch {}
   };
   const formatRemote = (arg) => {
     if (!arg || typeof arg !== 'object') return String(arg);

@@ -1,6 +1,3 @@
-// Small fake Resolve host for --no-resolve. Speaks the same NDJSON protocol as
-// scripts/resolve-smoke/bridge.py over a localhost TCP socket so both the panel
-// shim and the runner's readback share one project/timeline state.
 import { writeFileSync, appendFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import net from 'node:net';
@@ -14,7 +11,7 @@ if (!portFile) {
 }
 
 function log(line) {
-  if (logFile) { try { appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`); } catch { /* log only */ } }
+  if (logFile) { try { appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`); } catch {} }
 }
 
 const handleByObject = new Map();
@@ -71,7 +68,7 @@ function clipFrames(filePath) {
     const rate = String(parsed.streams?.[0]?.avg_frame_rate || '25/1').split('/').map(Number);
     const fps = rate[1] ? rate[0] / rate[1] : 25;
     if (Number.isFinite(duration) && duration > 0 && Number.isFinite(fps) && fps > 0) frames = Math.max(1, Math.round(duration * fps));
-  } catch { /* deterministic fallback */ }
+  } catch {}
   probeCache.set(filePath, frames);
   return frames;
 }
@@ -287,7 +284,6 @@ class Resolve {
 
 const rootResolve = new Resolve();
 
-// Extend MediaPool.CreateEmptyTimeline to the project.
 MediaPool.prototype.CreateEmptyTimeline = function CreateEmptyTimeline(name) {
   if (!Array.isArray(this.project.timelines)) this.project.timelines = [];
   const timeline = new Timeline(name);
@@ -297,7 +293,7 @@ MediaPool.prototype.CreateEmptyTimeline = function CreateEmptyTimeline(name) {
 };
 
 function respond(socket, response) {
-  try { socket.write(JSON.stringify(response) + '\n'); } catch { /* client closed */ }
+  try { socket.write(JSON.stringify(response) + '\n'); } catch {}
 }
 
 function handleLine(socket, line) {
@@ -346,8 +342,8 @@ server.listen(0, '127.0.0.1', () => {
 function exitNow(reason) {
   log(reason);
   clearInterval(parentWatch);
-  for (const socket of sockets) { try { socket.destroy(); } catch { /* closed */ } }
-  try { server.close(); } catch { /* closed */ }
+  for (const socket of sockets) { try { socket.destroy(); } catch {} }
+  try { server.close(); } catch {}
   process.exit(0);
 }
 const initialParent = process.ppid;

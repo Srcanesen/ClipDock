@@ -1,9 +1,3 @@
-/**
- * Classify a scenario result against the known-fault list.
- * - error matching the documented fault pattern -> known-fault
- * - clean pass with every deciding step executed and passing -> stale known fault
- * - clean pass with a deciding step skipped (for example Resolve-only in --no-resolve) -> pass
- */
 export function judgeKnownFault({ known, error = null, steps = [] } = {}) {
   if (error !== null && error !== undefined) {
     if (!known) return { status: 'fail', matched: false, stale: false };

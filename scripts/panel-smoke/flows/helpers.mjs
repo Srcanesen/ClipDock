@@ -1,6 +1,3 @@
-// Shared helpers for the ClipDock panel flow scenarios. All interactions with
-// the product happen through real clicks, typing and DOM reads in the hidden
-// panel; helpers below only assert, wait, or inspect files on disk.
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -48,7 +45,6 @@ export async function waitPanelReady(driver, timeoutMs = 30000) {
   await driver.waitFor(`document.body && document.body.dataset.phase`, { equals: 'ready', timeoutMs, label: 'panel ready phase' });
 }
 
-/** Open behavior shared by scenarios that do not inspect the first-use dialog itself. */
 export async function startPanel(ctx) {
   await waitPanelReady(ctx.driver);
   const dialogOpen = await acceptFirstUseIfOpen(ctx.driver);
@@ -186,7 +182,6 @@ export function samplePixel(ctx, file, seconds) {
   return { r: r / pixels, g: g / pixels, b: b / pixels };
 }
 
-/** Decode the fake source's colour-coded absolute timestamp from one frame. */
 export function decodeSample(ctx, file, seconds, spec) {
   const pixel = samplePixel(ctx, file, seconds);
   expectNear('sample source red', spec.r, pixel.r, 10);
@@ -211,7 +206,7 @@ export async function waitDialog(driver, previousCount, timeoutMs = 5000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     let previous = 0;
-    try { previous = await driver.eval(`window.__clipdockPanelConfirmDialogs?.length ?? 0`); } catch { /* page busy */ }
+    try { previous = await driver.eval(`window.__clipdockPanelConfirmDialogs?.length ?? 0`); } catch {}
     if (previous < previousCount) previousCount = previous;
     const confirms = await driver.confirms();
     if (confirms.length > previousCount) return confirms.at(-1);

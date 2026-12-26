@@ -75,8 +75,6 @@ for (const [rate, minute, expected] of [
       h.state.timecode = timecode;
       assert.equal((await h.transfer.addToTimeline('/clip.mp4', 'active', 'playhead')).kind, 'timeline-inserted');
       assert.equal(h.calls.appends[index][0].recordFrame, expected[index]);
-      // Resolve's AppendToTimeline treats endFrame as the exclusive source end;
-      // real -nogui measurement (output/faults/endframe.md) shows plain append equals frames.
       assert.deepEqual([h.calls.appends[index][0].startFrame, h.calls.appends[index][0].endFrame], [0, 48]);
     }
   });

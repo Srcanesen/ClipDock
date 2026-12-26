@@ -1,23 +1,20 @@
 'use strict';
-// Test-only Electron main entry. Installs outside-in replacement of the native
-// module and credential store, isolation guards and hidden-window enforcement,
-// then requires the unmodified built dist/main.js.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Module = require('node:module');
 const childProcess = require('node:child_process');
 const electron = require('electron');
-try { electron.app.setActivationPolicy?.('accessory'); } catch { /* not available before ready */ }
-try { electron.app.dock?.hide(); } catch { /* no dock on this platform */ }
+try { electron.app.setActivationPolicy?.('accessory'); } catch {}
+try { electron.app.dock?.hide(); } catch {}
 const { verifyPanelIsolation, determineDownloadFolder, ROOT_PREFIX } = require('./lib/isolation.cjs');
 const { installSpawnGuard, discoverAllowedExecutables, createClipboardGuard } = require('./lib/guards.cjs');
 const { installEntryModuleHooks } = require('./lib/entry-hooks.cjs');
 
 function fatal(message) {
-  try { fs.writeSync(2, `[clipdock-panel-entry] ${message}\n`); } catch { /* stderr unavailable */ }
+  try { fs.writeSync(2, `[clipdock-panel-entry] ${message}\n`); } catch {}
   try { electron.app.exit(1); } catch { process.exit(1); }
-  try { process.exit(1); } catch { /* already exiting */ }
+  try { process.exit(1); } catch {}
 }
 
 function main() {
@@ -50,7 +47,7 @@ function main() {
   };
   const append = (file, value) => {
     try { fs.appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...value }) + '\n'); }
-    catch { /* evidence file failure is reported by the runner if missing */ }
+    catch {}
   };
   const clip = (value, limit = 300) => typeof value === 'string' && value.length > limit ? `${value.slice(0, limit)}…` : value;
   const safeArgs = (args) => args.map((arg) => {
@@ -86,7 +83,7 @@ function main() {
   });
 
   const executablePolicy = discoverAllowedExecutables({ env: process.env, execPath: process.execPath });
-  try { fs.writeFileSync(files.allowedExecutables, JSON.stringify(executablePolicy, null, 2) + '\n'); } catch { /* evidence only */ }
+  try { fs.writeFileSync(files.allowedExecutables, JSON.stringify(executablePolicy, null, 2) + '\n'); } catch {}
   if (executablePolicy.errors && executablePolicy.errors.length) {
     const detail = executablePolicy.errors.map((item) => `${item.source}=${item.value}`).join('; ');
     return fatal(`forbidden executable in environment: ${detail}`);
@@ -115,14 +112,14 @@ function main() {
       if (!parentGone) return;
       clearInterval(parentWatch);
       parentWatch = null;
-      try { realApp.quit(); } catch { try { process.exit(0); } catch { /* exiting */ } }
-      setTimeout(() => { try { process.exit(0); } catch { /* exiting */ } }, 2000).unref?.();
+      try { realApp.quit(); } catch { try { process.exit(0); } catch {} }
+      setTimeout(() => { try { process.exit(0); } catch {} }, 2000).unref?.();
     }, 100);
     if (typeof parentWatch.unref === 'function') parentWatch.unref();
   };
   watchParent();
   realApp.whenReady().then(() => {
-    try { realApp.dock?.hide(); } catch { /* no dock on this platform */ }
+    try { realApp.dock?.hide(); } catch {}
   }).catch(() => {});
   const rootDownloads = path.join(root, 'downloads');
   const rootHome = path.join(root, 'home');
@@ -180,16 +177,16 @@ function main() {
     for (const win of trackedWindows) {
       let visible = false;
       let focused = false;
-      try { visible = win.isVisible() === true; focused = win.isFocused() === true; } catch { /* window destroyed */ }
+      try { visible = win.isVisible() === true; focused = win.isFocused() === true; } catch {}
       if (visible) everVisible = true;
       if (focused) everFocused = true;
       let bounds = null;
-      try { bounds = win.getBounds(); } catch { /* window destroyed */ }
+      try { bounds = win.getBounds(); } catch {}
       windows.push({ visible, focused, bounds });
     }
     try {
       fs.writeFileSync(files.windowState, JSON.stringify({ windows, windowsCreated, everVisible, everFocused, updatedAt: new Date().toISOString() }) + '\n');
-    } catch { /* runner checks the evidence file */ }
+    } catch {}
   };
   const trackWindow = (win) => {
     windowsCreated += 1;
@@ -208,7 +205,7 @@ function main() {
         win[name] = (...args) => { recordCall(`BrowserWindow.${name}`, args); return undefined; };
       }
     }
-    try { win.setSkipTaskbar?.(true); } catch { /* platform best effort */ }
+    try { win.setSkipTaskbar?.(true); } catch {}
     trackWindow(win);
     return win;
   };
@@ -219,9 +216,7 @@ function main() {
   const guardContents = (contents) => {
     try {
       contents.startDrag = (...args) => { recordCall('webContents.startDrag', args); };
-    } catch { /* instance not patchable */ }
-    // Renderer confirmations are real product interactions; keep them in the
-    // page so a hidden Electron window never shows a native JS dialog/sheet.
+    } catch {}
     contents.on('dom-ready', () => {
       try {
         contents.executeJavaScript(`(() => {
@@ -234,7 +229,7 @@ function main() {
           };
           return true;
         })()`, true).catch(() => undefined);
-      } catch { /* page gone */ }
+      } catch {}
     });
     contents.on('console-message', (...args) => {
       let level;
@@ -264,7 +259,7 @@ function main() {
     });
   };
   realApp.on('web-contents-created', (_event, contents) => guardContents(contents));
-  try { electron.WebContents.prototype.startDrag = (...args) => { recordCall('webContents.startDrag', args); }; } catch { /* fallback instance patch above */ }
+  try { electron.WebContents.prototype.startDrag = (...args) => { recordCall('webContents.startDrag', args); }; } catch {}
 
   const patchedElectron = new Proxy(electron, {
     get(target, prop) {

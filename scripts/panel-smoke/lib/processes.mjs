@@ -1,5 +1,3 @@
-// Ownership tracking for processes this harness starts and their verified
-// descendants: pid plus start identity (exact lstart and process-owner probe).
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
@@ -126,7 +124,6 @@ export function createProcessTracker({
     return verified;
   }
 
-  /** Processes mentioning a path that this run did not start: report only, never signal. */
   function reportedUnowned(needle) {
     if (typeof needle !== 'string' || !needle) return [];
     let rows;
@@ -141,13 +138,13 @@ export function createProcessTracker({
     const signaled = [];
     for (const record of verifiedLive()) {
       if (readLstart(record.pid) !== record.lstart) continue;
-      try { kill(record.pid, 'SIGTERM'); signaled.push({ pid: record.pid, role: record.role, lstart: record.lstart }); } catch { /* exited */ }
+      try { kill(record.pid, 'SIGTERM'); signaled.push({ pid: record.pid, role: record.role, lstart: record.lstart }); } catch {}
     }
     const deadline = now() + termWaitMs;
     while (now() < deadline && verifiedLive().length > 0) await sleep(50);
     for (const record of verifiedLive()) {
       if (readLstart(record.pid) !== record.lstart) continue;
-      try { kill(record.pid, 'SIGKILL'); } catch { /* exited */ }
+      try { kill(record.pid, 'SIGKILL'); } catch {}
     }
     const killDeadline = now() + killWaitMs;
     while (now() < killDeadline && verifiedLive().length > 0) await sleep(50);

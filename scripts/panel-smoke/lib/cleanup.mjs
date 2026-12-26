@@ -7,7 +7,6 @@ import { ROOT_MARKER, ROOT_PREFIX, readRootMarker } from './isolation.cjs';
 const require = createRequire(import.meta.url);
 const processOwner = require('../../lib/process-owner.cjs');
 
-/** Creates this run's temporary root and writes its ownership marker. */
 export function createOwnedTempRoot(baseDir, { prefix = ROOT_PREFIX } = {}) {
   if (!prefix.startsWith(ROOT_PREFIX)) throw new Error(`Owned temp prefix must start with ${ROOT_PREFIX}`);
   const root = realpathSync(mkdtempSync(path.join(baseDir, prefix)));
@@ -28,7 +27,6 @@ export function isOwnedTempRoot(root, { token = null } = {}) {
   return existsSync(path.join(root, ROOT_MARKER));
 }
 
-/** Removes only a temp root carrying this harness's prefix and valid ownership marker. */
 export function removeOwnedTempRoot(root, { keep = false, token = null } = {}) {
   if (keep) return { ok: true, removed: false, kept: true };
   if (!isOwnedTempRoot(root, { token })) {
@@ -44,10 +42,6 @@ export function readMarkerToken(root) {
   catch { return null; }
 }
 
-/**
- * At run start: report leftovers of earlier runs and remove only marked temp
- * folders whose owning process is certainly dead. When in doubt, keep them.
- */
 export function sweepPreviousRuns(baseDir, { liveness = processOwner.pidLiveness } = {}) {
   const removed = [];
   const kept = [];

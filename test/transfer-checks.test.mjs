@@ -327,8 +327,6 @@ test('bin import, duplicates, restoration, timeline and playhead frames', async 
     const wi = makeTransferWI({ calls, clips: [clip], startFrame: '1000', startTimecode: '01:00:00:00', currentTimecode: '01:00:02:00', frameRate: '24' });
     const r = await createTransfer(wi, 'x').addToTimeline('/tmp/playhead.mov', 'active', 'playhead');
     expect('transfer: playhead insertion result', r, { ok: true, kind: 'timeline-inserted', message: 'Added at the playhead.' });
-    // Resolve's AppendToTimeline treats endFrame as the exclusive source end;
-    // real -nogui measurement (output/faults/endframe.md) shows plain append equals frames.
     expect('transfer: playhead exact official clipInfo', wi.calls.includes('AppendToTimeline(1)') && wi.state.appendArgs, [{ mediaPoolItem: clip, startFrame: 0, endFrame: 48, recordFrame: 1048 }]);
     expect('transfer: playhead opens Edit before current timecode', calls.indexOf('GetClipProperty(Frames)') > -1 && wi.calls.indexOf('OpenPage(edit)') < wi.calls.indexOf('GetCurrentTimecode()'), true);
     expect('transfer: playhead duplicate skips import', wi.calls.includes('AddItemListToMediaPool(["/tmp/playhead.mov"])'), false);

@@ -686,7 +686,7 @@ export class YtdlpWorker {
         const format = info.formats?.find(item => item && item.format_id === id);
         const height = Number(format?.height);
         if (Number.isFinite(height) && height > 0) return height;
-      } catch { /* fall back to narrow metadata */ }
+      } catch {}
     }
     if ('videoId' in valid) {
       const heights = this.metadataStore.youtube.get(valid.videoId)?.heights ?? [];

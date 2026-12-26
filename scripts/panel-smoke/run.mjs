@@ -75,7 +75,7 @@ function findExecutable(name) {
       accessSync(candidate, constants.X_OK);
       const real = realpathSync(candidate);
       if (statSync(real).isFile()) return real;
-    } catch { /* keep looking */ }
+    } catch {}
   }
   return null;
 }
@@ -90,7 +90,7 @@ async function openBrowserClose(port, browserPath) {
     });
     ws.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
     await sleep(300);
-    try { ws.close(); } catch { /* already closed */ }
+    try { ws.close(); } catch {}
     return true;
   } catch { return false; }
 }
@@ -122,7 +122,7 @@ async function readResolveState(resolve) {
           try {
             const mediaItem = await item.GetMediaPoolItem();
             if (mediaItem && typeof mediaItem.GetClipProperty === 'function') filePath = await mediaItem.GetClipProperty('File Path');
-          } catch { /* older API */ }
+          } catch {}
         }
         items.push({ start, duration, end, filePath });
       }
@@ -219,7 +219,7 @@ async function main() {
   const emit = (line) => {
     console.log(line);
     consoleLines.push(line);
-    try { appendFileSync(runLog, `${line}\n`); } catch { /* run.log evidence */ }
+    try { appendFileSync(runLog, `${line}\n`); } catch {}
   };
 
   const report = {
@@ -391,13 +391,7 @@ async function main() {
     sc.projectDeleted = true;
   };
   const stopHostForScenario = async (sc) => {
-    if (!sc.projectDeleted) {
-      if (!sc.created) {
-        // Nothing was created for this scenario; only stop the host at the end.
-      } else {
-        await cleanupScenarioProject(sc);
-      }
-    }
+    await cleanupScenarioProject(sc);
     if (mode === 'resolve') {
       await closeRunnerBridge();
       await requestResolveQuit();
@@ -488,7 +482,7 @@ async function main() {
     });
     closeSync(mainFd);
     const portFile = path.join(sc.userData, 'DevToolsActivePort');
-    try { unlinkSync(portFile); } catch { /* fresh session */ }
+    try { unlinkSync(portFile); } catch {}
     tracker.track(electron, `electron-${sc.id}-${index}`);
     let electronExit = null;
     electron.on('exit', (code, signal) => { electronExit = { code, signal }; });
@@ -515,8 +509,8 @@ async function main() {
         timeoutMs: 20000,
       }), abort.signal);
     } catch (error) {
-      try { await openBrowserClose(session.port, session.browserPath); } catch { /* existing */ }
-      try { await shutdown(electron, { graceMs: 3000, termMs: 2000, killMs: 1000 }); } catch { /* cleanup path */ }
+      try { await openBrowserClose(session.port, session.browserPath); } catch {}
+      try { await shutdown(electron, { graceMs: 3000, termMs: 2000, killMs: 1000 }); } catch {}
       throw error;
     }
     sc.session = session;
@@ -526,12 +520,12 @@ async function main() {
   const stopSession = async (sc) => {
     const s = sc.session;
     if (!s) return;
-    try { if (s.driver) s.driver.close(); } catch { /* connection close */ }
+    try { if (s.driver) s.driver.close(); } catch {}
     if (s.electron && s.electron.exitCode === null && s.electron.signalCode === null) {
       try {
         await openBrowserClose(s.port, s.browserPath);
         await shutdown(s.electron, { graceMs: 5000, termMs: 3000, killMs: 2000 });
-      } catch { /* final cleanup retries will surface */ }
+      } catch {}
     }
     await sleep(50);
     await collectSessionEvidence(sc, s);
@@ -646,7 +640,7 @@ async function main() {
     binary = resolveBinary(cfg.bundle, process.platform);
     electronPath = path.resolve(path.dirname(binary), '../Applications/.hidden/Electron.app/Contents/MacOS/Electron');
     let electronStat = null;
-    try { electronStat = statSync(electronPath); } catch { /* reported below */ }
+    try { electronStat = statSync(electronPath); } catch {}
     if (!electronStat || !electronStat.isFile()) throw new Error(`Resolve Electron binary not found: ${electronPath}`);
     tools = { ffmpeg: findExecutable('ffmpeg'), ffprobe: findExecutable('ffprobe') };
     if (!tools.ffmpeg) throw new Error('ffmpeg was not found on PATH');
@@ -654,7 +648,6 @@ async function main() {
     fakeYtdlp = realpathSync(FAKE_YTDLP);
     try { accessSync(fakeYtdlp, constants.X_OK); } catch { throw new Error(`fake yt-dlp fixture is not executable: ${fakeYtdlp}`); }
     if (!cfg.realDownload) {
-      // Reject a copied or replaced fixture with the wrong basename; guards.cjs enforces the same real path.
       if (path.basename(fakeYtdlp) !== 'fake-yt-dlp.mjs') throw new Error(`unexpected fake yt-dlp fixture path: ${fakeYtdlp}`);
     }
     realYtdlp = findExecutable('yt-dlp');
@@ -780,7 +773,7 @@ async function main() {
             const shot = await sc.session.driver.screenshot(`${sc.id}-failure.png`);
             sc.screenshots.push(shot);
             sc.failureScreenshot = shot;
-          } catch { /* screenshot best effort */ }
+          } catch {}
         }
         const known = KNOWN_FAULTS[sc.id];
         const outcome = judgeKnownFault({ known, error: message, steps: sc.steps });
@@ -805,7 +798,7 @@ async function main() {
               ['allowed-executables.json', 'allowed-executables.json'],
             ]) {
               const source = path.join(sc.root, from);
-              if (existsSync(source)) { try { copyFileSync(source, path.join(evidenceDir, to)); } catch { /* evidence copy best effort */ } }
+              if (existsSync(source)) { try { copyFileSync(source, path.join(evidenceDir, to)); } catch {} }
             }
             const rawMainErrors = readJsonl(path.join(sc.root, 'main-errors.jsonl')).map((entry) => ({ scenario: sc.id, ...entry }));
             for (const entry of rawMainErrors) {
@@ -820,7 +813,7 @@ async function main() {
             report.recordedCalls.push(...readJsonl(path.join(sc.root, 'recorded-calls.jsonl')).map((entry) => ({ scenario: sc.id, ...entry })));
             const allowedFile = path.join(sc.root, 'allowed-executables.json');
             if (existsSync(allowedFile)) {
-              try { report.allowedExecutables.push({ scenario: sc.id, ...JSON.parse(readFileSync(allowedFile, 'utf8')) }); } catch { /* ignored */ }
+              try { report.allowedExecutables.push({ scenario: sc.id, ...JSON.parse(readFileSync(allowedFile, 'utf8')) }); } catch {}
             }
           } catch (error) { recordCleanupError(`evidence-${sc.id}`, error); }
         }
@@ -846,7 +839,7 @@ async function main() {
         }
         sc.elapsedMs = Date.now() - scenarioStarted;
         sc.log = path.join(sc.dir, 'steps.log');
-        try { writeFileSync(sc.log, `${sc.logLines.join('\n')}\nresult: ${sc.status} (${sc.elapsedMs} ms)\nexit=${scenarioExit}\n`); } catch { /* log best effort */ }
+        try { writeFileSync(sc.log, `${sc.logLines.join('\n')}\nresult: ${sc.status} (${sc.elapsedMs} ms)\nexit=${scenarioExit}\n`); } catch {}
         report.steps.push({ scenario: sc.id, name: 'scenario', status: sc.status, ms: sc.elapsedMs, ...(sc.error ? { error: sc.error } : {}) });
         report.scenarios.push({
           id: sc.id, title: sc.title, status: sc.status, elapsedMs: sc.elapsedMs, projectName: sc.projectName,
@@ -872,7 +865,6 @@ async function main() {
       }
     }
 
-    // Global safety checks over every session.
     const checkEntry = (name, ok, expected, actual) => {
       const entry = { name, status: ok ? 'pass' : 'fail', ms: 0, expected, actual };
       report.guardChecks.push(entry);
@@ -917,7 +909,7 @@ async function main() {
     if (currentScenarioState) {
       await cleanup('active-session-cleanup-failed', async () => stopSession(currentScenarioState));
       if (currentScenarioState.root && existsSync(currentScenarioState.root)) {
-        try { removeOwnedTempRoot(currentScenarioState.root, { keep: cfg.keep, token: currentScenarioState.token }); } catch { /* reported by scenario path */ }
+        try { removeOwnedTempRoot(currentScenarioState.root, { keep: cfg.keep, token: currentScenarioState.token }); } catch {}
       }
     }
     if (hostStarted && !hostStoppedDuringScenario) {
@@ -966,18 +958,18 @@ async function main() {
     if (abortReason) report.abortReason = abortReason;
     if (signalReceived) report.signal = signalReceived;
     report.logs = { run: runLog };
-    try { writeFileSync(path.join(runDir, 'result.json'), JSON.stringify(report, null, 2) + '\n'); } catch { /* report best effort */ }
+    try { writeFileSync(path.join(runDir, 'result.json'), JSON.stringify(report, null, 2) + '\n'); } catch {}
     emit(`result: ${report.ok ? 'PASS' : 'FAIL'} (mode ${mode}, exit ${exitCode}, ${report.elapsedMs} ms)`);
     if (report.knownFaults.length) emit(`known product faults: ${report.knownFaults.map((item) => item.scenario).join(', ')}`);
     if (report.staleKnownFaults.length) emit(`known faults no longer occurring: ${report.staleKnownFaults.map((item) => item.scenario).join(', ')}`);
     emit(`run directory: ${runDir}`);
-    try { appendFileSync(runLog, `exit=${exitCode}\n`); runLogClosed = true; } catch { /* run.log */ }
+    try { appendFileSync(runLog, `exit=${exitCode}\n`); runLogClosed = true; } catch {}
     process.exitCode = exitCode;
     tracker.stop();
     process.removeListener('SIGINT', onSigint);
     process.removeListener('SIGTERM', onSigterm);
     process.removeListener('SIGHUP', onSighup);
-    if (!runLogClosed) { try { appendFileSync(runLog, `exit=${exitCode}\n`); } catch { /* run.log */ } }
+    if (!runLogClosed) { try { appendFileSync(runLog, `exit=${exitCode}\n`); } catch {} }
   }
 }
 

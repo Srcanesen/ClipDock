@@ -1,8 +1,4 @@
 'use strict';
-// Test-only WorkflowIntegration module. In resolve mode it spawns the shared
-// scripts/resolve-smoke/bridge.py over the same JSON-lines protocol; in
-// --no-resolve mode it connects to the fake host on localhost with that same
-// protocol. NOT shipped product code.
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const net = require('node:net');
@@ -16,7 +12,7 @@ const calls = { Initialize: 0, GetResolve: 0, SetAPITimeout: 0, RegisterCallback
 
 function log(...parts) {
   const line = `${new Date().toISOString()} ${parts.join(' ')}`;
-  if (logFile) { try { fs.appendFileSync(logFile, line + '\n'); } catch { /* log only */ } }
+  if (logFile) { try { fs.appendFileSync(logFile, line + '\n'); } catch {} }
 }
 
 let child = null;
@@ -54,7 +50,7 @@ function start() {
     child = spawn(python, args, { env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
     process.once('exit', () => {
       if (!child || !child.pid) return;
-      try { process.kill(child.pid, 'SIGKILL'); } catch { /* already exited */ }
+      try { process.kill(child.pid, 'SIGKILL'); } catch {}
     });
     child.stderr.on('data', (chunk) => { stderrTail = (stderrTail + String(chunk)).slice(-2000); });
     child.on('error', fail);
@@ -148,11 +144,11 @@ module.exports = {
       closing = new Promise((resolve) => {
         let settled = false;
         const finish = () => { if (!settled) { settled = true; resolve(true); } };
-        if (socket) { try { socket.destroy(); } catch { /* closed */ } finish(); return; }
+        if (socket) { try { socket.destroy(); } catch {} finish(); return; }
         if (!child) { finish(); return; }
-        try { child.stdin.end(); } catch { /* closed */ }
-        try { child.kill('SIGTERM'); } catch { /* closed */ }
-        const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* closed */ } finish(); }, 1500);
+        try { child.stdin.end(); } catch {}
+        try { child.kill('SIGTERM'); } catch {}
+        const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} finish(); }, 1500);
         child.once('exit', () => { clearTimeout(timer); finish(); });
       });
     }

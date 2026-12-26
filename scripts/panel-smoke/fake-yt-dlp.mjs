@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Test-only fake yt-dlp for the hidden panel harness. It answers the exact CLI
-// calls ClipDock makes (search, metadata, download, subtitles, errors) with
-// fixed data and real small media files made by ffmpeg.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -191,7 +188,7 @@ export function parseFakeArgs(argv) {
       }
       continue;
     }
-    if (arg.startsWith('-')) continue; // flags without values
+    if (arg.startsWith('-')) continue;
     out.positionals.push(arg);
   }
   const target = out.positionals.at(-1) ?? null;
@@ -223,7 +220,7 @@ export function materializeTemplate(template, { title, id, ext, selectionLabel =
 function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
 function writeLine(stream, text) {
-  try { stream.write(`${text}\n`); } catch { /* reader closed */ }
+  try { stream.write(`${text}\n`); } catch {}
 }
 
 function loadSpecFromArgs(parsed) {
@@ -232,7 +229,7 @@ function loadSpecFromArgs(parsed) {
       const raw = JSON.parse(readFileSync(parsed.loadInfoPath, 'utf8'));
       const id = typeof raw.id === 'string' && raw.id ? raw.id : parsed.videoId;
       if (id) return { spec: videoSpecFor(id), info: raw };
-    } catch { /* fall back to url id */ }
+    } catch {}
   }
   if (parsed.videoId) return { spec: videoSpecFor(parsed.videoId), info: null };
   return null;
@@ -316,7 +313,7 @@ async function failAttempt(spec, parsed, { selection, delayMs = 55, m3u8, failur
   if (parsed.template) {
     try {
       writeFileSync(join(dirname(parsed.template), 'partial.part'), 'partial', { flag: 'a' });
-    } catch { /* best-effort partial */ }
+    } catch {}
   }
   writeLine(process.stderr, failure);
   return 1;

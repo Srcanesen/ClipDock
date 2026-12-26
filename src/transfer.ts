@@ -635,7 +635,7 @@ export function createTransfer(
               const changed = await ctx.check();
               if (changed) return changed;
               if (!trustedPath(filePath)) return trustedPathFailure();
-              // Resolve's endFrame is the exclusive source end (measured in output/faults/endframe.md).
+              // Resolve's endFrame is exclusive: measured with -nogui, endFrame = frames matches a plain append, frames - 1 drops the last frame.
               appended = await (mediaPool as MediaPoolLike).AppendToTimeline([{ mediaPoolItem: clip, startFrame: 0, endFrame: frames, recordFrame }]);
             } catch (err) {
               return { ok: false, kind: 'append-failed', message: `Append to timeline failed: ${msg(err)}.` };
