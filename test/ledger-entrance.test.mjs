@@ -146,6 +146,23 @@ test('retry keeps a source that was used in Resolve, and its card stays on it', 
   assert.deepEqual(ledger.listHistory().map(entry => [entry.fileName, entry.profile, entry.sentToResolve]).sort(), [['clip.mkv', 'original', true], ['clip.resolve.mp4', 'fast', false]]);
 });
 
+for (const change of ['deleted', 'replaced']) test(`retry keeps its finished output when the source is ${change} before History takes it`, async t => {
+  const f = fixture(t), ledger = f.open(), { media, record } = failedDownload(f, ledger);
+  f.host.prepare = async request => {
+    const prepared = await convert(f)(request);
+    if (change === 'deleted') fs.unlinkSync(media);
+    else { fs.renameSync(media, `${media}.original`); fs.writeFileSync(media, 'someone else'); }
+    return prepared;
+  };
+
+  await assert.rejects(ledger.retryConversion(record.id), { message: 'File safety check failed: replaced.' });
+
+  assert.equal(fs.readFileSync(path.join(f.folder, 'clip.resolve.mp4'), 'utf8'), 'converted bytes');
+  assert.equal(fs.existsSync(media) ? fs.readFileSync(media, 'utf8') : null, change === 'replaced' ? 'someone else' : null);
+  assert.deepEqual(ledger.listHistory().map(entry => [entry.fileName, entry.preparationFailed]), [['clip.mkv', { profile: 'fast' }]]);
+  assert.deepEqual(f.journal(), []);
+});
+
 test('delete, clear and relink are refused while a conversion runs; cancel releases the item', async t => {
   const f = fixture(t), ledger = f.open(), { media, record } = failedDownload(f, ledger);
   const { cardId } = ledger.reuseHistory(record.id), preparation = held(f);

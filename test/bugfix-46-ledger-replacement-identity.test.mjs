@@ -276,3 +276,15 @@ for (const origin of ['recorded', 'relinked']) {
     });
   }
 }
+
+test('a direct-compatible retry on a replaced file grants its new record no right to delete it', t => {
+  const f = restartFixture(t);
+  f.rewrite(record => { record.preparationFailed = { profile: 'fast' }; record.resolveUse = { at: 1, via: 'import' }; });
+  replace(f.media);
+  const { history } = f.restart();
+  const added = history.replacePreparedArtifact(f.id, { filePath: f.media, profile: 'fast' });
+  assert.equal(added.originalKept, true);
+  assert.equal(history.delete(f.id, []).removed, true);
+  assert.deepEqual(history.delete(added.id, []), { deleted: false, removed: true, warning: PRESERVED });
+  assert.equal(fs.readFileSync(f.media, 'utf8'), 'USER REPLACEMENT');
+});

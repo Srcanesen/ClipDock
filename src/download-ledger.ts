@@ -370,7 +370,10 @@ export function createHistoryPreparationHandlers(deps: {
       journalAttempt(() => deps.pendingArtifacts?.remove(run.jobId));
       return { cancelled: false, profile: record.preparationFailed.profile, ...(next.originalKept ? { originalKept: true } : {}) };
     } catch (error) {
-      if (output) removeOwned(output);
+      // Without its source the finished output may be the last copy.
+      let sourceIntact = true;
+      try { verifyFile(source); } catch { sourceIntact = false; }
+      if (output && sourceIntact) removeOwned(output);
       if (error instanceof ProviderJobCancelledError) return { cancelled: true };
       throw error;
     } finally { journalAttempt(() => deps.pendingArtifacts?.remove(run.jobId)); active.delete(id); release(); finish(); }

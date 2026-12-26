@@ -161,6 +161,18 @@ test('selection supports Shift ranges, forward/backward toggles, and prunes hidd
   assert.equal(session.toggleSelection('r25', true, false), false);
 });
 
+test('a filter that hides the Shift anchor ends the range, also after the filter is cleared', async () => {
+  const session = new HistorySession(makeAdapter({
+    list: async () => [record('r1', { provider: 'pexels' }), record('r2'), record('r3'), record('r4')],
+  }));
+  await session.refresh(false);
+  session.toggleSelection('r1', true, false);
+  session.setFilters({ provider: 'youtube' });
+  session.setFilters({ provider: 'all' });
+  assert.equal(session.toggleSelection('r4', true, true), true);
+  assert.deepEqual(selectedIds(session), ['r4']);
+});
+
 test('bulk delete plans copy accurately, runs sequentially, invalidates removed cards, and counts partial failures', async () => {
   let rows = [
     record('ok', { title: 'One', bytes: 2048, cardId: 'card-ok', sentToResolve: true }),

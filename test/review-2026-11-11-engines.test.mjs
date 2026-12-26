@@ -271,6 +271,14 @@ test('external downloads report filesystem errors from private output directory 
   });
 });
 
+test('a yt-dlp executable that cannot start is not reported as a missing download folder', async t => {
+  const e = engine(t, 'ytdlp');
+  const rejected = assert.rejects(e.start('missing-binary'), {message: 'Download failed.'});
+  await turn();
+  e.child.emit('error', Object.assign(new Error('spawn /fake/ytdlp ENOENT'), {code: 'ENOENT', syscall: 'spawn /fake/ytdlp', path: '/fake/ytdlp'}));
+  await rejected;
+});
+
 test('gallery reports a download folder deleted before publication', async t => {
   const e = engine(t, 'gallery');
   const pending = e.start('deleted-folder', event => {

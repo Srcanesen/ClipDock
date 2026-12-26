@@ -67,6 +67,17 @@ test('an unreadable journal is quarantined and treated as empty', t => {
   assert.equal(fs.readdirSync(f.dir).some(name => name.startsWith('pending-artifacts.json.corrupt-')), true);
 });
 
+test('a corrupt journal that cannot be quarantined stays as it is and refuses every save', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, t => {
+  const f = fixture(t); fs.writeFileSync(f.file, '{broken');
+  fs.chmodSync(f.dir, 0o500);
+  let loaded;
+  try { loaded = new PendingArtifacts(f.file); } finally { fs.chmodSync(f.dir, 0o700); }
+  assert.deepEqual(loaded.list(), []);
+  assert.throws(() => loaded.put(f.entry), { message: 'Pending artifacts could not be quarantined.' });
+  assert.equal(fs.readFileSync(f.file, 'utf8'), '{broken');
+  assert.deepEqual(fs.readdirSync(f.dir).filter(name => /\.corrupt-|\.tmp$/.test(name)), []);
+});
+
 test('temporary Pinterest search sources round-trip just like History input', t => {
   const f = fixture(t);
   const source = 'https://www.pinterest.com/pin/e1_AfqPShwWJ_9nNp98oMy8EENZLzrcH3zYISwyG7ODp0u4p3s_onow/';

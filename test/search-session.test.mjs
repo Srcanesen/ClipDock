@@ -366,6 +366,23 @@ test('SearchSession: Pixabay is video-only and stock state is isolated per provi
   ]);
 });
 
+test('SearchSession: switching the Pexels kind drops the running search of the previous kind', async () => {
+  const running = deferred();
+  const session = new SearchSession(makeAdapter({ searchStock: () => running.promise }));
+  await session.refreshStockStatus('pexels');
+  session.setProvider('pexels');
+  const search = session.submitSearch('cars');
+  assert.equal(session.view.searchBusy, true);
+  session.setPexelsKind('photo');
+  const events = [];
+  session.subscribe(event => events.push(event.kind));
+  running.resolve({ query: 'cars', page: 1, pageSize: 10, results: [stockItem(1)], hasPrevious: false, hasNext: false, totalResults: 1, pageCount: 1 });
+  await search;
+  assert.deepEqual(events, []);
+  session.setPexelsKind('video');
+  assert.equal(session.view.stockPage, null);
+});
+
 test('SearchSession: provider 429/network failures set error state rather than empty results, and stock disconnect clears only that stock provider', async () => {
   const session = new SearchSession(makeAdapter({
     searchPinterest: async () => { throw new Error('HTTP 429 Too Many Requests'); },
