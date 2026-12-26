@@ -1,17 +1,29 @@
-import { createGenerationGuard, searchOrientation, ORIENTATION_SUPPORT, type Orientation, type SearchOptions } from './renderer-state/search-session';
+import {
+  ORIENTATION_SUPPORT,
+  SearchSession,
+  detectSocialPlatform,
+  pinterestUrlFromSearch,
+  stockLabel,
+  stockStatusView,
+  type Orientation,
+  type PexelsConnectionStatus,
+  type PexelsPage,
+  type PinterestSearchItem,
+  type PinterestSearchPage,
+  type SearchOptions,
+  type YoutubeSearchEvent,
+  type YoutubeSearchItem,
+  type YoutubeSearchPage,
+} from './renderer-state/search-session';
 import { PreviewSession } from './renderer-state/preview-session';
-import { MetadataSession, StatusRefreshSession } from './renderer-state/status-session';
-import { ItemOutputSession, transitionSourceSelection, selectSourceSegments, resolveSourceSelection, selectionEnvelope, sourceQualityChoices, type RawItemOutput, type SourceSelection, type OutputDefaults, type StagedSelection, type ResultSelection, cloneOutputDefaults, cloneOutputOverrides, resultOptionsId, cardQualityLabel, cardOutputSummary, profileLabel, intentLabel, isStock, type StockProvider } from './renderer-state/item-output-session';
-import { DownloadQueue, resultKeyFor, type QueueItem as MutableQueueItem, type QueueInsertionMode, type QueueMetadata, type TargetBin, type TimelinePlacement, type YoutubeQuality, type MediaProfile, type MediaMode, type AudioFormat, type SubtitleLanguage, type YoutubeSelection, type DownloadOptions, type DownloadIntent, type SocialPlatform, type Provider, type PinterestMediaKind, type PinterestItem, type PinterestMetadata, type PexelsKind, type PexelsFile, type PexelsAsset, type QueueState, type MediaCard, type YoutubeChapter, type YoutubeMetadata, type SocialMetadata } from './renderer-state/queue-model';
+import { StatusRefreshSession } from './renderer-state/status-session';
+import { ItemOutputSession, formatTimecode, sourceQualityChoices, type RawItemOutput, type OutputDefaults, type StagedSelection, type ResultSelection, cloneOutputDefaults, cloneOutputOverrides, resultOptionsId, cardQualityLabel, cardOutputSummary, profileLabel, intentLabel, isStock, type StockProvider } from './renderer-state/item-output-session';
+import { DownloadQueue, resultKeyFor, type QueueItem as MutableQueueItem, type QueueInsertionMode, type QueueMetadata, type TargetBin, type TimelinePlacement, type YoutubeQuality, type MediaProfile, type MediaMode, type AudioFormat, type SubtitleLanguage, type YoutubeSelection, type DownloadOptions, type DownloadIntent, type SocialPlatform, type Provider, type PinterestMetadata, type PexelsKind, type PexelsAsset, type QueueState, type MediaCard, type YoutubeChapter, type YoutubeMetadata, type SocialMetadata } from './renderer-state/queue-model';
+import { HistorySession, filterHistoryRecords as filterHistoryRecordsFromSession, type HistoryRecord, type HistoryProviderFilter, type HistoryAvailabilityFilter } from './renderer-state/history-session';
 type QueueItem = Readonly<MutableQueueItem>;
 type Surface = 'search' | 'queue' | 'library' | 'settings';
-type PinterestSearchKind = PinterestMediaKind | 'carousel';
-interface PinterestSearchItem { id: string; title: string; creator: string | null; kind: PinterestSearchKind; width: number | null; height: number | null; url: string; thumbnailUrl: string | null; }
-interface PinterestSearchPage { query: string; page: number; pageSize: number; results: PinterestSearchItem[]; hasPrevious: boolean; hasNext: boolean; totalResults: number; pageCount: number; thumbnailDiagnostic?: { failed: number; total: number; reason: string; node: string }; }
-interface PexelsPage { query: string; page: number; pageSize: number; results: PexelsAsset[]; hasPrevious: boolean; hasNext: boolean; totalResults: number | null; matchingResultsOnPage?: number; }
 interface PexelsEvent { jobId: string; state: string; percent: number | null; message: string; cardId?: string; fileName?: string; warning?: string; }
 interface PinterestEvent { jobId: string; state: string; percent: number | null; message: string; speedBytesPerSecond?: number | null; etaSeconds?: number | null; cardId?: string; fileName?: string; warning?: string; }
-interface PexelsConnectionStatus { connected: boolean; persisted: boolean; message: string; }
 interface WorkspaceSummary { fileCount: number; totalBytes: number; cleanupFileCount: number; cleanupBytes: number; }
 interface WorkspaceCleanupResult { deletedFileCount: number; deletedBytes: number; fileCount: number; totalBytes: number; }
 interface StatusSnapshot { phase: 'bridge-error' | 'no-project' | 'no-timeline' | 'ready'; bridge: { connected: boolean; moduleVersion: string | null; resolveVersion: string | null; error: string | null }; project: { loaded: boolean; name: string | null }; timeline: { loaded: boolean; name: string | null }; message: string; refreshHint: string | null; }
@@ -20,10 +32,6 @@ interface PreviewBounds { x: number; y: number; width: number; height: number; }
 interface YoutubePreviewState { state: 'closed' | 'failed'; reason: 'closed' | 'escape' | 'load' | 'crash'; }
 interface TransferResult { ok: boolean; kind: string; message: string; }
 interface SubtitleCue { start: number; end: number; text: string; }
-interface HistoryRecord { sentToResolve?: boolean; id: string; provider: Provider; source: string; project: string | null; fileName: string; bytes: number; assetId: string | null; title: string; creator: string | null; profile: string; preparationFailed?: { profile: Exclude<MediaProfile, 'original'> }; preparing?: boolean; quality: string | null; mediaMode: string; selection: YoutubeSelection; automation: { provider: Provider; source: string; selection: YoutubeSelection; chapters: YoutubeChapter[] }; createdAt: number; lastUsedAt: number; available: boolean; cardId?: string; subtitle?: { fileName: string; bytes: number; available: boolean }; }
-interface YoutubeSearchItem { id: string; title: string; channel: string | null; duration: number | null; url: string; thumbnailUrl: string | null; viewCount: number | null; publishedAt: number | null; isShort: boolean | null; channelVerified: boolean; }
-interface YoutubeSearchPage { query: string; page: number; pageSize: number; results: YoutubeSearchItem[]; hasPrevious: boolean; hasNext: boolean; totalResults: number | null; pageCount: number | null; thumbnailDiagnostic?: { failed: number; total: number; reason: string; node: string }; }
-interface YoutubeSearchEvent { generation: number; page: YoutubeSearchPage; }
 interface YoutubeEvent { jobId: string; state: string; percent: number | null; message: string; speedBytesPerSecond?: number | null; etaSeconds?: number | null; cardId?: string; fileName?: string; subtitle?: MediaCard; warning?: string; }
 interface SocialEvent { jobId: string; state: string; percent: number | null; message: string; speedBytesPerSecond?: number | null; etaSeconds?: number | null; cardId?: string; fileName?: string; warning?: string; }
 
@@ -62,7 +70,6 @@ const IMAGE_PLACEHOLDER = LOCAL_POSTER;
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 // Pexels and Pixabay share one Stock tab and one rendering path; only the bridge methods,
 // the label and Pixabay's video-only scope differ.
-const stockLabel = (source: StockProvider): string => source === 'pixabay' ? 'Pixabay' : 'Pexels';
 function stockApi(source: StockProvider) {
   const api = window.clipdockAPI;
   return source === 'pixabay' ? {
@@ -77,6 +84,136 @@ function stockApi(source: StockProvider) {
     cancelRequests: () => api.cancelPexelsRequests(), open: (url: string) => api.openPexelsExternal(url), home: 'https://www.pexels.com/', keyPage: 'https://www.pexels.com/api/',
   };
 }
+const searchSession = new SearchSession({
+  searchYoutube: (query, page, generation, options) => window.clipdockAPI.searchYoutube(query, page, generation, options),
+  cancelYoutubeSearch: () => window.clipdockAPI.cancelYoutubeSearch?.() ?? Promise.resolve(true),
+  loadYoutube: (url) => window.clipdockAPI.loadYoutube(url),
+  searchPinterest: (query, page, options) => window.clipdockAPI.searchPinterest(query, page, options),
+  loadPinterest: (url) => window.clipdockAPI.loadPinterest(url),
+  loadSocial: (url) => window.clipdockAPI.loadSocial(url),
+  loadSocialThumbnail: (url) => window.clipdockAPI.loadSocialThumbnail?.(url) ?? Promise.resolve(null),
+  stockKeyStatus: (source) => stockApi(source).status(),
+  setStockKey: (source, key) => stockApi(source).set(key),
+  clearStockKey: (source) => stockApi(source).clear(),
+  searchStock: (source, kind, query, page, options) => stockApi(source).search(kind, query, page, options),
+  loadStock: (source, kind, id) => stockApi(source).load(kind, id),
+  cancelStockRequests: (source) => stockApi(source).cancelRequests(),
+});
+searchSession.subscribe((event) => {
+  const view = searchSession.view;
+  if (event.kind === 'search-transition') {
+    clearMetadataPrefetchTimers();
+    if (inspectorOpen) setInspectorOpen(false);
+    outputSession.select(null);
+    outputSession.setSource(null);
+    renderedSubtitleCues = null;
+    document.getElementById('subtitle-results')?.replaceChildren();
+    setInspectorLoading(false);
+    if (isStock(view.provider)) renderPexelsMetadata();
+    else if (view.provider === 'pinterest') renderPinterestMetadata();
+    else if (view.provider === 'social') renderSocialMetadata();
+    else renderMetadata();
+    applyDetailOutput();
+    updateControls();
+  } else if (event.kind === 'search-state') {
+    if (event.rebuildResults) {
+      if (event.clearSelection) clearResultSelection();
+      else renderSearchResults();
+      if (event.statusText !== undefined) setText('youtube-search-status', event.statusText);
+    } else {
+      setSearchBusy(view.searchBusy);
+      if (event.statusText !== undefined) setText('youtube-search-status', event.statusText);
+      else if (view.provider === 'youtube' && view.youtubePage) renderYoutubeSearchStatus();
+    }
+  } else if (event.kind === 'orientation') {
+    renderOrientation();
+  } else if (event.kind === 'clear-selection') {
+    clearResultSelection();
+  } else if (event.kind === 'direct-url') {
+    ($(event.provider === 'pinterest' ? 'pinterest-url' : 'youtube-url') as HTMLInputElement).value = event.url;
+  } else if (event.kind === 'provider-leaving') {
+    if (inspectorOpen) setInspectorOpen(false);
+    writePreference('source', event.next);
+  } else if (event.kind === 'provider-changed') {
+    if (!event.kindChanged) {
+      paintProviderChrome(event.next);
+      outputSession.select({ provider: event.next, kind: view.stockKind });
+      restoreBrowserState();
+      renderSelectionToolbar();
+    } else {
+      $('pexels-photo-kind').setAttribute('aria-pressed', String(view.pexelsKind === 'photo'));
+      $('pexels-video-kind').setAttribute('aria-pressed', String(view.pexelsKind === 'video'));
+      outputSession.select({ provider: event.next, kind: view.pexelsKind });
+      restoreBrowserState();
+    }
+  } else if (event.kind === 'stock-cleared') {
+    outputSession.select({ clear: event.source });
+  } else if (event.kind === 'provider-restored') {
+    restoreBrowserState();
+  } else if (event.kind === 'stock-setup-required') {
+    showYoutubeStatus(`Connect a ${stockLabel(event.source)} API key for this session.`);
+    openSettings();
+    const setup = $(`${event.source}-setup`) as HTMLDetailsElement;
+    if (!setup.open) { setup.open = true; ($(`${event.source}-api-key`) as HTMLInputElement).focus(); }
+  } else if (event.kind === 'stock-key-clear') {
+    ($(`${event.source}-api-key`) as HTMLInputElement).value = '';
+  } else if (event.kind === 'stock-connection') {
+    const conn = view.stockConnections[event.source];
+    renderPexelsConnection(conn.status, conn.error, event.source);
+  } else if (event.kind === 'stock-setup') {
+    setPexelsSetupOpen(event.open, event.source);
+    if (event.focus === 'summary') ($(`${event.source}-setup-summary`) as HTMLElement).focus();
+  } else if (event.kind === 'metadata-start') {
+    if (!inspectorOpen) openInspectorForSelection(false);
+    if (event.provider === 'youtube') {
+      stopPreview(); previewSession.invalidate(); outputSession.setSource(null); previewSession.setFailure(false);
+      renderedSubtitleCues = null; document.getElementById('subtitle-results')?.replaceChildren(); renderMetadata();
+    } else if (event.provider === 'social') {
+      previewSession.invalidate();
+      renderSocialPlatform(view.socialPlatform, view.socialPlatform ? 'loading' : 'invalid');
+      renderSocialMetadata();
+    } else if (event.provider === 'pinterest') {
+      previewSession.invalidate();
+      const pinInput = document.getElementById('pinterest-url') as HTMLInputElement | null;
+      if (event.url && pinInput) pinInput.value = event.url;
+      renderPinterestMetadata();
+    } else {
+      stopPreview(); previewSession.invalidate(); renderPexelsMetadata();
+    }
+    setInspectorLoading(true); updateControls(); showYoutubeStatus(event.statusText);
+  } else if (event.kind === 'metadata-loaded') {
+    if (event.provider === 'youtube') {
+      if (view.youtube) outputSession.select({ source: view.youtube.id });
+      outputSession.setSource(view.youtube); setInspectorLoading(false); renderMetadata(); showYoutubeStatus(event.statusText);
+    } else if (event.provider === 'social') {
+      renderSocialPlatform(view.socialPlatform); setInspectorLoading(false); renderSocialMetadata(); showYoutubeStatus(event.statusText);
+    } else if (event.provider === 'pinterest') {
+      const input = document.getElementById('pinterest-url') as HTMLInputElement | null;
+      if (input && view.pinterest) input.value = view.pinterest.source;
+      setInspectorLoading(false); renderPinterestMetadata(); showYoutubeStatus(event.statusText);
+    } else {
+      setInspectorLoading(false); renderPexelsMetadata(); showYoutubeStatus(event.statusText);
+    }
+  } else if (event.kind === 'metadata-failed') {
+    if (event.provider === 'youtube') {
+      stopPreview(); setInspectorLoading(false); renderMetadata(); showYoutubeStatus(event.message);
+    } else if (event.provider === 'social') {
+      renderSocialPlatform(view.socialPlatform, 'invalid'); setInspectorLoading(false); renderSocialMetadata(); showYoutubeStatus(event.message);
+    } else if (event.provider === 'pinterest') {
+      setInspectorLoading(false); renderPinterestMetadata(); showYoutubeStatus(event.message);
+    } else {
+      stopPreview(); setInspectorLoading(false); renderPexelsMetadata(); showYoutubeStatus(event.message);
+    }
+  } else if (event.kind === 'metadata-settled') {
+    updateControls();
+  } else if (event.kind === 'social-thumbnail') {
+    if (view.social?.thumbnailDataUrl) setInspectorPoster(view.social.thumbnailDataUrl, view.social.title);
+  } else if (event.kind === 'card-busy') {
+    updateControls(); updateInlineCardStates();
+  } else if (event.kind === 'status-message') {
+    showYoutubeStatus(event.text);
+  }
+});
 const downloadQueue = new DownloadQueue({
   newId,
   download: (item) => {
@@ -96,34 +233,21 @@ const downloadQueue = new DownloadQueue({
 const queue = downloadQueue.items;
 downloadQueue.subscribe(({ item, progress, settled, action }) => {
   scheduleQueueRender(!progress, item);
-  if (!metadataSession.busy && item && !progress && (!downloadQueue.activeId || downloadQueue.activeId === item.queueId)) {
+  const metadataBusy = searchSession.view.metadataBusy;
+  if (!metadataBusy && item && !progress && (!downloadQueue.activeId || downloadQueue.activeId === item.queueId)) {
     if (settled) showYoutubeStatus(queueStatusText(item));
     else showYoutubeStatus(item.message, item.percent, item.speedBytesPerSecond, item.etaSeconds);
   }
-  if (action && item) { $('youtube-queue-status').textContent = item.message; if (!metadataSession.busy) showYoutubeStatus(item.message); }
+  if (action && item) { $('youtube-queue-status').textContent = item.message; if (!metadataBusy) showYoutubeStatus(item.message); }
   // One workspace scan per run of downloads: only once nothing is downloading or queued.
   if (settled && !downloadQueue.activeId && !queue.some((entry) => entry.status === 'queued') && document.getElementById('workspace-status')) void refreshWorkspace();
 });
 const outputSession = new ItemOutputSession();
 const cardOptionsOpen = new Map<string, boolean>();
-const inlineActionBusyKeys = new Set<string>();
 let selectedQueueLoadBusy = false;
 // Queue selection is cardId-only and session-only. Main still revalidates every
 // selected card at drag time; this set only controls the visible renderer rows.
 const selectedQueueCardIds = new Set<string>();
-let searchPage: YoutubeSearchPage | null = null;
-let youtube: YoutubeMetadata | null = null;
-let social: SocialMetadata | null = null;
-let pinterest: PinterestMetadata | null = null;
-let pinterestSearch: PinterestSearchPage | null = null;
-let socialPlatform: SocialPlatform | null = null;
-let searchBusy = false;
-let youtubeBusy = false;
-const metadataSession = new MetadataSession();
-const searchGuard = createGenerationGuard();
-let youtubeSearchPending: number | null = null;
-let youtubeSubmittedQuery = '';
-let youtubeSearchFailure: string | null = null;
 const announcedQueueStates = new WeakMap<QueueItem, QueueState>();
 let searchButtons: HTMLElement[] = [];
 let pinBusy = false;
@@ -147,59 +271,64 @@ let settingsTrigger: HTMLElement | null = null;
 let currentSurface: Surface = 'search';
 let previousSurface: Surface = 'search';
 let surfaceTrigger: HTMLElement | null = null;
-let provider: Provider = 'youtube';
-let pexelsKind: PexelsKind = 'video';
-let pexels: PexelsAsset | null = null;
-let pexelsSearch: PexelsPage | null = null;
-let lastStock: StockProvider = 'pexels';
-const stockConnected: Record<StockProvider, boolean> = { pexels: false, pixabay: false };
-const stockConnecting: Record<StockProvider, boolean> = { pexels: false, pixabay: false };
-/** Pixabay is video-only; Pexels keeps its chosen media kind. */
-const stockKind = (): PexelsKind => provider === 'pixabay' ? 'video' : pexelsKind;
-let sourceSelection = transitionSourceSelection(null, { type: 'source', source: '' });
-const selectedChapters = new Set<number>();
-const subtitleGuard = createGenerationGuard();
-let subtitleCues: SubtitleCue[] = [];
-const selectedSubtitleCues = new Set<number>();
-let renderedChapters: YoutubeChapter[] | undefined;
+let renderedChapters: readonly YoutubeChapter[] | undefined;
 let chapterChecks: HTMLInputElement[] = [];
-let renderedSubtitleCues: SubtitleCue[] | null = null;
+let renderedSubtitleCues: readonly SubtitleCue[] | null = null;
 let renderedSubtitleQuery = '';
 let cueChecks: Array<{ index: number; check: HTMLInputElement }> = [];
 let openHistoryMenu: HTMLElement | null = null;
 let historyHostRefreshers: Array<() => void> = [];
 function refreshHistoryHostState(): void { for (const refresh of historyHostRefreshers) refresh(); }
 let historyMenuTrigger: HTMLButtonElement | null = null;
-type HistoryProviderFilter = 'all' | Provider;
-type HistoryAvailabilityFilter = 'all' | 'available' | 'missing';
-const HISTORY_BATCH_SIZE = 20;
-let historyRecords: HistoryRecord[] = [];
-let renderedHistoryFiles: string | null = null;
-const selectedHistoryIds = new Set<string>();
 const historySelectionViews = new Map<string, { row: HTMLElement; checkbox: HTMLInputElement }>();
-let historySelectionAnchor: string | null = null;
-const historyPreparations = new Map<string, { percent: number | null; cancelling: boolean; restored?: boolean }>();
 const historyPreparationViews = new Map<string, { badge: HTMLElement; label: HTMLElement; icon: SVGUseElement; control: HTMLButtonElement; fileName: string }>();
-let historyDeleteIds: string[] = [];
-let historyDeleteBusy = false;
-const historyThumbnailCache = new Map<string, string>();
-const historyThumbnailRequests = new Map<string, Promise<string | null>>();
-let historyVisibleCount = HISTORY_BATCH_SIZE;
-const historyGuard = createGenerationGuard();
-let historyStatusOverride: string | null = null;
-let historyDeleteResult: { message: string; ok: boolean } | null = null;
+const historySession = new HistorySession({
+  list: () => window.clipdockAPI.historyList(),
+  thumbnail: (id) => window.clipdockAPI.historyThumbnail?.(id) ?? Promise.resolve(null),
+  clear: () => window.clipdockAPI.historyClear(),
+  deleteRecord: (id) => window.clipdockAPI.historyDelete(id),
+  reuse: (id) => window.clipdockAPI.historyReuse(id),
+  reveal: (id) => window.clipdockAPI.historyReveal(id),
+  revealSubtitle: (id) => window.clipdockAPI.historyRevealSubtitle(id),
+  openSource: (id) => window.clipdockAPI.historySource(id),
+  copyPath: (id) => window.clipdockAPI.historyCopy(id),
+  relink: (id) => window.clipdockAPI.historyRelink(id),
+  retryPreparation: (id) => window.clipdockAPI.historyRetryPreparation(id),
+  cancelPreparation: (id) => window.clipdockAPI.historyCancelPreparation(id),
+  onCardsRemoved: (cardIds) => { downloadQueue.invalidateCards(cardIds); },
+});
+historySession.subscribe((event) => {
+  if (event.kind === 'loading') {
+    document.getElementById('history-list')?.setAttribute?.('data-loading', 'true');
+    const empty = document.getElementById('history-empty-state');
+    if (empty) { empty.setAttribute('data-loading', 'true'); empty.hidden = true; empty.classList.add('hidden'); empty.setAttribute('aria-hidden', 'true'); }
+    renderHistoryStatus();
+  } else if (event.kind === 'list') {
+    document.getElementById('history-list')?.removeAttribute?.('data-loading');
+    document.getElementById('history-empty-state')?.removeAttribute?.('data-loading');
+    void renderHistory();
+  } else if (event.kind === 'status') {
+    if (!historySession.view.status.loading) {
+      document.getElementById('history-list')?.removeAttribute?.('data-loading');
+      document.getElementById('history-empty-state')?.removeAttribute?.('data-loading');
+    }
+    if (event.periodic) for (const id of historyPreparationViews.keys()) paintHistoryPreparation(id);
+    renderHistoryStatus();
+  } else if (event.kind === 'selection') {
+    renderHistoryStatus();
+    updateHistorySelection();
+  } else if (event.kind === 'preparation') {
+    paintHistoryPreparation(event.id);
+  } else if (event.kind === 'action-message') {
+    showActionResult(event.message, event.ok);
+  }
+});
 let inspectorOpen = false;
 let returnFocusToResult = false;
 let resultScrollTop = 0;
 let resultScrollLeft = 0;
 let workspaceScrollTop = 0;
 let sheetScrollTop = 0;
-let orientation: Orientation = 'all';
-type BrowserState = { orientation: Orientation; query: string; youtubeSearch: YoutubeSearchPage | null; youtube: YoutubeMetadata | null; social: SocialMetadata | null; socialUrl: string; pinterest: PinterestMetadata | null; pinterestUrl: string; pinterestSearch: PinterestSearchPage | null; pexelsSearch: PexelsPage | null; pexels: PexelsAsset | null; };
-let youtubeState: BrowserState | null = null;
-let socialState: BrowserState | null = null;
-let pinterestState: BrowserState | null = null;
-const pexelsStates = new Map<string, BrowserState>();
 
 const DETAIL_MIN_PX = 320;
 const DETAIL_DEFAULT_PX = 352;
@@ -454,20 +583,17 @@ function showFirstUseAcknowledgement(): void {
   (document.getElementById('first-use-ack') as HTMLButtonElement | null)?.focus();
 }
 function pexelsStatusView(status: PexelsConnectionStatus | null, connecting = false, error = ''): { text: string; state: 'checking' | 'connecting' | 'connected' | 'session' | 'disconnected' | 'error' } {
-  if (connecting) return { text: 'Connecting…', state: 'connecting' };
-  if (error) return { text: error, state: 'error' };
-  if (!status) return { text: 'Checking…', state: 'checking' };
-  if (!status.connected) return { text: status.message || 'Disconnected', state: 'disconnected' };
-  return status.persisted ? { text: 'Connected · saved securely', state: 'connected' } : { text: 'Connected for this session', state: 'session' };
+  return stockStatusView(status, connecting, error);
 }
 function renderPexelsConnection(status: PexelsConnectionStatus | null, error = '', source: StockProvider = 'pexels'): void {
-  const view = pexelsStatusView(status, stockConnecting[source], error);
+  const conn = searchSession.view.stockConnections[source];
+  const view = pexelsStatusView(status, conn.connecting, error);
   const indicator = $(`${source}-connection-status`); indicator.textContent = view.text; indicator.dataset.state = view.state;
   setOptionalText(`${source}-save-note`, !status ? 'Checking connection.' : status.connected ? status.persisted ? 'Saved securely.' : 'Saved for this session.' : `No ${stockLabel(source)} key is connected.`);
   const input = $(`${source}-api-key`) as HTMLInputElement;
-  ($(`${source}-connect-btn`) as HTMLButtonElement).disabled = stockConnecting[source] || stockConnected[source];
-  ($(`${source}-disconnect-btn`) as HTMLButtonElement).disabled = stockConnecting[source] || !stockConnected[source];
-  input.disabled = stockConnecting[source];
+  ($(`${source}-connect-btn`) as HTMLButtonElement).disabled = conn.connecting || conn.connected;
+  ($(`${source}-disconnect-btn`) as HTMLButtonElement).disabled = conn.connecting || !conn.connected;
+  input.disabled = conn.connecting;
 }
 // Just-in-time disclosure: the credential details element is opened only when setup or
 // recovery is required, never persisted, and focus moves only from a failed search or a successful connect.
@@ -479,20 +605,6 @@ function formatDuration(seconds: number | null): string {
 }
 function qualityLabel(height: number): string { return height === 2160 ? '2160p (4K)' : `${height}p`; }
 function socialPlatformLabel(platform: SocialPlatform | null): string { return platform === 'instagram' ? 'Instagram' : platform === 'twitter' ? 'X' : platform === 'facebook' ? 'Facebook' : 'Social'; }
-function detectSocialPlatform(input: string): SocialPlatform | null {
-  try {
-    const source = input.trim(); const authority = source.match(/^https:\/\/([^/?#]*)/i)?.[1] ?? '';
-    const url = new URL(source); if (url.protocol !== 'https:' || url.port || authority.includes(':') || authority.includes('@')) return null;
-    const host = url.hostname.toLowerCase(); const pathname = url['pathname'];
-    if ((host === 'instagram.com' || host === 'www.instagram.com') && /^\/(reel|p|tv)\/[A-Za-z0-9_-]{1,80}\/?$/.test(pathname)) return 'instagram';
-    if ((host === 'x.com' || host === 'www.x.com' || host === 'twitter.com' || host === 'www.twitter.com') && /^\/(?:[A-Za-z0-9_]{1,30}\/status|i\/(?:web\/)?status)\/[0-9]{1,40}\/?$/.test(pathname)) return 'twitter';
-    if (host === 'fb.watch' && /^\/[A-Za-z0-9_-]{1,80}\/?$/.test(pathname)) return 'facebook';
-    if (host !== 'facebook.com' && host !== 'www.facebook.com') return null;
-    if (/^\/watch\/?$/.test(pathname) && !url.searchParams.has('list') && !url.searchParams.has('playlist') && url.searchParams.getAll('v').length === 1 && /^[0-9]{1,40}$/.test(url.searchParams.get('v') ?? '')) return 'facebook';
-    if (/^\/reel\/[0-9]{1,40}\/?$/.test(pathname) || /^\/(?:videos|[A-Za-z0-9._-]{1,80}\/videos)\/[0-9]{1,40}\/?$/.test(pathname)) return 'facebook';
-  } catch { /* the main process remains authoritative */ }
-  return null;
-}
 function renderSocialPlatform(platform: SocialPlatform | null, state: 'idle' | 'detected' | 'loading' | 'invalid' = platform ? 'detected' : 'idle'): void {
   for (const name of ['instagram', 'twitter', 'facebook'] as SocialPlatform[]) {
     const indicator = document.getElementById(`social-platform-${name}`);
@@ -568,7 +680,7 @@ function startHostPolling(): void {
   hostPollTimer = window.setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     refresh();
-    if (currentSurface === 'library' && [...historyPreparations.values()].some(run => run.restored)) void refreshHistory(true);
+    if (currentSurface === 'library' && historySession.hasRestoredPreparations) void refreshHistory(true);
   }, HOST_POLL_MS);
 }
 function stopHostPolling(): void {
@@ -627,7 +739,8 @@ function renderEffectiveOutputSummary(): void {
   const keys = Object.keys(overrides).length;
   if (!keys) { summary.textContent = 'Using common defaults'; summary.classList.add('hidden'); (summary as HTMLElement).hidden = true; summary.setAttribute('aria-hidden', 'true'); return; }
   const effective = outputSession.output(outputSession.selected?.key);
-  const photo = isStock(provider) && pexels?.kind === 'photo';
+  const view = searchSession.view;
+  const photo = isStock(view.provider) && view.stock?.kind === 'photo';
   summary.textContent = `${keys} item override${keys === 1 ? '' : 's'} · ${cardOutputSummary(effective, photo)}`;
   summary.classList.remove('hidden'); (summary as HTMLElement).hidden = false; summary.setAttribute('aria-hidden', 'false');
 }
@@ -666,24 +779,13 @@ function renderSelectionToolbar(): void {
   renderEffectiveOutputSummary(); refreshInlineResultCards();
 }
 function currentResultKeys(): string[] {
-  if (provider === 'youtube') return (searchPage?.results ?? []).map((item) => resultKeyFor('youtube', item.id));
-  if (isStock(provider)) return (pexelsSearch?.results ?? []).map((item) => resultKeyFor(provider, String(item.id), stockKind()));
-  if (provider === 'pinterest') return (pinterestSearch?.results ?? []).map((item) => resultKeyFor('pinterest', item.id));
-  return [];
+  return searchSession.resultKeys();
 }
 function stageAllCurrentResults(): void {
   if (selectedQueueLoadBusy) return;
-  if (provider === 'youtube') for (const item of searchPage?.results ?? []) {
-    const key = resultKeyFor('youtube', item.id);
-    outputSession.stage(key, { provider: 'youtube', resultId: item.id, source: item.url, title: item.title, channel: item.channel, thumbnailDataUrl: item.thumbnailUrl });
-  }
-  if (isStock(provider)) for (const item of pexelsSearch?.results ?? []) {
-    const key = resultKeyFor(provider, String(item.id), stockKind());
-    outputSession.stage(key, { provider, resultId: String(item.id), source: item.sourceUrl, title: item.title, channel: item.creator, thumbnailDataUrl: item.thumbnailUrl, pexelsKind: stockKind() });
-  }
-  if (provider === 'pinterest') for (const item of pinterestSearch?.results ?? []) {
-    const key = resultKeyFor('pinterest', item.id);
-    outputSession.stage(key, { provider: 'pinterest', resultId: item.id, source: item.url, title: item.title, channel: item.creator, thumbnailDataUrl: item.thumbnailUrl });
+  for (const key of searchSession.resultKeys()) {
+    const selection = searchSession.selection(key);
+    if (selection) outputSession.stage(key, selection);
   }
   renderSelectionToolbar(); renderSearchResults();
 }
@@ -692,34 +794,28 @@ function clearStagedSelection(): void {
   outputSession.unstage(); renderSelectionToolbar(); renderSearchResults();
 }
 function detailOutput(): OutputDefaults {
+  const view = searchSession.view;
   const choices = Array.from(($('youtube-quality') as HTMLSelectElement).options ?? []).map((option) => option.value);
-  return outputSession.output(undefined, { choices, ...(isStock(provider) && pexels ? { files: pexels.files, kind: pexels.kind, photo: pexels.kind === 'photo' } : { photo: provider === 'pinterest' && pinterest?.kind === 'image' }) });
+  return outputSession.output(undefined, { choices, ...(isStock(view.provider) && view.stock ? { files: view.stock.files, kind: view.stock.kind, photo: view.stock.kind === 'photo' } : { photo: view.provider === 'pinterest' && view.pinterest?.kind === 'image' }) });
 }
-function commitInspectorEdit(patch: RawItemOutput, preserveRangeText = false): void {
+function commitInspectorEdit(patch: RawItemOutput): void {
   outputSession.edit('inspector', patch);
-  applyDetailOutput(preserveRangeText); renderSelectionToolbar();
-}
-function commitRangeEdit(preserveRangeText = false): void {
-  commitInspectorEdit({ selection: currentSelection(), selectionPlan: currentSelectionPlan() }, preserveRangeText);
+  applyDetailOutput(); renderSelectionToolbar();
 }
 const outputControlFields = { profile: 'profile', quality: 'quality', mediaMode: 'media-mode', audioFormat: 'audio-format', intent: 'intent', targetBin: 'target-bin', subtitles: 'subtitles', subtitleLanguage: 'subtitle-language' } as const;
 function readOutputControl(prefix: string, field: keyof typeof outputControlFields): RawItemOutput {
   const id = `${prefix}-${outputControlFields[field]}`;
   return field === 'subtitles' ? { subtitles: readControlChecked(id, outputSession.defaults.subtitles) } : { [field]: readControlValue(id, outputSession.defaults[field]) };
 }
-function applyDetailOutput(preserveRangeText = false): void {
+function applyDetailOutput(): void {
   const value = detailOutput();
   const setValue = (id: string, next: string): void => { const control = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null; if (control) control.value = next; };
   setValue('youtube-profile', value.profile); setValue('youtube-quality', value.quality); setValue('youtube-media-mode', value.mediaMode); setValue('youtube-audio-format', value.audioFormat); setValue('youtube-intent', value.intent); setValue('youtube-target-bin', value.targetBin); setValue('youtube-subtitle-language', value.subtitleLanguage);
   const subtitles = document.getElementById('youtube-subtitles') as HTMLInputElement | null; if (subtitles) subtitles.checked = value.subtitles;
-  // A range plan belongs to one source; another source's plan paints as the full clip and stays in the draft.
-  const foreignPlan = provider === 'youtube' && !!youtube && !!value.selectionPlan && value.selectionPlan.source !== youtube.id;
-  const rangeIn = document.getElementById('range-in') as HTMLInputElement | null; const rangeOut = document.getElementById('range-out') as HTMLInputElement | null; if (rangeIn && !preserveRangeText) writeRangeInput('range-in', foreignPlan ? undefined : value.selection?.start); if (rangeOut && !preserveRangeText) writeRangeInput('range-out', foreignPlan ? undefined : value.selection?.end);
-  if (provider === 'youtube' && youtube) {
-    sourceSelection = foreignPlan ? transitionSourceSelection(null, { type: 'full', source: youtube.id }) : value.selectionPlan?.source === youtube.id ? value.selectionPlan : transitionSourceSelection(sourceSelection, { type: 'manual', start: readRangeInput('range-in'), end: readRangeInput('range-out') });
-    selectedChapters.clear(); selectedSubtitleCues.clear();
-    if (!preserveRangeText && sourceSelection.mode === 'manual' && value.selectionPlan) { if (rangeIn) writeRangeInput('range-in', sourceSelection.start); if (rangeOut) writeRangeInput('range-out', sourceSelection.end); }
-    for (const index of sourceSelection.indices) (sourceSelection.mode === 'chapters' ? selectedChapters : selectedSubtitleCues).add(index);
+  const range = outputSession.range;
+  const rangeIn = document.getElementById('range-in') as HTMLInputElement | null; if (rangeIn && rangeIn.value !== range.inText) rangeIn.value = range.inText;
+  const rangeOut = document.getElementById('range-out') as HTMLInputElement | null; if (rangeOut && rangeOut.value !== range.outText) rangeOut.value = range.outText;
+  if (searchSession.view.provider === 'youtube' && searchSession.view.youtube) {
     renderSelection(); renderSubtitleCues();
   }
   renderProfile(); renderMediaMode(); renderPlacementWarning(); renderQuality(); renderBinChoice(); renderRangeUi();
@@ -748,76 +844,72 @@ function updateCommonQualityOptions(values: string[]): void {
   for (const value of [...new Set(values)].filter((item) => item && item !== 'best')) { const option = document.createElement('option'); option.value = value; option.textContent = qualityLabel(Number(value.replace('p', ''))) || value; select.append(option); }
   select.value = Array.from(select.options ?? []).some((option) => option.value === current) ? current : 'best'; renderCommonOutputSummary();
 }
-let searchError: string | null = null;
 function renderSearchState(): void {
   const pane = document.getElementById('feed-pane'); if (!pane) return;
-  const page = provider === 'pinterest' ? pinterestSearch : isStock(provider) ? pexelsSearch : provider === 'youtube' ? searchPage : null;
-  const state = provider === 'social' ? 'idle' : searchBusy ? 'loading' : searchError ? 'error' : !page ? 'idle' : page.results.length ? 'results' : 'empty';
-  pane.dataset.searchState = state; pane.dataset.provider = provider;
-  pane.setAttribute('aria-busy', String(searchBusy));
-  const name = providerLabel(provider);
+  const view = searchSession.view;
+  const page = view.provider === 'pinterest' ? view.pinterestPage : isStock(view.provider) ? view.stockPage : view.provider === 'youtube' ? view.youtubePage : null;
+  const state = view.provider === 'social' ? 'idle' : view.searchBusy ? 'loading' : view.searchError ? 'error' : !page ? 'idle' : page.results.length ? 'results' : 'empty';
+  pane.dataset.searchState = state; pane.dataset.provider = view.provider;
+  pane.setAttribute('aria-busy', String(view.searchBusy));
+  const name = providerLabel(view.provider);
   const query = (page?.query ?? (document.getElementById('youtube-search-input') as HTMLInputElement | null)?.value ?? '').trim();
   let title = 'Nothing on the sheet yet.';
-  let hint = provider === 'pixabay' ? (stockConnected.pixabay ? 'Search free Pixabay stock videos, free to use.' : 'Connect a free Pixabay API key in Settings, then search.') : provider === 'pexels' ? (stockConnected.pexels ? 'Search free Pexels stock: videos and photos, free to use.' : 'Connect a free Pexels API key in Settings, then search.') : provider === 'pinterest' ? 'Search Pinterest, or paste a Pin link into the search box.' : 'Search YouTube, or paste a link to a single video.';
+  let hint = view.provider === 'pixabay' ? (view.stockConnections.pixabay.connected ? 'Search free Pixabay stock videos, free to use.' : 'Connect a free Pixabay API key in Settings, then search.') : view.provider === 'pexels' ? (view.stockConnections.pexels.connected ? 'Search free Pexels stock: videos and photos, free to use.' : 'Connect a free Pexels API key in Settings, then search.') : view.provider === 'pinterest' ? 'Search Pinterest, or paste a Pin link into the search box.' : 'Search YouTube, or paste a link to a single video.';
   if (state === 'empty') { title = `No frames for “${query}” on ${name}.`; hint = 'Try fewer words, or look on another source.'; }
-  if (state === 'error') { title = `${name} didn't answer.`; hint = `${searchError ?? ''} Your marked frames are kept.`.trim(); }
+  if (state === 'error') { title = `${name} didn't answer.`; hint = `${view.searchError ?? ''} Your marked frames are kept.`.trim(); }
   setOptionalText('search-empty-title', title); setOptionalText('search-empty-hint', hint);
   const pageCount = page && 'pageCount' in page ? (page as { pageCount: number }).pageCount : 0;
   setOptionalText('search-page-label', page ? `Page ${page.page}${pageCount ? ` of ${pageCount}` : ''}` : '');
 }
 function setSearchBusy(busy: boolean): void {
-  if (busy) stopPreview(); searchBusy = busy;
+  if (busy) stopPreview();
+  const view = searchSession.view;
   renderOrientation();
-  const blocked = busy || metadataSession.busy;
-  const page = provider === 'pinterest' ? pinterestSearch : isStock(provider) ? pexelsSearch : searchPage;
-  const queryBlocked = metadataSession.busy || (busy && provider !== 'youtube');
+  const blocked = busy || view.metadataBusy;
+  const page = view.provider === 'pinterest' ? view.pinterestPage : isStock(view.provider) ? view.stockPage : view.youtubePage;
+  const queryBlocked = view.metadataBusy || (busy && view.provider !== 'youtube');
   ($('youtube-search-input') as HTMLInputElement).disabled = queryBlocked; ($('youtube-search-btn') as HTMLButtonElement).disabled = queryBlocked;
   ($('youtube-search-prev') as HTMLButtonElement).disabled = blocked || !page?.hasPrevious; ($('youtube-search-next') as HTMLButtonElement).disabled = blocked || !page?.hasNext;
   searchButtons.forEach((button) => { (button as HTMLButtonElement).setAttribute('aria-disabled', String(blocked)); });
   updateInlineCardStates(); renderSearchState();
 }
-// A link field is a draft: the loaded source stays the download target, so an
-// edited, unloaded link blocks downloading until Load replaces the source.
-const loadedLinks = new Map<Exclude<Provider, StockProvider>, string>();
-function linkPending(): boolean {
-  if (isStock(provider)) return false;
-  const field = document.getElementById(provider === 'social' ? 'social-url' : provider === 'pinterest' ? 'pinterest-url' : 'youtube-url') as HTMLInputElement | null;
-  const loaded = loadedLinks.get(provider);
-  const text = field?.value.trim() ?? '';
-  return loaded !== undefined && text !== '' && text !== loaded;
-}
-function onLinkInput(): void {
+function onLinkInput(target: Exclude<Provider, StockProvider> = searchSession.view.provider as Exclude<Provider, StockProvider>): void {
+  if (!isStock(target)) {
+    const field = document.getElementById(target === 'social' ? 'social-url' : target === 'pinterest' ? 'pinterest-url' : 'youtube-url') as HTMLInputElement | null;
+    searchSession.setLinkInput(target, field?.value ?? '');
+  }
   clearResultSelection(); updateControls();
-  if (linkPending()) showYoutubeStatus('Press Load to use this link.');
+  if (searchSession.view.linkEdited) showYoutubeStatus('Press Load to use this link.');
 }
 function updateControls(): void {
-  youtubeBusy = metadataSession.busy;
+  const view = searchSession.view;
+  const metadataBusy = view.metadataBusy;
   const youtubeLoad = document.getElementById('load-youtube-btn') as HTMLButtonElement | null;
   const youtubeInput = document.getElementById('youtube-url') as HTMLInputElement | null;
   const socialLoad = document.getElementById('load-social-btn') as HTMLButtonElement | null;
   const socialInput = document.getElementById('social-url') as HTMLInputElement | null;
   const pinterestLoad = document.getElementById('load-pinterest-btn') as HTMLButtonElement | null;
   const pinterestInput = document.getElementById('pinterest-url') as HTMLInputElement | null;
-  if (youtubeLoad) youtubeLoad.disabled = metadataSession.busy;
-  if (youtubeInput) youtubeInput.disabled = metadataSession.busy;
-  if (socialLoad) socialLoad.disabled = metadataSession.busy;
-  if (socialInput) socialInput.disabled = metadataSession.busy;
-  if (pinterestLoad) pinterestLoad.disabled = metadataSession.busy;
-  if (pinterestInput) pinterestInput.disabled = metadataSession.busy;
-  const selected = isStock(provider) ? pexels : provider === 'social' ? social : provider === 'pinterest' ? pinterest : youtube;
-  const audio = provider === 'youtube' && ($('youtube-media-mode') as HTMLSelectElement).value === 'audio';
-  ($('youtube-quality') as HTMLSelectElement).disabled = !selected || metadataSession.busy || audio;
-  const disabled = !selected || metadataSession.busy || linkPending();
+  if (youtubeLoad) youtubeLoad.disabled = metadataBusy;
+  if (youtubeInput) youtubeInput.disabled = metadataBusy;
+  if (socialLoad) socialLoad.disabled = metadataBusy;
+  if (socialInput) socialInput.disabled = metadataBusy;
+  if (pinterestLoad) pinterestLoad.disabled = metadataBusy;
+  if (pinterestInput) pinterestInput.disabled = metadataBusy;
+  const selected = isStock(view.provider) ? view.stock : view.provider === 'social' ? view.social : view.provider === 'pinterest' ? view.pinterest : view.youtube;
+  const audio = view.provider === 'youtube' && ($('youtube-media-mode') as HTMLSelectElement).value === 'audio';
+  ($('youtube-quality') as HTMLSelectElement).disabled = !selected || metadataBusy || audio;
+  const disabled = !selected || metadataBusy || view.linkEdited;
   ($('download-youtube-btn') as HTMLButtonElement).disabled = disabled;
   const downloadOnly = document.getElementById('download-only-btn') as HTMLButtonElement | null; if (downloadOnly) downloadOnly.disabled = disabled;
 
-  $('quality-chips').setAttribute('aria-busy', String(metadataSession.busy)); $('profile-controls').setAttribute('aria-busy', String(metadataSession.busy));
-  setSearchBusy(searchBusy); renderMediaMode(); updatePreviewButton(); renderCommonOutputSummary(); renderSelectionToolbar();
+  $('quality-chips').setAttribute('aria-busy', String(metadataBusy)); $('profile-controls').setAttribute('aria-busy', String(metadataBusy));
+  setSearchBusy(view.searchBusy); renderMediaMode(); updatePreviewButton(); renderCommonOutputSummary(); renderSelectionToolbar();
   const consolePane = document.getElementById('transfer-console');
-  consolePane?.toggleAttribute?.('inert', metadataSession.busy);
+  consolePane?.toggleAttribute?.('inert', metadataBusy);
   for (const control of Array.from(consolePane?.querySelectorAll?.('button, input, select') ?? []) as Array<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>) {
     if (['youtube-quality', 'youtube-subtitle-language', 'audio-only-toggle', 'range-in', 'range-out', 'range-full-btn'].includes(control.id)) continue;
-    if (metadataSession.busy) { if (control.dataset.metadataDisabled === undefined) control.dataset.metadataDisabled = String(control.disabled); control.disabled = true; }
+    if (metadataBusy) { if (control.dataset.metadataDisabled === undefined) control.dataset.metadataDisabled = String(control.disabled); control.disabled = true; }
     else if (control.dataset.metadataDisabled !== undefined) { control.disabled = control.dataset.metadataDisabled === 'true'; delete control.dataset.metadataDisabled; }
   }
 }
@@ -875,28 +967,29 @@ function playSourceLock(): void {
 }
 function updatePreviewButton(): void {
   const button = $('preview-selected-btn') as HTMLButtonElement;
-  const valid = provider === 'social' || provider === 'pinterest' ? false : isStock(provider) ? !!pexels && pexels.kind === 'video' && !!pexels.previewUrl && !youtubeBusy : !!youtube && VIDEO_ID.test(youtube.id) && !youtubeBusy;
+  const view = searchSession.view;
+  const valid = view.provider === 'social' || view.provider === 'pinterest' ? false : isStock(view.provider) ? !!view.stock && view.stock.kind === 'video' && !!view.stock.previewUrl && !view.metadataBusy : !!view.youtube && VIDEO_ID.test(view.youtube.id) && !view.metadataBusy;
   const manual = previewSession.source === 'manual';
   button.disabled = !manual && !valid;
   button.textContent = manual ? 'Stop preview' : 'Preview';
   button.setAttribute('aria-label', manual ? 'Stop preview' : 'Preview');
   button.setAttribute('aria-pressed', String(manual));
   const external = document.getElementById('open-youtube-external-btn') as HTMLButtonElement | null;
-  if (external) { external.classList.toggle('hidden', provider !== 'youtube' || !youtube); external.disabled = provider !== 'youtube' || !youtube || youtubeBusy; }
+  if (external) { external.classList.toggle('hidden', view.provider !== 'youtube' || !view.youtube); external.disabled = view.provider !== 'youtube' || !view.youtube || view.metadataBusy; }
   const monitor = document.getElementById('source-monitor') as HTMLButtonElement | null;
   if (monitor) { monitor.disabled = button.disabled; monitor.setAttribute('aria-label', button.getAttribute('aria-label') ?? 'Preview'); monitor.setAttribute('aria-pressed', button.getAttribute('aria-pressed') ?? 'false'); }
   const reason = document.getElementById('preview-note');
   if (reason) {
-    reason.textContent = provider === 'social' ? 'Preview is unavailable for pasted links.' : provider === 'pinterest' ? 'Pinterest preview is unavailable.' : provider === 'youtube' ? previewSession.failure ? 'Preview failed. Open on YouTube to continue.' : 'Adaptive quality; YouTube branding and related videos may appear.' : '';
-    reason.classList.toggle('hidden', isStock(provider));
+    reason.textContent = view.provider === 'social' ? 'Preview is unavailable for pasted links.' : view.provider === 'pinterest' ? 'Pinterest preview is unavailable.' : view.provider === 'youtube' ? previewSession.failure ? 'Preview failed. Open on YouTube to continue.' : 'Adaptive quality; YouTube branding and related videos may appear.' : '';
+    reason.classList.toggle('hidden', isStock(view.provider));
   }
-  if (provider === 'social') { button.title = 'Preview is unavailable for pasted links.'; button.setAttribute('aria-label', 'Preview unavailable for pasted links'); }
-  else if (provider === 'pinterest') { button.title = 'Pinterest preview is unavailable.'; button.setAttribute('aria-label', 'Pinterest preview unavailable'); }
+  if (view.provider === 'social') { button.title = 'Preview is unavailable for pasted links.'; button.setAttribute('aria-label', 'Preview unavailable for pasted links'); }
+  else if (view.provider === 'pinterest') { button.title = 'Pinterest preview is unavailable.'; button.setAttribute('aria-label', 'Pinterest preview unavailable'); }
   else { button.removeAttribute?.('title'); }
   updateInlineCardStates();
 }
 function currentPreviewBounds(targetOverride: HTMLElement | null = null): PreviewBounds | null {
-  if (currentSurface !== 'search' || provider !== 'youtube') return null;
+  if (currentSurface !== 'search' || searchSession.view.provider !== 'youtube') return null;
   const target = targetOverride ?? previewSession.target ?? (inspectorOpen ? document.getElementById('source-monitor') : null);
   if (!target || (!inspectorOpen && !targetOverride && !previewSession.target)) return null;
   const rect = target.getBoundingClientRect();
@@ -932,7 +1025,7 @@ function scheduleYoutubePreviewBounds(): void {
   previewBoundsTimer = window.setTimeout(() => { previewBoundsTimer = null; updateYoutubePreviewBounds(); }, 16);
 }
 async function startYoutubePreview(id: string, startAt?: number, resultKey: string | null = outputSession.selected?.key ?? null): Promise<void> {
-  if (searchBusy || !VIDEO_ID.test(id)) return;
+  if (searchSession.view.searchBusy || !VIDEO_ID.test(id)) return;
   if (previewSession.source !== null) stopPreview();
   setInspectorOpen(true);
   const target = $('source-monitor');
@@ -950,7 +1043,7 @@ async function startYoutubePreview(id: string, startAt?: number, resultKey: stri
   } catch { if (previewSession.isCurrent(request)) { previewSession.setFailure(true); clearPreviewState(); showActionResult('YouTube preview could not load. Use Open on YouTube.'); } }
 }
 async function watchYoutube(id: string, startAt?: number): Promise<void> {
-  if (searchBusy || youtubeBusy || !VIDEO_ID.test(id)) return;
+  if (searchSession.view.searchBusy || searchSession.view.metadataBusy || !VIDEO_ID.test(id)) return;
   try {
     const opened = await window.clipdockAPI.openYoutubeExternal(id, startAt);
     if (!opened) { showActionResult('Could not open YouTube. Check your default browser and try again.'); return; }
@@ -963,7 +1056,7 @@ function handleYoutubePreviewState(state: YoutubePreviewState): void {
   clearPreviewState(state.reason === 'escape');
 }
 function startPexelsPreview(asset: PexelsAsset, resultKey: string | null = outputSession.selected?.key ?? null): void {
-  if (!asset.previewUrl || asset.kind !== 'video' || searchBusy) return;
+  if (!asset.previewUrl || asset.kind !== 'video' || searchSession.view.searchBusy) return;
   if (previewSession.source !== null) stopPreview();
   setInspectorOpen(true);
   const target = $('source-monitor');
@@ -979,15 +1072,23 @@ function startPexelsPreview(asset: PexelsAsset, resultKey: string | null = outpu
 
 function wirePreviewControls(): void {
   document.getElementById('source-monitor')?.addEventListener('animationend', () => document.getElementById('source-monitor')?.classList.remove('locking'));
-  $('preview-selected-btn').addEventListener('click', () => { if (previewSession.source === 'manual') stopPreview(); else if (isStock(provider) && pexels) startPexelsPreview(pexels); else if (provider === 'youtube' && youtube) void startYoutubePreview(youtube.id, currentSelection()?.start); });
-  document.getElementById('open-youtube-external-btn')?.addEventListener('click', () => { if (youtube) void watchYoutube(youtube.id, currentSelection()?.start); });
+  $('preview-selected-btn').addEventListener('click', () => {
+    const view = searchSession.view;
+    if (previewSession.source === 'manual') stopPreview();
+    else if (isStock(view.provider) && view.stock) startPexelsPreview(view.stock);
+    else if (view.provider === 'youtube' && view.youtube) void startYoutubePreview(view.youtube.id, outputSession.range.selection?.start);
+  });
+  document.getElementById('open-youtube-external-btn')?.addEventListener('click', () => {
+    const view = searchSession.view;
+    if (view.youtube) void watchYoutube(view.youtube.id, outputSession.range.selection?.start);
+  });
   document.getElementById('source-monitor')?.addEventListener('click', () => { ($('preview-selected-btn') as HTMLButtonElement).click(); });
   document.getElementById('back-to-results')?.addEventListener('click', () => setInspectorOpen(false, true));
   // The stock <video> sits inside the monitor and scrolls with it; only the native YouTube view needs new bounds.
   window.addEventListener('scroll', scheduleYoutubePreviewBounds, true); window.addEventListener('resize', scheduleYoutubePreviewBounds); window.addEventListener('beforeunload', () => stopPreview()); window.addEventListener('keydown', (event) => {
     const historyDialog = document.getElementById('history-delete-dialog') as HTMLDialogElement | null;
     if (historyDialog?.open) {
-      if (event.key === 'Escape') { event.preventDefault(); if (!historyDeleteBusy) { closeHistoryDeleteDialog(); clearHistorySelection(); } }
+      if (event.key === 'Escape') { event.preventDefault(); if (!historySession.view.deleteBusy) { closeHistoryDeleteDialog(); clearHistorySelection(); } }
       return;
     }
     const command = event.ctrlKey || event.metaKey;
@@ -1005,7 +1106,7 @@ function wirePreviewControls(): void {
       }
     }
     if (event.key !== 'Escape') return;
-    if (currentSurface === 'library' && selectedHistoryIds.size) { event.preventDefault(); closeHistoryActions(); clearHistorySelection(); return; }
+    if (currentSurface === 'library' && historySession.view.selectedCount) { event.preventDefault(); closeHistoryActions(); clearHistorySelection(); return; }
     if (openHistoryMenu) { closeHistoryActions(true); return; }
     if (document.getElementById('intent-menu') && !document.getElementById('intent-menu')?.classList.contains('hidden')) { setIntentMenuOpen(false); (document.getElementById('intent-menu-btn') as HTMLElement | null)?.focus?.(); return; }
     if (previewSession.source !== null) { stopPreview(true); return; }
@@ -1025,9 +1126,9 @@ function wireSearchResultRow(row: HTMLElement, checkbox: HTMLInputElement): void
   checkbox.addEventListener('click', (event) => event.stopPropagation());
   checkbox.addEventListener('keydown', (event) => event.stopPropagation());
 }
-function appendResultSelection(row: HTMLElement, key: string, title: string, selection: ResultSelection): HTMLInputElement {
+function appendResultSelection(row: HTMLElement, key: string, title: string): HTMLInputElement {
   const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.className = 'result-selection'; checkbox.dataset.field = 'selection'; checkbox.checked = outputSession.isStaged(key); checkbox.disabled = selectedQueueLoadBusy; checkbox.setAttribute('aria-label', `${checkbox.checked ? 'Remove' : 'Add'} ${title} ${checkbox.checked ? 'from' : 'to'} the staged selection`);
-  checkbox.addEventListener('change', () => { stageResultFromKey(key, selection, checkbox); });
+  checkbox.addEventListener('change', () => { stageResultFromKey(key, checkbox); });
   row.append(checkbox); return checkbox;
 }
 function isWithin(node: Node | null, root: HTMLElement): boolean { for (let current = node; current; current = current.parentElement) if (current === root) return true; return false; }
@@ -1126,51 +1227,53 @@ function updateResultOption(key: string, field: string, value: string, row: HTML
   updateResultOutput(row, key, photo); renderSelectionToolbar();
   if (outputSession.selected?.key === key) applyDetailOutput();
 }
-function appendResultCardControls(row: HTMLElement, key: string, selection: ResultSelection, openInspector: () => void, play: () => void, previewAvailable: boolean, previewUnavailableLabel: string, photo = false): void {
+function appendResultCardControls(row: HTMLElement, key: string, title: string, cardProvider: Provider, openInspector: () => void, play: () => void, previewAvailable: boolean, previewUnavailableLabel: string, photo = false): void {
   let optionsOpen = cardOptionsOpen.get(key) ?? false; const effective = outputSession.output(key, { photo });
-  const controls = document.createElement('div'); controls.className = 'result-card-controls download-line'; controls.dataset.field = 'card-controls'; controls.setAttribute('aria-busy', String(inlineActionBusyKeys.has(key)));
-  const actions = document.createElement('div'); actions.className = 'result-card-actions download-actions'; actions.setAttribute('role', 'group'); actions.setAttribute('aria-label', `Actions for ${selection.title}`); actions.dataset.field = 'card-actions';
-  const playButton = button(previewAvailable ? 'Play' : 'Preview unavailable', play); playButton.className = 'result-play-control play-button'; playButton.dataset.cardControl = 'true'; playButton.dataset.cardAction = 'play'; playButton.dataset.previewAvailable = String(previewAvailable); playButton.disabled = !previewAvailable; playButton.setAttribute('aria-label', previewAvailable ? `Play ${selection.title}` : previewUnavailableLabel); playButton.setAttribute('aria-pressed', 'false');
+  const busy = searchSession.view.busyCardKeys.has(key);
+  const controls = document.createElement('div'); controls.className = 'result-card-controls download-line'; controls.dataset.field = 'card-controls'; controls.setAttribute('aria-busy', String(busy));
+  const actions = document.createElement('div'); actions.className = 'result-card-actions download-actions'; actions.setAttribute('role', 'group'); actions.setAttribute('aria-label', `Actions for ${title}`); actions.dataset.field = 'card-actions';
+  const playButton = button(previewAvailable ? 'Play' : 'Preview unavailable', play); playButton.className = 'result-play-control play-button'; playButton.dataset.cardControl = 'true'; playButton.dataset.cardAction = 'play'; playButton.dataset.previewAvailable = String(previewAvailable); playButton.disabled = !previewAvailable; playButton.setAttribute('aria-label', previewAvailable ? `Play ${title}` : previewUnavailableLabel); playButton.setAttribute('aria-pressed', 'false');
   const thumbnail = findResultDescendant(row, (element) => element.dataset.field === 'thumbnail'); if (thumbnail) thumbnail.append(playButton); else actions.append(playButton);
   const optionsToggle = button('Download options', () => undefined); optionsToggle.className = 'result-options-toggle download-toggle'; optionsToggle.dataset.cardControl = 'true'; optionsToggle.dataset.cardAction = 'options'; optionsToggle.setAttribute('aria-expanded', String(optionsOpen)); optionsToggle.setAttribute('aria-controls', resultOptionsId(key)); optionsToggle.addEventListener('click', (event) => { event.stopPropagation?.(); optionsOpen = !optionsOpen; cardOptionsOpen.set(key, optionsOpen); optionsToggle.setAttribute('aria-expanded', String(optionsOpen)); options.hidden = !optionsOpen; options.setAttribute('aria-hidden', String(!optionsOpen)); options.classList.toggle('hidden', !optionsOpen); }); optionsToggle.addEventListener('keydown', (event) => event.stopPropagation?.());
   actions.append(optionsToggle);
-  const queueButton = button('Add to queue', () => { void enqueueResultCard(key, selection, 'tail'); }); queueButton.className = 'result-queue-action'; queueButton.dataset.cardControl = 'true'; queueButton.dataset.cardAction = 'enqueue'; queueButton.setAttribute('aria-label', `Add to queue: ${selection.title}`);
-  const nowButton = button(downloadQueue.activeId ? 'Download next' : 'Download now', () => { void enqueueResultCard(key, selection, 'after-active'); }); nowButton.className = 'result-now-action'; nowButton.dataset.cardControl = 'true'; nowButton.dataset.cardAction = 'now'; nowButton.setAttribute('aria-label', `${downloadQueue.activeId ? 'Download next' : 'Download now'}: ${selection.title}`);
+  const queueButton = button('Add to queue', () => { void enqueueResultCard(key, undefined, 'tail'); }); queueButton.className = 'result-queue-action'; queueButton.dataset.cardControl = 'true'; queueButton.dataset.cardAction = 'enqueue'; queueButton.setAttribute('aria-label', `Add to queue: ${title}`);
+  const nowButton = button(downloadQueue.activeId ? 'Download next' : 'Download now', () => { void enqueueResultCard(key, undefined, 'after-active'); }); nowButton.className = 'result-now-action'; nowButton.dataset.cardControl = 'true'; nowButton.dataset.cardAction = 'now'; nowButton.setAttribute('aria-label', `${downloadQueue.activeId ? 'Download next' : 'Download now'}: ${title}`);
   for (const control of [playButton, queueButton, nowButton]) { control.addEventListener('click', (event) => event.stopPropagation?.()); control.addEventListener('keydown', (event) => event.stopPropagation?.()); }
   actions.append(queueButton, nowButton);
   if (thumbnail) thumbnail.append(actions); else controls.append(actions);
   const options = document.createElement('div'); options.className = `result-options download-options${optionsOpen ? '' : ' hidden'}`; options.id = resultOptionsId(key); options.dataset.field = 'options'; options.hidden = !optionsOpen; options.setAttribute('aria-hidden', String(!optionsOpen));
   if (!photo) options.append(createResultOptionSelect('Profile', 'profile', effective.profile, [['original', 'Original'], ['fast', 'Fast'], ['editing', 'Edit-ready']], false, (value) => updateResultOption(key, 'profile', value, row, photo)));
   const qualityChoices: Array<[string, string]> = [['best', 'Best available']]; if (effective.quality !== 'best') qualityChoices.push([effective.quality, cardQualityLabel(effective.quality)]);
-  options.append(createResultOptionSelect('Quality', 'quality', effective.quality, qualityChoices, photo || selection.provider === 'pinterest', (value) => updateResultOption(key, 'quality', value, row, photo)));
-  if (selection.provider === 'youtube') {
+  options.append(createResultOptionSelect('Quality', 'quality', effective.quality, qualityChoices, photo || cardProvider === 'pinterest', (value) => updateResultOption(key, 'quality', value, row, photo)));
+  if (cardProvider === 'youtube') {
     options.append(createResultOptionSelect('Mode', 'mediaMode', effective.mediaMode, [['video', 'Video'], ['audio', 'Audio']], false, (value) => updateResultOption(key, 'mediaMode', value, row, photo)));
     const audioControl = createResultOptionSelect('Audio format', 'audioFormat', effective.audioFormat, [['wav', 'WAV'], ['mp3', 'MP3'], ['m4a', 'AAC (M4A)']], effective.mediaMode !== 'audio', (value) => updateResultOption(key, 'audioFormat', value, row, photo));
     const audioField = audioControl.parentElement; if (audioField) { audioField.classList.toggle('hidden', effective.mediaMode !== 'audio'); options.append(audioField); }
   }
   options.append(createResultOptionSelect('After download', 'intent', effective.intent, [['download', 'Download only'], ['import', 'Add to Media Pool'], ['end', 'Timeline end'], ['playhead', 'At playhead']], false, (value) => updateResultOption(key, 'intent', value, row, photo)));
   options.append(createResultOptionSelect('Target bin', 'targetBin', effective.targetBin, [['active', 'Active bin'], ['clipdock', 'ClipDock bin']], false, (value) => updateResultOption(key, 'targetBin', value, row, photo)));
-  const advanced = button('Open advanced options', openInspector); advanced.className = 'result-advanced-action advanced'; advanced.dataset.cardControl = 'true'; advanced.dataset.cardAction = 'advanced'; advanced.setAttribute('aria-label', `Open advanced options for ${selection.title}`); options.append(advanced);
-  options.setAttribute('aria-busy', String(inlineActionBusyKeys.has(key))); controls.append(options); row.append(controls);
+  const advanced = button('Open advanced options', openInspector); advanced.className = 'result-advanced-action advanced'; advanced.dataset.cardControl = 'true'; advanced.dataset.cardAction = 'advanced'; advanced.setAttribute('aria-label', `Open advanced options for ${title}`); options.append(advanced);
+  options.setAttribute('aria-busy', String(busy)); controls.append(options); row.append(controls);
   updateInlineCardStates();
 }
 function updateInlineCardStates(): void {
   const list = document.getElementById('youtube-search-results');
   if (!list) return;
+  const view = searchSession.view;
   for (const row of Array.from(list.children) as HTMLElement[]) {
     const key = row.dataset.resultKey;
     if (!key) continue;
-    const busy = inlineActionBusyKeys.has(key);
+    const busy = view.busyCardKeys.has(key);
     const queueButton = findResultDescendant(row, (element) => element.dataset.cardAction === 'enqueue') as HTMLButtonElement | null;
     const nowButton = findResultDescendant(row, (element) => element.dataset.cardAction === 'now') as HTMLButtonElement | null;
     const playButton = findResultDescendant(row, (element) => element.dataset.cardAction === 'play') as HTMLButtonElement | null;
     const actions = findResultDescendant(row, (element) => element.dataset.field === 'card-actions');
     const options = findResultDescendant(row, (element) => element.dataset.field === 'options');
-    const canAct = !selectedQueueLoadBusy && !searchBusy && !metadataSession.busy && !busy;
+    const canAct = !selectedQueueLoadBusy && !view.searchBusy && !view.metadataBusy && !busy;
     row.setAttribute('aria-busy', String(busy)); actions?.setAttribute('aria-busy', String(busy)); options?.setAttribute('aria-busy', String(busy));
     if (queueButton) { queueButton.disabled = !canAct; queueButton.setAttribute('aria-busy', String(busy)); }
     if (nowButton) { nowButton.disabled = !canAct; nowButton.textContent = downloadQueue.activeId ? 'Download next' : 'Download now'; nowButton.setAttribute('aria-label', `${downloadQueue.activeId ? 'Download next' : 'Download now'}: ${row.dataset.resultTitle ?? ''}`); nowButton.setAttribute('aria-busy', String(busy)); }
-    if (playButton) { const active = previewSession.isManualFor(key); row.classList.toggle('is-playing', active); playButton.disabled = !active && (playButton.dataset.previewAvailable !== 'true' || searchBusy || metadataSession.busy || youtubeBusy || busy); playButton.textContent = playButton.dataset.previewAvailable === 'true' ? active ? 'Stop preview' : 'Play' : 'Preview unavailable'; playButton.setAttribute('aria-pressed', String(active)); playButton.setAttribute('aria-label', playButton.dataset.previewAvailable === 'true' ? `${active ? 'Stop preview' : 'Play'} ${row.dataset.resultTitle ?? ''}` : playButton.getAttribute('aria-label') ?? 'Preview unavailable'); }
+    if (playButton) { const active = previewSession.isManualFor(key); row.classList.toggle('is-playing', active); playButton.disabled = !active && (playButton.dataset.previewAvailable !== 'true' || view.searchBusy || view.metadataBusy || busy); playButton.textContent = playButton.dataset.previewAvailable === 'true' ? active ? 'Stop preview' : 'Play' : 'Preview unavailable'; playButton.setAttribute('aria-pressed', String(active)); playButton.setAttribute('aria-label', playButton.dataset.previewAvailable === 'true' ? `${active ? 'Stop preview' : 'Play'} ${row.dataset.resultTitle ?? ''}` : playButton.getAttribute('aria-label') ?? 'Preview unavailable'); }
   }
 }
 function refreshInlineResultCards(): void {
@@ -1196,8 +1299,10 @@ function refreshInlineResultCards(): void {
   }
   updateInlineCardStates();
 }
-function stageResultFromKey(key: string, selection: ResultSelection, checkbox: HTMLInputElement): void {
+function stageResultFromKey(key: string, checkbox: HTMLInputElement): void {
   if (selectedQueueLoadBusy) { renderSearchResults(); return; }
+  const selection = searchSession.selection(key);
+  if (!selection) { renderSearchResults(); return; }
   const selected = checkbox.checked;
   if (selected) outputSession.stage(key, selection);
   else outputSession.unstage(key);
@@ -1208,14 +1313,45 @@ function stageResultFromKey(key: string, selection: ResultSelection, checkbox: H
   checkbox.setAttribute('aria-label', `${selected ? 'Remove' : 'Add'} ${selection.title} ${selected ? 'from' : 'to'} the staged selection`);
   renderSelectionToolbar();
 }
+function openStockCard(key: string, event: Event): void {
+  const current = searchSession.result(key) as PexelsAsset | undefined;
+  if (!current || searchSession.view.searchBusy) return;
+  outputSession.select({ key, resultId: String(current.id), thumbnailDataUrl: current.thumbnailUrl });
+  ($('youtube-url') as HTMLInputElement).value = '';
+  searchSession.setLinkInput('youtube', '');
+  openInspectorForSelection((event as MouseEvent).detail === 0);
+  applyDetailOutput(); renderPexelsSearchResults();
+  void loadPexels(current.id);
+}
+function openYoutubeCard(key: string, event: Event): void {
+  const current = searchSession.result(key) as YoutubeSearchItem | undefined;
+  if (!current || searchSession.view.searchBusy) return;
+  outputSession.select({ key, resultId: current.id, thumbnailDataUrl: current.thumbnailUrl });
+  ($('youtube-url') as HTMLInputElement).value = current.url;
+  searchSession.setLinkInput('youtube', current.url);
+  openInspectorForSelection((event as MouseEvent).detail === 0);
+  applyDetailOutput(); renderSearchResults();
+  void loadYoutube(current.url, current.thumbnailUrl);
+}
+function openPinterestCard(key: string, event: Event): void {
+  const current = searchSession.result(key) as PinterestSearchItem | undefined;
+  if (!current || searchSession.view.searchBusy) return;
+  outputSession.select({ key, resultId: current.id, thumbnailDataUrl: current.thumbnailUrl });
+  ($('pinterest-url') as HTMLInputElement).value = current.url;
+  searchSession.setLinkInput('pinterest', current.url);
+  openInspectorForSelection((event as MouseEvent).detail === 0);
+  applyDetailOutput(); renderPinterestSearchResults();
+  void loadPinterest(current.url, current.thumbnailUrl);
+}
 function renderPexelsSearchResults(): void {
   stopPreview(); const list = $('youtube-search-results'); list.replaceChildren(); searchButtons = [];
-  const source: StockProvider = provider === 'pixabay' ? 'pixabay' : 'pexels'; const label = stockLabel(source);
-  for (const [index, item] of (pexelsSearch?.results ?? []).entries()) {
-    const kind = item.kind === 'photo' ? 'Photo' : 'Video'; const key = resultKeyFor(source, String(item.id), stockKind());
+  const view = searchSession.view;
+  const source: StockProvider = view.provider === 'pixabay' ? 'pixabay' : 'pexels'; const label = stockLabel(source);
+  const page = view.stockPage;
+  for (const [index, item] of (page?.results ?? []).entries()) {
+    const kind = item.kind === 'photo' ? 'Photo' : 'Video'; const key = resultKeyFor(source, String(item.id), view.stockKind);
     const duration = item.kind === 'video' && item.duration !== null ? formatDuration(item.duration) : 'Still image';
     const metadata = [item.creator ? `Creator: ${item.creator}` : null, item.width && item.height ? `Dimensions: ${item.width}×${item.height}` : null, kind].filter(Boolean).join(' · ');
-    const selection: ResultSelection = { provider: source, resultId: String(item.id), source: item.sourceUrl, title: item.title, channel: item.creator, thumbnailDataUrl: item.thumbnailUrl, pexelsKind: stockKind() };
     const row = document.createElement('div'); row.className = 'youtube-search-result source-row clipdock-result-card result-card'; row.dataset.resultId = String(item.id); row.dataset.resultKey = key; row.dataset.resultTitle = item.title; row.dataset.cardPhoto = String(item.kind === 'photo'); row.dataset.provider = source; row.dataset.source = source; row.setAttribute('aria-pressed', String(String(item.id) === outputSession.selected?.resultId)); row.setAttribute('aria-selected', String(outputSession.isStaged(key))); row.setAttribute('aria-label', sourceRowAriaLabel(`${label} ${kind}`, item.title, duration, metadata));
     if (String(item.id) === outputSession.selected?.resultId) { row.classList.add('selected'); row.setAttribute('aria-current', 'true'); }
     const thumb = document.createElement('span'); thumb.className = 'youtube-thumb source-row-thumbnail result-card-thumbnail card-thumb'; thumb.dataset.field = 'thumbnail';
@@ -1223,149 +1359,94 @@ function renderPexelsSearchResults(): void {
     if (item.kind === 'video' && item.duration !== null) { const badge = document.createElement('span'); badge.className = 'youtube-duration source-row-duration'; badge.textContent = formatDuration(item.duration); badge.setAttribute('aria-label', `Duration: ${duration}`); badge.dataset.field = 'duration'; thumb.append(badge); }
     { const freeTag = document.createElement('span'); freeTag.className = 'lic'; freeTag.textContent = 'Free'; freeTag.setAttribute('aria-hidden', 'true'); thumb.append(freeTag); }
     const details = document.createElement('button'); (details as HTMLButtonElement).type = 'button'; details.className = 'youtube-details source-row-details'; const title = document.createElement('span'); title.className = 'youtube-result-title source-row-title'; title.dataset.field = 'title'; title.textContent = item.title; const meta = document.createElement('span'); meta.className = 'youtube-result-meta source-row-source source-row-meta'; meta.dataset.field = 'source-metadata'; meta.textContent = `${item.creator ?? label} · Free on ${label}`; details.append(title, meta); row.append(thumb, details);
-    const checkbox = appendResultSelection(row, key, item.title, selection); appendResultOutput(row, key, item.kind === 'photo');
-    const open = (event: Event) => { if (searchBusy) return; outputSession.select({ key, resultId: String(item.id), thumbnailDataUrl: item.thumbnailUrl }); ($('youtube-url') as HTMLInputElement).value = ''; openInspectorForSelection((event as MouseEvent).detail === 0); applyDetailOutput(); renderPexelsSearchResults(); void loadPexels(item.id); };
+    const checkbox = appendResultSelection(row, key, item.title); appendResultOutput(row, key, item.kind === 'photo');
+    const open = (event: Event) => openStockCard(key, event);
     wireSearchResultRow(row, checkbox);
-    appendResultCardControls(row, key, selection, () => open({ detail: 1 } as unknown as Event), () => { if (previewSession.isManualFor(key)) stopPreview(); else { open({ detail: 1 } as unknown as Event); startPexelsPreview(item, key); } }, item.kind === 'video' && !!item.previewUrl, `${label} preview is unavailable for this result.`, item.kind === 'photo');
-    decorateResultCard(row, key, frameNumber(index, pexelsSearch), source === 'pixabay' ? 'PB' : 'PX', details, open, item.kind === 'photo');
+    appendResultCardControls(row, key, item.title, source, () => open({ detail: 1 } as unknown as Event), () => {
+      if (previewSession.isManualFor(key)) stopPreview();
+      else {
+        const current = searchSession.result(key) as PexelsAsset | undefined;
+        if (!current) return;
+        open({ detail: 1 } as unknown as Event);
+        startPexelsPreview(current, key);
+      }
+    }, item.kind === 'video' && !!item.previewUrl, `${label} preview is unavailable for this result.`, item.kind === 'photo');
+    decorateResultCard(row, key, frameNumber(index, page), source === 'pixabay' ? 'PB' : 'PX', details, open, item.kind === 'photo');
     searchButtons.push(row); list.append(row);
   }
-  setText('youtube-search-status', pexelsSearch ? (pexelsSearch.matchingResultsOnPage !== undefined ? `${pexelsSearch.matchingResultsOnPage} matches on page ${pexelsSearch.page}` : pexelsSearch.results.length ? `${label} ${stockKind()}s · page ${pexelsSearch.page}` : `No ${label} results found.`) : `Connect ${label} and search.`); setSearchBusy(searchBusy); renderSelectionToolbar();
+  setText('youtube-search-status', page ? (page.matchingResultsOnPage !== undefined ? `${page.matchingResultsOnPage} matches on page ${page.page}` : page.results.length ? `${label} ${view.stockKind}s · page ${page.page}` : `No ${label} results found.`) : `Connect ${label} and search.`); setSearchBusy(view.searchBusy); renderSelectionToolbar();
 }
 function renderSearchResults(): void {
   clearMetadataPrefetchTimers();
-  if (isStock(provider)) { renderPexelsSearchResults(); return; }
-  if (provider === 'social') {
+  const view = searchSession.view;
+  if (isStock(view.provider)) { renderPexelsSearchResults(); return; }
+  if (view.provider === 'social') {
     // Social has no search-result corpus: the existing pasted-link Inspector is the
     // explicit provider fallback and keeps its original load/download path intact.
     stopPreview(); $('youtube-search-results').replaceChildren(); searchButtons = []; setText('youtube-search-status', 'Paste a public social video URL.'); renderSelectionToolbar(); return;
   }
-  if (provider === 'pinterest') { renderPinterestSearchResults(); return; }
+  if (view.provider === 'pinterest') { renderPinterestSearchResults(); return; }
   stopPreview(); const list = $('youtube-search-results'); list.replaceChildren(); searchButtons = [];
-  for (const [index, item] of (searchPage?.results ?? []).entries()) {
+  const page = view.youtubePage;
+  for (const [index, item] of (page?.results ?? []).entries()) {
     const metadata = formatMeta(item); const duration = item.duration === null ? 'Duration unavailable' : formatDuration(item.duration); const key = resultKeyFor('youtube', item.id);
-    const selection: ResultSelection = { provider: 'youtube', resultId: item.id, source: item.url, title: item.title, channel: item.channel, thumbnailDataUrl: item.thumbnailUrl };
     const row = document.createElement('div'); row.className = 'youtube-search-result source-row clipdock-result-card result-card'; row.dataset.resultId = item.id; row.dataset.resultKey = key; row.dataset.resultTitle = item.title; row.dataset.cardPhoto = 'false'; row.dataset.provider = 'youtube'; row.dataset.source = 'youtube'; row.setAttribute('aria-pressed', String(item.id === outputSession.selected?.resultId)); row.setAttribute('aria-selected', String(outputSession.isStaged(key))); row.setAttribute('aria-label', sourceRowAriaLabel('YouTube', item.title, duration, metadata));
     if (item.id === outputSession.selected?.resultId) { row.classList.add('selected'); row.setAttribute('aria-current', 'true'); }
     const thumb = document.createElement('span'); thumb.className = 'youtube-thumb source-row-thumbnail result-card-thumbnail card-thumb'; thumb.dataset.field = 'thumbnail';
     appendResultThumbnail(thumb, item.thumbnailUrl, item.title);
     if (item.duration !== null) { const badge = document.createElement('span'); badge.className = 'youtube-duration source-row-duration'; badge.textContent = formatDuration(item.duration); badge.setAttribute('aria-label', `Duration: ${duration}`); badge.dataset.field = 'duration'; thumb.append(badge); }
-    const details = document.createElement('button'); (details as HTMLButtonElement).type = 'button'; details.className = 'youtube-details source-row-details'; const title = document.createElement('span'); title.className = 'youtube-result-title source-row-title'; title.dataset.field = 'title'; title.textContent = item.title; const meta = document.createElement('span'); meta.className = 'youtube-result-meta source-row-source source-row-meta'; meta.dataset.field = 'source-metadata'; meta.textContent = metadata; details.append(title, meta); row.append(thumb, details); const checkbox = appendResultSelection(row, key, item.title, selection); appendResultOutput(row, key);
-    const open = (event: Event) => { if (searchBusy) return; outputSession.select({ key, resultId: item.id, thumbnailDataUrl: item.thumbnailUrl }); ($('youtube-url') as HTMLInputElement).value = item.url; openInspectorForSelection((event as MouseEvent).detail === 0); applyDetailOutput(); renderSearchResults(); void loadYoutube(item.url, item.thumbnailUrl); };
+    const details = document.createElement('button'); (details as HTMLButtonElement).type = 'button'; details.className = 'youtube-details source-row-details'; const title = document.createElement('span'); title.className = 'youtube-result-title source-row-title'; title.dataset.field = 'title'; title.textContent = item.title; const meta = document.createElement('span'); meta.className = 'youtube-result-meta source-row-source source-row-meta'; meta.dataset.field = 'source-metadata'; meta.textContent = metadata; details.append(title, meta); row.append(thumb, details); const checkbox = appendResultSelection(row, key, item.title); appendResultOutput(row, key);
+    const open = (event: Event) => openYoutubeCard(key, event);
     wireSearchResultRow(row, checkbox);
-    wireMetadataPrefetch(row, item.url);
-    appendResultCardControls(row, key, selection, () => open({ detail: 1 } as unknown as Event), () => { if (previewSession.isManualFor(key)) stopPreview(); else { open({ detail: 1 } as unknown as Event); void startYoutubePreview(item.id, undefined, key); } }, true, 'YouTube preview is unavailable for this result.');
-    decorateResultCard(row, key, frameNumber(index, searchPage), 'YT', details, open);
+    wireMetadataPrefetch(row, key);
+    appendResultCardControls(row, key, item.title, 'youtube', () => open({ detail: 1 } as unknown as Event), () => {
+      if (previewSession.isManualFor(key)) stopPreview();
+      else {
+        const current = searchSession.result(key) as YoutubeSearchItem | undefined;
+        if (!current) return;
+        open({ detail: 1 } as unknown as Event);
+        void startYoutubePreview(current.id, undefined, key);
+      }
+    }, true, 'YouTube preview is unavailable for this result.');
+    decorateResultCard(row, key, frameNumber(index, page), 'YT', details, open);
     searchButtons.push(row); list.append(row);
   }
-  renderYoutubeSearchStatus(); setSearchBusy(searchBusy); renderSelectionToolbar();
+  renderYoutubeSearchStatus(); setSearchBusy(view.searchBusy); renderSelectionToolbar();
 }
 function renderYoutubeSearchStatus(): void {
-  if (searchPage?.totalResults === null) {
-    setText('youtube-search-status', youtubeSearchFailure ? `${youtubeSearchFailure} · Showing ${searchPage.results.length} results; retry to load more.` : `Page 1 · ${searchPage.results.length} results so far · Collecting more…`);
+  const { youtubePage: page, youtubeSearchFailure } = searchSession.view;
+  if (page?.totalResults === null) {
+    setText('youtube-search-status', youtubeSearchFailure ? `${youtubeSearchFailure} · Showing ${page.results.length} results; retry to load more.` : `Page 1 · ${page.results.length} results so far · Collecting more…`);
     return;
   }
-  const diagnostic = searchPage?.thumbnailDiagnostic; const thumbnailWarning = diagnostic && diagnostic.total > 0 && (diagnostic.failed === diagnostic.total || diagnostic.failed >= Math.ceil(diagnostic.total / 2)) ? ` · Thumbnails ${diagnostic.total - diagnostic.failed}/${diagnostic.total} · ${diagnostic.reason} · Node ${diagnostic.node}` : '';
-  setText('youtube-search-status', searchPage ? (searchPage.results.length ? `Page ${searchPage.page} of ${searchPage.pageCount} · ${searchPage.totalResults} results${thumbnailWarning}` : 'No results found.') : 'Search YouTube to browse videos.');
+  const diagnostic = page?.thumbnailDiagnostic; const thumbnailWarning = diagnostic && diagnostic.total > 0 && (diagnostic.failed === diagnostic.total || diagnostic.failed >= Math.ceil(diagnostic.total / 2)) ? ` · Thumbnails ${diagnostic.total - diagnostic.failed}/${diagnostic.total} · ${diagnostic.reason} · Node ${diagnostic.node}` : '';
+  setText('youtube-search-status', page ? (page.results.length ? `Page ${page.page} of ${page.pageCount} · ${page.totalResults} results${thumbnailWarning}` : 'No results found.') : 'Search YouTube to browse videos.');
 }
 function renderPinterestSearchResults(): void {
   stopPreview(); const list = $('youtube-search-results'); list.replaceChildren(); searchButtons = [];
-  for (const [index, item] of (pinterestSearch?.results ?? []).entries()) {
+  const { pinterestPage: page, searchBusy } = searchSession.view;
+  for (const [index, item] of (page?.results ?? []).entries()) {
     const kindLabel = item.kind === 'carousel' ? 'Carousel' : item.kind === 'image' ? 'Image' : 'Video'; const key = resultKeyFor('pinterest', item.id);
-    const selection: ResultSelection = { provider: 'pinterest', resultId: item.id, source: item.url, title: item.title, channel: item.creator, thumbnailDataUrl: item.thumbnailUrl };
     const row = document.createElement('div'); row.className = 'youtube-search-result source-row clipdock-result-card result-card'; row.dataset.resultId = item.id; row.dataset.resultKey = key; row.dataset.resultTitle = item.title; row.dataset.cardPhoto = String(item.kind === 'image'); row.dataset.provider = 'pinterest'; row.dataset.source = 'pinterest'; row.setAttribute('aria-pressed', String(item.id === outputSession.selected?.resultId)); row.setAttribute('aria-selected', String(outputSession.isStaged(key))); row.setAttribute('aria-label', sourceRowAriaLabel('Pinterest', item.title, kindLabel, item.creator ? `Creator: ${item.creator}` : ''));
     if (item.id === outputSession.selected?.resultId) { row.classList.add('selected'); row.setAttribute('aria-current', 'true'); }
     const thumb = document.createElement('span'); thumb.className = 'youtube-thumb source-row-thumbnail result-card-thumbnail card-thumb'; thumb.dataset.field = 'thumbnail';
     appendResultThumbnail(thumb, item.thumbnailUrl, item.title);
     const badge = document.createElement('span'); badge.className = 'youtube-duration source-row-duration'; badge.textContent = kindLabel; badge.setAttribute('aria-label', `Type: ${kindLabel}`); badge.dataset.field = 'kind'; thumb.append(badge);
-    const details = document.createElement('button'); (details as HTMLButtonElement).type = 'button'; details.className = 'youtube-details source-row-details'; const title = document.createElement('span'); title.className = 'youtube-result-title source-row-title'; title.dataset.field = 'title'; title.textContent = item.title; const meta = document.createElement('span'); meta.className = 'youtube-result-meta source-row-source source-row-meta'; meta.dataset.field = 'source-metadata'; meta.textContent = item.creator ?? 'Creator unavailable'; details.append(title, meta); row.append(thumb, details); const checkbox = appendResultSelection(row, key, item.title, selection); appendResultOutput(row, key, item.kind === 'image');
-    const open = (event: Event) => { if (searchBusy) return; outputSession.select({ key, resultId: item.id, thumbnailDataUrl: item.thumbnailUrl }); ($('pinterest-url') as HTMLInputElement).value = item.url; openInspectorForSelection((event as MouseEvent).detail === 0); applyDetailOutput(); renderPinterestSearchResults(); void loadPinterest(item.url, item.thumbnailUrl); };
+    const details = document.createElement('button'); (details as HTMLButtonElement).type = 'button'; details.className = 'youtube-details source-row-details'; const title = document.createElement('span'); title.className = 'youtube-result-title source-row-title'; title.dataset.field = 'title'; title.textContent = item.title; const meta = document.createElement('span'); meta.className = 'youtube-result-meta source-row-source source-row-meta'; meta.dataset.field = 'source-metadata'; meta.textContent = item.creator ?? 'Creator unavailable'; details.append(title, meta); row.append(thumb, details); const checkbox = appendResultSelection(row, key, item.title); appendResultOutput(row, key, item.kind === 'image');
+    const open = (event: Event) => openPinterestCard(key, event);
     wireSearchResultRow(row, checkbox);
-    appendResultCardControls(row, key, selection, () => open({ detail: 1 } as unknown as Event), () => { if (previewSession.isManualFor(key)) stopPreview(); }, false, 'Pinterest preview is unavailable.', item.kind === 'image');
-    decorateResultCard(row, key, frameNumber(index, pinterestSearch), 'PN', details, open, item.kind === 'image');
+    appendResultCardControls(row, key, item.title, 'pinterest', () => open({ detail: 1 } as unknown as Event), () => { if (previewSession.isManualFor(key)) stopPreview(); }, false, 'Pinterest preview is unavailable.', item.kind === 'image');
+    decorateResultCard(row, key, frameNumber(index, page), 'PN', details, open, item.kind === 'image');
     searchButtons.push(row); list.append(row);
   }
-  const diagnostic = pinterestSearch?.thumbnailDiagnostic; const thumbnailWarning = diagnostic && diagnostic.total > 0 && (diagnostic.failed === diagnostic.total || diagnostic.failed >= Math.ceil(diagnostic.total / 2)) ? ` · Thumbnails ${diagnostic.total - diagnostic.failed}/${diagnostic.total} · ${diagnostic.reason} · Node ${diagnostic.node}` : '';
-  setText('youtube-search-status', pinterestSearch ? (pinterestSearch.results.length ? `Page ${pinterestSearch.page} of ${pinterestSearch.pageCount} · ${pinterestSearch.totalResults} results${thumbnailWarning}` : 'No Pinterest results found.') : 'Search Pinterest to browse Pins.'); setSearchBusy(searchBusy); renderSelectionToolbar();
+  const diagnostic = page?.thumbnailDiagnostic; const thumbnailWarning = diagnostic && diagnostic.total > 0 && (diagnostic.failed === diagnostic.total || diagnostic.failed >= Math.ceil(diagnostic.total / 2)) ? ` · Thumbnails ${diagnostic.total - diagnostic.failed}/${diagnostic.total} · ${diagnostic.reason} · Node ${diagnostic.node}` : '';
+  setText('youtube-search-status', page ? (page.results.length ? `Page ${page.page} of ${page.pageCount} · ${page.totalResults} results${thumbnailWarning}` : 'No Pinterest results found.') : 'Search Pinterest to browse Pins.'); setSearchBusy(searchBusy); renderSelectionToolbar();
 }
-// Shared search-transition seam: every new search and pagination pass starts here so an
-// open detail Inspector from a previous selection can never survive into the next result
-// set. Direct-URL/social/paste fallbacks (loadYoutube/loadSocial/loadPinterest and their
-// submitSourceSearch routes) deliberately bypass this seam and keep their own load path
-// and Inspector behavior. Staged selections and inline card renderer states are session
-// data keyed by result identity and are never cleared here.
-function beginSearchTransition(): void {
-  cancelPendingYoutubeSearch();
-  clearMetadataPrefetchTimers();
-  searchError = null;
-  if (inspectorOpen) setInspectorOpen(false);
-  outputSession.select(null);
-  // Invalidate any in-flight detail/subtitle request from the previous selection and drop
-  // its payload, so a stale response can never repopulate the detail rail or keep the
-  // download controls live against the old item.
-  metadataSession.reset();
-  subtitleGuard.invalidate();
-  resetSourceSelection(); youtube = null; social = null; pinterest = null; pexels = null;
-  subtitleCues = []; selectedSubtitleCues.clear();
-  document.getElementById('subtitle-results')?.replaceChildren();
-  setInspectorLoading(false);
-  if (isStock(provider)) renderPexelsMetadata();
-  else if (provider === 'pinterest') renderPinterestMetadata();
-  else if (provider === 'social') renderSocialMetadata();
-  else renderMetadata();
-  applyDetailOutput();
-  updateControls();
+function searchPinterest(page: number, query = ($('youtube-search-input') as HTMLInputElement).value): Promise<void> {
+  return searchSession.search(page, query, 'pinterest');
 }
-async function searchPinterest(page: number, query = ($('youtube-search-input') as HTMLInputElement).value): Promise<void> {
-  // Generation marker: a newer query/page/provider supersedes any in-flight search, so only
-  // the newest success, error, and busy-reset may touch Pinterest search state.
-  beginSearchTransition();
-  const request = searchGuard.next(); setSearchBusy(true); setText('youtube-search-status', 'Searching Pinterest…');
-  try { const result = await window.clipdockAPI.searchPinterest(query, page, {orientation}); if (searchGuard.isStale(request) || provider !== 'pinterest') return; pinterestSearch = { ...result, query }; clearResultSelection(); }
-  catch (err) { if (searchGuard.isStale(request)) return; searchError = (err as Error).message; pinterestSearch = null; renderPinterestSearchResults(); setText('youtube-search-status', (err as Error).message); }
-  finally { if (searchGuard.isCurrent(request)) setSearchBusy(false); }
-}
-async function searchPexels(page: number, query = ($('youtube-search-input') as HTMLInputElement).value): Promise<void> {
-  const source: StockProvider = provider === 'pixabay' ? 'pixabay' : 'pexels';
-  if (!stockConnected[source]) {
-    showYoutubeStatus(`Connect a ${stockLabel(source)} API key for this session.`);
-    openSettings();
-    const setup = $(`${source}-setup`) as HTMLDetailsElement;
-    if (!setup.open) { setup.open = true; ($(`${source}-api-key`) as HTMLInputElement).focus(); }
-    return;
-  }
-  beginSearchTransition();
-  const request = searchGuard.next(); setSearchBusy(true); setText('youtube-search-status', `Searching ${stockLabel(source)}…`); try { const result = await stockApi(source).search(stockKind(), query, page, {orientation}); if (searchGuard.isStale(request) || provider !== source) return; pexelsSearch = { ...result, query }; clearResultSelection(); } catch (err) { if (searchGuard.isStale(request)) return; searchError = (err as Error).message; pexelsSearch = null; renderPexelsSearchResults(); setText('youtube-search-status', (err as Error).message); } finally { if (searchGuard.isCurrent(request)) setSearchBusy(false); } }
-function youtubeUrlFromSearch(input: string): string | null {
-  if (input.length < 12 || input.length > 2_048) return null;
-  let parsed: URL;
-  try { parsed = new URL(input); } catch { return null; }
-  const host = parsed.hostname.toLowerCase();
-  const hosts = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be', 'youtube-nocookie.com', 'www.youtube-nocookie.com']);
-  const pathname = parsed['pathname'];
-  if (parsed.protocol !== 'https:' || parsed.port || parsed.username || parsed.password || !hosts.has(host) || parsed.searchParams.has('list') || pathname.startsWith('/playlist')) return null;
-  let id: string | null = null;
-  if (host === 'youtu.be') id = pathname.match(/^\/([^/]+)\/?$/)?.[1] ?? null;
-  else if (pathname === '/watch' && !host.includes('nocookie')) id = parsed.searchParams.get('v');
-  else { const match = pathname.match(/^\/(shorts|embed)\/([^/]+)\/?$/); if (match && (match[1] === 'embed' || !host.includes('nocookie'))) id = match[2]; }
-  return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? `https://www.youtube.com/watch?v=${id}` : null;
-}
-// Renderer-local routing for the shared search box: exact public Pin and pin.it shapes
-// route to the existing main-owned Pin loader. Main remains authoritative and resolves
-// short links; anything ambiguous falls through to the search path.
-function pinterestUrlFromSearch(input: string): string | null {
-  if (input.length < 17 || input.length > 2_048) return null;
-  let parsed: URL;
-  try { parsed = new URL(input); } catch { return null; }
-  const host = parsed.hostname.toLowerCase();
-  if (parsed.protocol !== 'https:' || parsed.port || parsed.username || parsed.password || parsed.hash) return null;
-  if (host === 'pin.it' && !parsed.search) {
-    const short = parsed['pathname'].match(/^\/([A-Za-z0-9_-]{1,80})\/?$/);
-    return short ? `https://pin.it/${short[1]}` : null;
-  }
-  if (host !== 'pinterest.com' && host !== 'www.pinterest.com') return null;
-  const match = parsed['pathname'].match(/^\/pin\/(\d{1,40}|e1_[A-Za-z0-9_-]{40,100})\/?$/);
-  return match ? `https://www.pinterest.com/pin/${match[1]}/` : null;
+function searchPexels(page: number, query = ($('youtube-search-input') as HTMLInputElement).value): Promise<void> {
+  return searchSession.search(page, query, searchSession.view.provider === 'pixabay' ? 'pixabay' : 'pexels');
 }
 function clearResultSelection(): void {
   outputSession.select(null);
@@ -1373,90 +1454,34 @@ function clearResultSelection(): void {
   renderSearchResults();
 }
 function submitSourceSearch(): void {
-  if (isStock(provider)) { void searchPexels(1); return; }
-  if (provider === 'pinterest') {
-    const directUrl = pinterestUrlFromSearch(($('youtube-search-input') as HTMLInputElement).value);
-    if (directUrl) { clearResultSelection(); ($('pinterest-url') as HTMLInputElement).value = directUrl; void loadPinterest(directUrl); return; }
-    void searchPinterest(1);
-    return;
-  }
-  const directUrl = provider === 'youtube' ? youtubeUrlFromSearch(($('youtube-search-input') as HTMLInputElement).value) : null;
-  if (directUrl) { clearResultSelection(); ($('youtube-url') as HTMLInputElement).value = directUrl; void loadYoutube(directUrl); return; }
-  void searchYoutube(1);
+  void searchSession.submitSearch(($('youtube-search-input') as HTMLInputElement).value);
 }
 function renderOrientation(): void {
   const control = document.getElementById('orientation-filter');
   if (!control) return;
-  control.hidden = provider === 'social';
-  const supported: readonly Orientation[] = provider === 'social' ? [] : ORIENTATION_SUPPORT[provider];
+  const view = searchSession.view;
+  control.hidden = view.provider === 'social';
+  const supported: readonly Orientation[] = view.provider === 'social' ? [] : ORIENTATION_SUPPORT[view.provider];
   for (const value of ORIENTATION_SUPPORT.pinterest) {
     const button = document.getElementById(`orientation-${value}`) as HTMLButtonElement | null;
     if (!button) continue;
     button.hidden = !supported.includes(value);
-    button.disabled = searchBusy && provider !== 'youtube';
-    button.setAttribute('aria-pressed', String(value === orientation));
+    button.disabled = view.searchBusy && view.provider !== 'youtube';
+    button.setAttribute('aria-pressed', String(value === view.orientation));
   }
 }
-
 function setOrientation(value: Orientation): void {
-  if (provider === 'social') return;
-  const next = searchOrientation({orientation: value}, provider);
-  if (next === orientation) return;
-  orientation = next;
-  renderOrientation();
-  const input = ($('youtube-search-input') as HTMLInputElement).value;
-  if ((provider === 'youtube' && youtubeUrlFromSearch(input)) || (provider === 'pinterest' && pinterestUrlFromSearch(input))) return;
-  beginSearchTransition();
-  searchGuard.invalidate();
-  searchBusy = false; searchPage = null; pinterestSearch = null; pexelsSearch = null;
-  searchError = null; youtubeSearchFailure = null;
-  renderSearchResults();
-  const query = input.trim();
-  if (query.length >= 2) submitSourceSearch();
+  searchSession.setOrientation(value, ($('youtube-search-input') as HTMLInputElement).value);
 }
-
-function cancelPendingYoutubeSearch(): void {
-  if (youtubeSearchPending === null) return;
-  youtubeSearchPending = null; searchGuard.invalidate();
-  if (searchPage?.totalResults === null) youtubeSearchFailure = 'Search cancelled.';
-  void window.clipdockAPI.cancelYoutubeSearch?.().catch(() => undefined);
+function searchYoutube(page: number, query = ($('youtube-search-input') as HTMLInputElement).value): Promise<void> {
+  return searchSession.search(page, query, 'youtube');
 }
-function handleYoutubeSearchPage(event: YoutubeSearchEvent): void {
-  if (provider !== 'youtube' || youtubeSearchPending !== event.generation || searchGuard.isStale(event.generation)) return;
-  searchPage = { ...event.page, query: youtubeSubmittedQuery }; setSearchBusy(false); clearResultSelection();
-}
-async function searchYoutube(page: number, query = ($('youtube-search-input') as HTMLInputElement).value): Promise<void> {
-  if (metadataSession.busy) { showYoutubeStatus('Wait for the current source to finish loading.'); return; }
-  beginSearchTransition();
-  // Both the early page and the final reply belong to this generation.
-  const request = searchGuard.next(); youtubeSubmittedQuery = query; youtubeSearchPending = request; youtubeSearchFailure = null; searchPage = null;
-  setSearchBusy(true); setText('youtube-search-status', 'Searching YouTube…');
-  try {
-    const result = await window.clipdockAPI.searchYoutube(query, page, request, {orientation});
-    if (searchGuard.isStale(request) || provider !== 'youtube') return;
-    const current = searchPage as YoutubeSearchPage | null;
-    const samePage = current?.totalResults === null && JSON.stringify(current.results) === JSON.stringify(result.results);
-    searchPage = { ...result, query };
-    if (samePage) { renderYoutubeSearchStatus(); renderSearchState(); }
-    else clearResultSelection();
-  } catch (err) {
-    if (searchGuard.isStale(request)) return;
-    const message = (err as Error).message;
-    if (searchPage?.totalResults === null) { youtubeSearchFailure = message; renderYoutubeSearchStatus(); }
-    else { searchError = message; searchPage = null; renderSearchResults(); setText('youtube-search-status', message); }
-  } finally {
-    if (searchGuard.isCurrent(request)) { youtubeSearchPending = null; setSearchBusy(false); }
-  }
-}
-// Shared pager: Previous/Next resolve against the active provider's page and rely on the
-// same per-search generation suppression, so a stale page can never render.
 function searchPageRelative(delta: number): void {
-  if (isStock(provider) && pexelsSearch) void searchPexels(pexelsSearch.page + delta, pexelsSearch.query);
-  else if (provider === 'pinterest' && pinterestSearch) void searchPinterest(pinterestSearch.page + delta, pinterestSearch.query);
-  else if (searchPage) void searchYoutube(searchPage.page + delta, searchPage.query);
+  void searchSession.searchPageRelative(delta);
 }
 function renderInspectorTitle(source: Provider, _id: string, label: string = providerLabel(source)): void {
-  const page = source === 'youtube' ? searchPage : isStock(source) ? pexelsSearch : source === 'pinterest' ? pinterestSearch : null;
+  const view = searchSession.view;
+  const page = source === 'youtube' ? view.youtubePage : isStock(source) ? view.stockPage : source === 'pinterest' ? view.pinterestPage : null;
   const results = (page?.results ?? []) as Array<{ id: string | number }>;
   const index = !outputSession.selected ? -1 : results.findIndex((item) => String(item.id) === outputSession.selected?.resultId);
   const frame = index >= 0 ? `FRAME ${frameNumber(index, page)}` : 'LINK';
@@ -1464,6 +1489,8 @@ function renderInspectorTitle(source: Provider, _id: string, label: string = pro
 }
 function renderPexelsMetadata(): void {
   document.getElementById('pinterest-item-list')?.classList.add('hidden'); document.getElementById('pinterest-original-note')?.classList.add('hidden');
+  const view = searchSession.view;
+  const pexels = view.stock;
   const section = $('youtube-metadata');
   section.classList.toggle('hidden', !pexels);
   updatePreviewButton();
@@ -1472,11 +1499,11 @@ function renderPexelsMetadata(): void {
   const title = $('youtube-title'); title.classList.add('source-row-title'); title.textContent = pexels.title;
   const source = $('youtube-channel'); source.classList.add('source-row-source'); source.textContent = pexels.creator ? `${pexels.kind === 'photo' ? 'Photo' : 'Video'} by ${pexels.creator}` : 'Creator unavailable';
   const duration = $('youtube-duration'); duration.classList.add('source-row-duration'); duration.textContent = pexels.kind === 'video' ? formatDuration(pexels.duration) : `${pexels.width ?? '-'}×${pexels.height ?? '-'}`;
-  const stock: StockProvider = provider === 'pixabay' ? 'pixabay' : 'pexels';
+  const stock: StockProvider = view.provider === 'pixabay' ? 'pixabay' : 'pexels';
   renderInspectorTitle(stock, String(pexels.id));
   setVerifiedMetadata(`Verified metadata · ${stockLabel(stock)}`);
   const attribution = $('pexels-attribution'); attribution.classList.add('source-row-attribution');
-  const credit = button(`${pexels.kind === 'photo' ? 'Photo' : 'Video'} by ${pexels.creator ?? 'creator'} on ${stockLabel(stock)}`, () => { void stockApi(stock).open(pexels!.sourceUrl); });
+  const credit = button(`${pexels.kind === 'photo' ? 'Photo' : 'Video'} by ${pexels.creator ?? 'creator'} on ${stockLabel(stock)}`, () => { const current = searchSession.view.stock; if (current) void stockApi(stock).open(current.sourceUrl); });
   credit.className = 'link-button';
   attribution.replaceChildren(credit);
   attribution.classList.remove('hidden');
@@ -1495,6 +1522,8 @@ function renderPexelsMetadata(): void {
 function renderSocialMetadata(): void {
   stopPreview();
   document.getElementById('pinterest-item-list')?.classList.add('hidden'); document.getElementById('pinterest-original-note')?.classList.add('hidden');
+  const view = searchSession.view;
+  const social = view.social;
   const section = $('youtube-metadata'); section.classList.toggle('hidden', !social); updatePreviewButton();
   if (!social) return;
   const image = $('youtube-thumbnail') as HTMLImageElement;
@@ -1507,7 +1536,7 @@ function renderSocialMetadata(): void {
   const attribution = $('pexels-attribution'); attribution.classList.add('source-row-attribution'); attribution.classList.add('hidden');
   const select = $('youtube-quality') as HTMLSelectElement; select.replaceChildren(); const chips = $('quality-chips'); chips.replaceChildren();
   const heights = [...new Set(social.heights.filter((height) => Number.isInteger(height) && height >= 144 && height <= 4320))].sort((a, b) => b - a);
-  const values: Array<[YoutubeQuality, string]> = sourceQualityChoices(provider, heights).map((value) => [value as YoutubeQuality, value === 'best' ? 'Best available' : qualityLabel(Number(value.replace('p', '')))]);
+  const values: Array<[YoutubeQuality, string]> = sourceQualityChoices(view.provider, heights).map((value) => [value as YoutubeQuality, value === 'best' ? 'Best available' : qualityLabel(Number(value.replace('p', '')))]);
   for (const [value, label] of values) {
     const option = document.createElement('option'); option.value = value; option.textContent = label; select.append(option);
     const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'choice-chip'; chip.dataset.quality = value; chip.textContent = label; chip.setAttribute('role', 'radio');
@@ -1520,6 +1549,7 @@ function renderSocialMetadata(): void {
 }
 function renderPinterestMetadata(): void {
   stopPreview();
+  const pinterest = searchSession.view.pinterest;
   const section = $('youtube-metadata');
   section.classList.toggle('hidden', !pinterest);
   updatePreviewButton();
@@ -1549,24 +1579,12 @@ function renderPinterestMetadata(): void {
   }
   playSourceLock();
 }
-async function loadPinterest(url = (document.getElementById('pinterest-url') as HTMLInputElement | null)?.value ?? '', posterDataUrl: string | null = null): Promise<void> {
-  if (searchBusy) { showYoutubeStatus('Wait for the current search to finish.'); return; }
-  if (!inspectorOpen) openInspectorForSelection(false);
-  // A search-row selection carries the canonical Pin URL and its allowlisted thumbnail; the
-  // Pin input is updated for direct-URL parity and the poster survives as fallback only.
-  const request = metadataSession.begin(); previewSession.invalidate(); pinterest = null; const pinInput = document.getElementById('pinterest-url') as HTMLInputElement | null; if (url && pinInput) pinInput.value = url; renderPinterestMetadata(); setInspectorLoading(true); updateControls(); showYoutubeStatus('Loading Pinterest Pin…');
-  try {
-    const metadata = await window.clipdockAPI.loadPinterest(url);
-    if (metadataSession.isStale(request) || provider !== 'pinterest') return;
-    pinterest = { ...metadata, thumbnailUrl: metadata.thumbnailUrl ?? posterDataUrl }; const input = document.getElementById('pinterest-url') as HTMLInputElement | null; if (input) input.value = metadata.source; loadedLinks.set('pinterest', metadata.source.trim()); setInspectorLoading(false); renderPinterestMetadata(); showYoutubeStatus(metadata.items.length > 1 ? 'Carousel loaded. Download queues each item separately.' : 'Pin loaded. Choose an output intent and download.');
-  } catch (err) {
-    if (metadataSession.isStale(request)) return;
-    pinterest = null; setInspectorLoading(false); renderPinterestMetadata(); showYoutubeStatus((err as Error).message);
-  } finally { if (metadataSession.finish(request)) updateControls(); }
+function loadPinterest(url = (document.getElementById('pinterest-url') as HTMLInputElement | null)?.value ?? '', posterDataUrl: string | null = null): Promise<void> {
+  return searchSession.loadPinterest(url, posterDataUrl);
 }
-async function loadPexels(id: number): Promise<void> {
-  if (searchBusy) { showYoutubeStatus('Wait for the current search to finish.'); return; }
- if (!inspectorOpen) openInspectorForSelection(false); stopPreview(); const request = metadataSession.begin(); previewSession.invalidate(); pexels = null; renderPexelsMetadata(); setInspectorLoading(true); updateControls(); const source: StockProvider = provider === 'pixabay' ? 'pixabay' : 'pexels'; showYoutubeStatus(`Loading ${stockLabel(source)} media…`); try { const result = await stockApi(source).load(stockKind(), id); if (metadataSession.isStale(request) || provider !== source) return; pexels = result; setInspectorLoading(false); renderPexelsMetadata(); showYoutubeStatus('Choose a source size and download.'); } catch (err) { if (metadataSession.isStale(request)) return; stopPreview(); setInspectorLoading(false); renderPexelsMetadata(); showYoutubeStatus((err as Error).message); } finally { if (metadataSession.finish(request)) updateControls(); } }
+function loadPexels(id: number): Promise<void> {
+  return searchSession.loadStock(id);
+}
 function renderPlacementWarning(): void {
   const warning = document.getElementById('timeline-placement-warning');
   const intent = document.getElementById('youtube-intent') as HTMLSelectElement | null;
@@ -1629,199 +1647,116 @@ function wireBinChoice(): void {
   }
 }
 function renderMediaMode(): void {
-  const isPexelsPhoto = provider === 'pexels' && pexelsKind === 'photo';
-  const isPinterest = provider === 'pinterest';
+  const view = searchSession.view;
+  const isPexelsPhoto = view.provider === 'pexels' && view.pexelsKind === 'photo';
+  const isPinterest = view.provider === 'pinterest';
+  const pinterest = view.pinterest;
   const pinterestImageOnly = isPinterest && !!pinterest && pinterest.items.length > 0 && pinterest.items.every((item) => item.kind === 'image');
-  document.getElementById('youtube-mode-controls')?.classList.toggle('hidden', provider !== 'youtube');
-  document.getElementById('youtube-subtitle-controls')?.classList.toggle('hidden', provider !== 'youtube');
-  document.getElementById('youtube-selection-controls')?.classList.toggle('hidden', provider !== 'youtube');
-  document.querySelector('.advanced-options')?.classList.toggle('hidden', provider === 'social');
-  const audio = provider === 'youtube' && ($('youtube-media-mode') as HTMLSelectElement).value === 'audio';
+  document.getElementById('youtube-mode-controls')?.classList.toggle('hidden', view.provider !== 'youtube');
+  document.getElementById('youtube-subtitle-controls')?.classList.toggle('hidden', view.provider !== 'youtube');
+  document.getElementById('youtube-selection-controls')?.classList.toggle('hidden', view.provider !== 'youtube');
+  document.querySelector('.advanced-options')?.classList.toggle('hidden', view.provider === 'social');
+  const audio = view.provider === 'youtube' && ($('youtube-media-mode') as HTMLSelectElement).value === 'audio';
   $('profile-controls').parentElement?.classList.toggle('hidden', isPexelsPhoto || audio || pinterestImageOnly);
   $('video-controls').classList.toggle('hidden', audio || isPinterest);
   $('audio-controls').classList.toggle('hidden', !audio);
   document.getElementById('pinterest-original-note')?.classList.toggle('hidden', !isPinterest || !pinterest?.items.some((item) => item.kind === 'image'));
-  ($('youtube-quality') as HTMLSelectElement).disabled = audio || !(isStock(provider) ? pexels : provider === 'social' ? social : provider === 'pinterest' ? pinterest : youtube) || metadataSession.busy;
+  ($('youtube-quality') as HTMLSelectElement).disabled = audio || !(isStock(view.provider) ? view.stock : view.provider === 'social' ? view.social : view.provider === 'pinterest' ? pinterest : view.youtube) || view.metadataBusy;
   const subtitleOn = ($('youtube-subtitles') as HTMLInputElement).checked;
-  ($('youtube-subtitle-language') as HTMLSelectElement).disabled = !subtitleOn || metadataSession.busy;
+  ($('youtube-subtitle-language') as HTMLSelectElement).disabled = !subtitleOn || view.metadataBusy;
   const audioToggle = document.getElementById('audio-only-toggle') as HTMLInputElement | null;
-  if (audioToggle) { audioToggle.checked = audio; audioToggle.disabled = metadataSession.busy; }
+  if (audioToggle) { audioToggle.checked = audio; audioToggle.disabled = view.metadataBusy; }
   setOptionalText('audio-only-hint', audio ? 'Sound only, in the format beside' : 'Keep picture and sound');
   renderRangeUi();
 }
 function renderProfile(): void { const select = $('youtube-profile') as HTMLSelectElement; const warning = document.getElementById('prores-warning'); warning?.classList.toggle('hidden', select.value !== 'editing'); for (const button of Array.from($('profile-controls').children) as HTMLButtonElement[]) { const selected = button.dataset.profile === select.value; button.classList.toggle('selected', selected); button.setAttribute('aria-checked', String(selected)); button.tabIndex = selected ? 0 : -1; } }
-// ---- Lab slate: In/Out read as timecode, stored as seconds ---------------------------
-// The slate shows m:ss (or h:mm:ss). Reads convert back to the seconds string the pure
-// selection model validates; anything that is not a timecode passes through unchanged
-// so the model still reports it as invalid instead of guessing.
-function formatTimecode(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return '';
-  const tenths = Math.round(seconds * 10); const whole = Math.floor(tenths / 10); const fraction = tenths % 10;
-  const hours = Math.floor(whole / 3600), minutes = Math.floor((whole % 3600) / 60), secs = whole % 60;
-  const tail = `${String(secs).padStart(2, '0')}${fraction ? `.${fraction}` : ''}`;
-  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${tail}` : `${minutes}:${tail}`;
-}
-function timecodeSeconds(text: string): string {
-  const value = text.trim();
-  if (!value || /^\d+(\.\d+)?$/.test(value)) return value;
-  const match = value.match(/^(?:(\d+):)?(\d{1,2}):(\d{1,2}(?:\.\d+)?)$/);
-  if (!match) return value;
-  const total = Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3]);
-  return String(Math.round(total * 1000) / 1000);
-}
-function readRangeInput(id: 'range-in' | 'range-out'): string { return timecodeSeconds((document.getElementById(id) as HTMLInputElement | null)?.value ?? ''); }
-function writeRangeInput(id: 'range-in' | 'range-out', seconds: number | string | null | undefined): void {
-  const control = document.getElementById(id) as HTMLInputElement | null; if (!control) return;
-  if (seconds === null || seconds === undefined || seconds === '') { control.value = ''; return; }
-  const numeric = typeof seconds === 'number' ? seconds : Number(seconds);
-  const formatted = Number.isFinite(numeric) && numeric >= 0 ? formatTimecode(numeric) : null;
-  control.value = formatted !== null && Number(timecodeSeconds(formatted)) === numeric ? formatted : String(seconds);
-}
 function setPercent(element: HTMLElement | null, property: string, value: number): void { element?.style?.setProperty?.(property, `${Math.max(0, Math.min(100, value)).toFixed(3)}%`); }
 function renderRangeUi(): void {
-  const duration = youtube?.duration ?? null;
-  const result = youtube ? resolveSourceSelection(currentSelectionPlan(), youtube.id, duration) : null;
-  const ranges = result?.status === 'valid' ? result.selections.filter((range): range is NonNullable<YoutubeSelection> => !!range) : [];
-  const envelope = ranges.length ? selectionEnvelope(ranges, '') : null;
-  const invalid = result?.status === 'invalid';
-  const full = !envelope && !invalid;
-  document.getElementById('range-slate')?.classList.toggle('full', full);
-  const plan = sourceSelection;
-  setOptionalText('range-mode', invalid ? 'Check In and Out' : full ? 'Full clip' : plan.mode === 'chapters' ? `${plan.indices.length} chapter${plan.indices.length === 1 ? '' : 's'}` : plan.mode === 'cues' ? `${plan.indices.length} subtitle line${plan.indices.length === 1 ? '' : 's'}` : 'Custom range');
-  setOptionalText('range-length', invalid ? '—' : envelope ? formatTimecode(envelope.end - envelope.start) : duration !== null ? formatTimecode(duration) : '0:00');
-  setOptionalText('range-hint', invalid && result?.status === 'invalid' ? result.message : 'Type an In or Out to trim before download.');
-  setOptionalText('detail-range-note', invalid ? 'Range needs fixing' : envelope ? `${formatTimecode(envelope.start)}–${formatTimecode(envelope.end)}` : 'Full clip');
-  setOptionalText('monitor-tc', duration === null ? '' : envelope ? `${formatTimecode(envelope.start)} / ${formatTimecode(duration)}` : formatTimecode(duration));
-  const out = document.getElementById('range-out') as HTMLInputElement | null; if (out) out.placeholder = duration !== null ? formatTimecode(duration) : '0:00';
+  const range = outputSession.range;
+  document.getElementById('range-slate')?.classList.toggle('full', range.full);
+  setOptionalText('range-mode', range.modeLabel);
+  setOptionalText('range-length', range.lengthText);
+  setOptionalText('range-hint', range.hintText);
+  setOptionalText('detail-range-note', range.detailNote);
+  setOptionalText('monitor-tc', range.monitorTc);
+  const out = document.getElementById('range-out') as HTMLInputElement | null; if (out) out.placeholder = range.outPlaceholder;
   const ruler = document.getElementById('range-ruler');
-  ruler?.classList.toggle('hidden', provider !== 'youtube' || !youtube || !duration);
-  ruler?.classList.toggle('full', full || invalid);
-  if (!ruler || !duration) return;
-  const start = envelope ? envelope.start / duration * 100 : 0; const end = envelope ? envelope.end / duration * 100 : 100;
-  const fill = document.getElementById('range-ruler-fill'); setPercent(fill, 'left', start); setPercent(fill, 'width', end - start);
-  setPercent(document.getElementById('range-handle-in'), 'left', start); setPercent(document.getElementById('range-handle-out'), 'left', end);
-  document.getElementById('range-handle-in')?.setAttribute('aria-valuetext', formatTimecode(envelope?.start ?? 0));
-  document.getElementById('range-handle-out')?.setAttribute('aria-valuetext', formatTimecode(envelope?.end ?? duration));
-}
-function currentRangeBounds(): { start: number; end: number } {
-  const duration = youtube?.duration ?? 0;
-  const start = Number(readRangeInput('range-in')); const end = Number(readRangeInput('range-out'));
-  return { start: readRangeInput('range-in') && Number.isFinite(start) ? start : 0, end: readRangeInput('range-out') && Number.isFinite(end) ? end : duration };
-}
-function moveRangeHandle(which: 'in' | 'out', seconds: number): void {
-  const duration = youtube?.duration ?? 0; if (!duration) return;
-  const bounds = currentRangeBounds();
-  const value = Math.max(0, Math.min(duration, Math.round(seconds)));
-  if (which === 'in') { bounds.start = Math.min(value, Math.max(0, bounds.end - 1)); }
-  else { bounds.end = Math.max(value, Math.min(duration, bounds.start + 1)); }
-  writeRangeInput('range-in', bounds.start); writeRangeInput('range-out', bounds.end);
-  selectManualRange();
+  ruler?.classList.toggle('hidden', !range.rulerVisible);
+  ruler?.classList.toggle('full', range.rulerFull);
+  if (!ruler || !range.duration) return;
+  const fill = document.getElementById('range-ruler-fill'); setPercent(fill, 'left', range.startPercent); setPercent(fill, 'width', range.endPercent - range.startPercent);
+  setPercent(document.getElementById('range-handle-in'), 'left', range.startPercent); setPercent(document.getElementById('range-handle-out'), 'left', range.endPercent);
+  document.getElementById('range-handle-in')?.setAttribute('aria-valuetext', range.handleInText);
+  document.getElementById('range-handle-out')?.setAttribute('aria-valuetext', range.handleOutText);
 }
 function wireRangeRuler(): void {
   const ruler = document.getElementById('range-ruler'); if (!ruler) return;
   let active: 'in' | 'out' | null = null;
-  const secondsAt = (clientX: number): number => { const rect = ruler.getBoundingClientRect(); const duration = youtube?.duration ?? 0; return rect.width > 0 ? (clientX - rect.left) / rect.width * duration : 0; };
+  const secondsAt = (clientX: number): number => { const rect = ruler.getBoundingClientRect(); const duration = outputSession.range.duration ?? 0; return rect.width > 0 ? (clientX - rect.left) / rect.width * duration : 0; };
   ruler.addEventListener('pointerdown', (event) => {
-    if (!youtube?.duration) return;
+    const range = outputSession.range;
+    if (!range.duration) return;
     const target = event.target as HTMLElement | null;
-    const seconds = secondsAt(event.clientX); const bounds = currentRangeBounds();
-    active = target?.id === 'range-handle-in' ? 'in' : target?.id === 'range-handle-out' ? 'out' : Math.abs(seconds - bounds.start) <= Math.abs(seconds - bounds.end) ? 'in' : 'out';
+    const seconds = secondsAt(event.clientX);
+    active = target?.id === 'range-handle-in' ? 'in' : target?.id === 'range-handle-out' ? 'out' : Math.abs(seconds - range.bounds.start) <= Math.abs(seconds - range.bounds.end) ? 'in' : 'out';
     if (typeof ruler.setPointerCapture === 'function') ruler.setPointerCapture(event.pointerId);
-    event.preventDefault(); moveRangeHandle(active, seconds);
+    event.preventDefault(); outputSession.moveRangeHandle(active, seconds); applyDetailOutput(); renderSelectionToolbar();
     (document.getElementById(active === 'in' ? 'range-handle-in' : 'range-handle-out') as HTMLElement | null)?.focus?.();
   });
-  ruler.addEventListener('pointermove', (event) => { if (active) moveRangeHandle(active, secondsAt(event.clientX)); });
+  ruler.addEventListener('pointermove', (event) => { if (active) { outputSession.moveRangeHandle(active, secondsAt(event.clientX)); applyDetailOutput(); renderSelectionToolbar(); } });
   const end = (): void => { active = null; };
   ruler.addEventListener('pointerup', end); ruler.addEventListener('pointercancel', end); ruler.addEventListener('lostpointercapture', end);
   for (const which of ['in', 'out'] as const) {
     document.getElementById(`range-handle-${which}`)?.addEventListener('keydown', (event) => {
-      const step = event.shiftKey ? 10 : 1; const bounds = currentRangeBounds(); const current = which === 'in' ? bounds.start : bounds.end;
-      const next = event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? current - step : event.key === 'ArrowRight' || event.key === 'ArrowUp' ? current + step : event.key === 'Home' ? 0 : event.key === 'End' ? (youtube?.duration ?? current) : null;
-      if (next === null) return; event.preventDefault(); moveRangeHandle(which, next);
+      if (!outputSession.stepRangeHandle(which, event.key, event.shiftKey)) return;
+      event.preventDefault(); applyDetailOutput(); renderSelectionToolbar();
     });
   }
 }
-function chapterSelectionRange(chapters: YoutubeChapter[], selected: Iterable<number>): YoutubeSelection {
-  const state = selectSourceSegments(sourceSelection, 'chapters', chapters, [...selected]);
-  return selectionEnvelope(state.ranges, state.ranges.length === 1 ? state.ranges[0].label : `${state.ranges.length} chapters`);
-}
-function applyChapterSelection(): void { sourceSelection = selectSourceSegments(sourceSelection, 'chapters', youtube?.chapters ?? [], [...selectedChapters]); const range = chapterSelectionRange(youtube?.chapters ?? [], selectedChapters); writeRangeInput('range-in', range?.start); writeRangeInput('range-out', range?.end); selectedSubtitleCues.clear(); commitRangeEdit(); }
 function renderSelection(): void {
   const chapters = document.getElementById('chapter-list'); if (!chapters) return;
-  const corpus = youtube?.chapters;
+  const { chapters: corpus, selectedChapters } = outputSession.range;
   if (renderedChapters === corpus) { chapterChecks.forEach((check, index) => { check.checked = selectedChapters.has(index); }); return; }
   renderedChapters = corpus; chapterChecks = []; chapters.replaceChildren();
-  for (const [index, chapter] of (youtube?.chapters ?? []).entries()) {
+  for (const [index, chapter] of corpus.entries()) {
     const label = document.createElement('label'); label.className = 'chapter-row ledger-row'; label.dataset.chapterIndex = String(index); label.setAttribute('aria-label', `Chapter ${index + 1}: ${chapter.title}. ${formatDuration(chapter.start)} to ${formatDuration(chapter.end)}`);
-    const check = document.createElement('input'); check.type = 'checkbox'; check.checked = selectedChapters.has(index); check.dataset.field = 'chapter-selection'; check.addEventListener('change', () => { if (check.checked) selectedChapters.add(index); else selectedChapters.delete(index); applyChapterSelection(); });
+    const check = document.createElement('input'); check.type = 'checkbox'; check.checked = selectedChapters.has(index); check.dataset.field = 'chapter-selection'; check.addEventListener('change', () => { outputSession.toggleChapter(index, check.checked); applyDetailOutput(); renderSelectionToolbar(); });
     const time = document.createElement('span'); time.className = 'ct'; time.textContent = formatTimecode(chapter.start); time.setAttribute('aria-hidden', 'true');
     const name = document.createElement('span'); name.className = 'cn'; name.textContent = chapter.title; name.setAttribute('aria-hidden', 'true');
     chapterChecks.push(check); label.append(check, time, name); chapters.append(label);
   }
 }
-function currentSelectionPlan(): SourceSelection {
-  if (sourceSelection.mode === 'chapters' || sourceSelection.mode === 'cues') return sourceSelection;
-  return transitionSourceSelection(sourceSelection, { type: 'manual', start: readRangeInput('range-in'), end: readRangeInput('range-out') });
-}
-function currentSelection(): YoutubeSelection {
-  if (!youtube) return null;
-  const result = resolveSourceSelection(currentSelectionPlan(), youtube.id, youtube.duration);
-  return result.status === 'invalid' ? null : selectionEnvelope(result.selections.filter((range): range is NonNullable<YoutubeSelection> => !!range), 'Custom range');
-}
-function resetSourceSelection(source = '', clearCues = true): void {
-  sourceSelection = transitionSourceSelection(sourceSelection, { type: 'source', source });
-  selectedChapters.clear(); selectedSubtitleCues.clear(); if (clearCues) subtitleCues = [];
-  for (const id of ['range-in', 'range-out']) { const control = document.getElementById(id) as HTMLInputElement | null; if (control) control.value = ''; }
-}
 function selectManualRange(event?: Event): void {
-  sourceSelection = transitionSourceSelection(sourceSelection, { type: 'manual', start: readRangeInput('range-in'), end: readRangeInput('range-out') });
-  selectedChapters.clear(); selectedSubtitleCues.clear(); commitRangeEdit(event?.type === 'input');
-}
-function filterSubtitleCues(cues: SubtitleCue[], query: string): Array<{ index: number; cue: SubtitleCue }> { const needle = query.trim().toLocaleLowerCase(); return cues.flatMap((cue, index) => !needle || cue.text.toLocaleLowerCase().includes(needle) ? [{ index, cue }] : []); }
-function subtitleSelectionRange(cues: SubtitleCue[], selected: Iterable<number>): YoutubeSelection {
-  const state = selectSourceSegments(sourceSelection, 'cues', cues, [...selected]);
-  return selectionEnvelope(state.ranges, state.ranges.length === 1 ? 'Subtitle cue' : `${state.ranges.length} subtitle cues`);
-}
-function applySubtitleSelection(): void {
-  sourceSelection = selectSourceSegments(sourceSelection, 'cues', subtitleCues, [...selectedSubtitleCues]);
-  const range = subtitleSelectionRange(subtitleCues, selectedSubtitleCues);
-  writeRangeInput('range-in', range?.start); writeRangeInput('range-out', range?.end);
-  selectedChapters.clear(); commitRangeEdit();
+  const start = (document.getElementById('range-in') as HTMLInputElement | null)?.value ?? '';
+  const end = (document.getElementById('range-out') as HTMLInputElement | null)?.value ?? '';
+  outputSession.setManualRange(start, end, event?.type !== 'input');
+  applyDetailOutput(); renderSelectionToolbar();
 }
 function renderSubtitleCues(): void {
-  const list = document.getElementById('subtitle-results'); if (!list) return; const query = (document.getElementById('subtitle-search-query') as HTMLInputElement | null)?.value ?? ''; if (renderedSubtitleCues === subtitleCues && renderedSubtitleQuery === query) { for (const { index, check } of cueChecks) check.checked = selectedSubtitleCues.has(index); return; }
-  renderedSubtitleCues = subtitleCues; renderedSubtitleQuery = query; cueChecks = [];
-  const matches = filterSubtitleCues(subtitleCues, query); list.replaceChildren();
-  for (const { index, cue } of matches) {
+  const list = document.getElementById('subtitle-results'); if (!list) return;
+  const { cues, filteredCues, cueFilter, selectedCues } = outputSession.range;
+  if (renderedSubtitleCues === cues && renderedSubtitleQuery === cueFilter) { for (const { index, check } of cueChecks) check.checked = selectedCues.has(index); return; }
+  renderedSubtitleCues = cues; renderedSubtitleQuery = cueFilter; cueChecks = [];
+  list.replaceChildren();
+  for (const { index, cue } of filteredCues) {
     const row = document.createElement('div'); row.className = 'subtitle-cue subtitle-row ledger-row'; row.dataset.cueIndex = String(index); row.setAttribute('role', 'listitem'); row.setAttribute('aria-label', `Subtitle cue: ${formatDuration(cue.start)} to ${formatDuration(cue.end)}. ${cue.text}`);
-    const label = document.createElement('label'); label.className = 'subtitle-label'; const check = document.createElement('input'); check.type = 'checkbox'; check.checked = selectedSubtitleCues.has(index); check.dataset.field = 'cue-selection'; check.addEventListener('change', () => { if (check.checked) selectedSubtitleCues.add(index); else selectedSubtitleCues.delete(index); applySubtitleSelection(); }); cueChecks.push({ index, check }); label.append(check, document.createTextNode(`Cue ${formatDuration(cue.start)}–${formatDuration(cue.end)} · ${cue.text}`));
-    const preview = button('Preview', () => { if (youtube) { void startYoutubePreview(youtube.id, cue.start); } }); preview.className = 'subtitle-action'; preview.setAttribute('aria-label', `Preview at ${formatDuration(cue.start)}`); row.append(label, preview); list.append(row);
+    const label = document.createElement('label'); label.className = 'subtitle-label'; const check = document.createElement('input'); check.type = 'checkbox'; check.checked = selectedCues.has(index); check.dataset.field = 'cue-selection'; check.addEventListener('change', () => { outputSession.toggleCue(index, check.checked); applyDetailOutput(); renderSelectionToolbar(); }); cueChecks.push({ index, check }); label.append(check, document.createTextNode(`Cue ${formatDuration(cue.start)}–${formatDuration(cue.end)} · ${cue.text}`));
+    const preview = button('Preview', () => { const current = outputSession.cue(index); const source = outputSession.range.sourceId; if (current && source) void startYoutubePreview(source, current.start); }); preview.className = 'subtitle-action'; preview.setAttribute('aria-label', `Preview at ${formatDuration(cue.start)}`); row.append(label, preview); list.append(row);
   }
-  if (!matches.length) list.textContent = subtitleCues.length ? 'No matching cues.' : 'No subtitle cues.';
-}
-function replaceSubtitleCues(cues: SubtitleCue[]): void {
-  subtitleCues = cues; selectedSubtitleCues.clear();
-  if (sourceSelection.mode === 'cues') {
-    sourceSelection = transitionSourceSelection(sourceSelection, { type: 'full', source: sourceSelection.source });
-    writeRangeInput('range-in', undefined); writeRangeInput('range-out', undefined); commitRangeEdit();
-  }
-  renderSubtitleCues();
+  if (!filteredCues.length) list.textContent = cues.length ? 'No matching cues.' : 'No subtitle cues.';
 }
 async function searchSubtitles(): Promise<void> {
-  if (!youtube) return;
-  const request = subtitleGuard.next(); const source = youtube.id; const language = detailOutput().subtitleLanguage;
-  const isCurrent = (): boolean => subtitleGuard.isCurrent(request) && provider === 'youtube' && youtube?.id === source && detailOutput().subtitleLanguage === language;
+  if (!searchSession.view.youtube) return;
+  const pending = outputSession.loadCues((source, language) => window.clipdockAPI.searchSubtitles(`https://www.youtube.com/watch?v=${source}`, language));
   const list = $('subtitle-results'); renderedSubtitleCues = null; list.textContent = 'Searching subtitles…';
-  try {
-    const cues = await window.clipdockAPI.searchSubtitles(`https://www.youtube.com/watch?v=${source}`, language);
-    if (!isCurrent()) return;
-    replaceSubtitleCues(cues);
-  } catch (err) {
-    if (!isCurrent()) return;
-    replaceSubtitleCues([]); list.textContent = (err as Error).message;
-  }
+  const { stale, error } = await pending;
+  if (stale) return;
+  applyDetailOutput(); renderSelectionToolbar();
+  if (error !== undefined) list.textContent = error;
 }
 function renderMetadata(): void {
+  const view = searchSession.view;
+  const youtube = view.youtube;
   document.getElementById('pinterest-item-list')?.classList.add('hidden'); document.getElementById('pinterest-original-note')?.classList.add('hidden'); const section = $('youtube-metadata'); section.classList.toggle('hidden', !youtube); updatePreviewButton(); renderRangeUi(); if (!youtube) return;
   setInspectorPoster(youtube.thumbnailUrl ?? outputSession.selected?.thumbnailDataUrl ?? null, youtube.title);
   const title = $('youtube-title'); title.classList.add('source-row-title'); title.textContent = youtube.title;
@@ -1831,7 +1766,7 @@ function renderMetadata(): void {
   setVerifiedMetadata('Verified metadata · YouTube'); playSourceLock();
   const heights = [...new Set(youtube.heights.filter((height) => Number.isInteger(height) && height >= 144 && height <= 4320))].sort((a, b) => b - a);
   const select = $('youtube-quality') as HTMLSelectElement; select.replaceChildren(); const chips = $('quality-chips'); chips.replaceChildren();
-  const values: Array<[YoutubeQuality, string]> = sourceQualityChoices(provider, heights).map((value) => [value as YoutubeQuality, value === 'best' ? 'Best available' : qualityLabel(Number(value.replace('p', '')))]);
+  const values: Array<[YoutubeQuality, string]> = sourceQualityChoices(view.provider, heights).map((value) => [value as YoutubeQuality, value === 'best' ? 'Best available' : qualityLabel(Number(value.replace('p', '')))]);
   for (const [value, label] of values) {
     const option = document.createElement('option'); option.value = value; option.textContent = label; select.append(option);
     const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'choice-chip'; chip.dataset.quality = value; chip.textContent = label; chip.setAttribute('role', 'radio');
@@ -1878,14 +1813,15 @@ function setInspectorLoading(loading: boolean): void {
     return;
   }
   const id = outputSession.selected?.resultId;
-  const row = provider === 'youtube' ? searchPage?.results.find(item => item.id === id) : isStock(provider) ? pexelsSearch?.results.find(item => String(item.id) === id) : provider === 'pinterest' ? pinterestSearch?.results.find(item => item.id === id) : null;
+  const view = searchSession.view;
+  const row = view.provider === 'youtube' ? view.youtubePage?.results.find(item => item.id === id) : isStock(view.provider) ? view.stockPage?.results.find(item => String(item.id) === id) : view.provider === 'pinterest' ? view.pinterestPage?.results.find(item => item.id === id) : null;
   $('youtube-metadata').classList.toggle('hidden', !row);
   if (row) {
     $('youtube-title').textContent = row.title;
     $('youtube-channel').textContent = 'channel' in row ? row.channel ?? 'Channel unavailable' : row.creator ?? 'Creator unavailable';
     $('youtube-duration').textContent = 'duration' in row ? formatDuration(row.duration) : '';
     setInspectorPoster(row.thumbnailUrl, row.title);
-    renderInspectorTitle(provider, String(row.id));
+    renderInspectorTitle(view.provider, String(row.id));
     setVerifiedMetadata('Loading metadata');
   }
   $('quality-chips').replaceChildren();
@@ -1893,42 +1829,34 @@ function setInspectorLoading(loading: boolean): void {
 }
 const metadataPrefetchTimers = new Set<number>();
 function clearMetadataPrefetchTimers(): void { for (const timer of metadataPrefetchTimers) window.clearTimeout(timer); metadataPrefetchTimers.clear(); }
-function wireMetadataPrefetch(row: HTMLElement, url: string): void {
+function wireMetadataPrefetch(row: HTMLElement, keyOrUrl: string): void {
   let timer: number | null = null;
   const cancel = (): void => { if (timer !== null) { window.clearTimeout(timer); metadataPrefetchTimers.delete(timer); timer = null; } };
-  const start = (): void => { cancel(); if (searchBusy || metadataSession.busy || provider !== 'youtube') return; timer = window.setTimeout(() => { if (searchBusy || metadataSession.busy || provider !== 'youtube') { cancel(); return; } if (timer !== null) metadataPrefetchTimers.delete(timer); timer = null; void window.clipdockAPI.prefetchYoutube?.(url).catch(() => undefined); }, 300); metadataPrefetchTimers.add(timer); };
+  const start = (): void => {
+    cancel();
+    const current = searchSession.view;
+    if (current.searchBusy || current.metadataBusy || current.provider !== 'youtube') return;
+    timer = window.setTimeout(() => {
+      const latest = searchSession.view;
+      const item = searchSession.result(keyOrUrl) as YoutubeSearchItem | undefined;
+      const targetUrl = item?.url ?? (keyOrUrl.startsWith('https://') ? keyOrUrl : undefined);
+      if (latest.searchBusy || latest.metadataBusy || latest.provider !== 'youtube' || !targetUrl) { cancel(); return; }
+      if (timer !== null) metadataPrefetchTimers.delete(timer);
+      timer = null;
+      void window.clipdockAPI.prefetchYoutube?.(targetUrl).catch(() => undefined);
+    }, 300);
+    metadataPrefetchTimers.add(timer);
+  };
   row.addEventListener('mouseenter', start); row.addEventListener('mouseleave', cancel);
   row.addEventListener('focusin', start); row.addEventListener('focusout', cancel);
 }
 
-async function loadYoutube(url = ($('youtube-url') as HTMLInputElement).value, posterDataUrl: string | null = null): Promise<void> {
+function loadYoutube(url = ($('youtube-url') as HTMLInputElement).value, posterDataUrl: string | null = null): Promise<void> {
   if (!outputSession.selected) outputSession.select(null);
-  if (searchBusy) { showYoutubeStatus('Wait for the current search to finish.'); return; }
-  if (!inspectorOpen) openInspectorForSelection(false);
-  // Clear any stale inspector immediately and show an explicit loading state; youtube stays
-  // null until the current request's metadata lands, so a stale video can never be enqueued.
-  stopPreview(); const request = metadataSession.begin(); previewSession.invalidate(); subtitleGuard.invalidate(); resetSourceSelection(); youtube = null; previewSession.setFailure(false); subtitleCues = []; selectedSubtitleCues.clear(); document.getElementById('subtitle-results')?.replaceChildren(); renderMetadata(); setInspectorLoading(true); updateControls(); showYoutubeStatus('Loading video…');
-  try { const metadata = await window.clipdockAPI.loadYoutube(url); if (metadataSession.isStale(request)) return; youtube = { ...metadata, thumbnailUrl: metadata.thumbnailUrl ?? posterDataUrl }; loadedLinks.set('youtube', url.trim()); resetSourceSelection(metadata.id); outputSession.select({ source: metadata.id }); setInspectorLoading(false); renderMetadata(); showYoutubeStatus('Choose a quality and download.'); }
-  catch (err) { if (metadataSession.isStale(request)) return; stopPreview(); youtube = null; setInspectorLoading(false); renderMetadata(); showYoutubeStatus((err as Error).message); }
-  finally { if (metadataSession.finish(request)) updateControls(); }
+  return searchSession.loadYoutube(url, posterDataUrl);
 }
-async function loadSocial(url = (document.getElementById('social-url') as HTMLInputElement | null)?.value ?? ''): Promise<void> {
-  if (searchBusy) { showYoutubeStatus('Wait for the current search to finish.'); return; }
-  if (!inspectorOpen) openInspectorForSelection(false);
-  const request = metadataSession.begin(); previewSession.invalidate(); social = null; socialPlatform = detectSocialPlatform(url); renderSocialPlatform(socialPlatform, socialPlatform ? 'loading' : 'invalid'); renderSocialMetadata(); setInspectorLoading(true); updateControls(); showYoutubeStatus('Loading public social video…');
-  try {
-    const metadata = await window.clipdockAPI.loadSocial(url);
-    if (metadataSession.isStale(request) || provider !== 'social') return;
-    social = metadata; loadedLinks.set('social', url.trim());
-    void window.clipdockAPI.loadSocialThumbnail?.(metadata.source).then(thumbnail => {
-      if (!thumbnail || metadataSession.isStale(request) || provider !== 'social' || social?.id !== metadata.id) return;
-      social = {...social, thumbnailDataUrl: thumbnail}; setInspectorPoster(thumbnail, social.title);
-    }).catch(() => { /* The metadata remains useful without an image. */ });
-    socialPlatform = metadata.platform; renderSocialPlatform(socialPlatform); setInspectorLoading(false); renderSocialMetadata(); showYoutubeStatus(`Detected ${socialPlatformLabel(metadata.platform)}. Choose a quality and download.`);
-  } catch (err) {
-    if (metadataSession.isStale(request)) return;
-    social = null; renderSocialPlatform(socialPlatform, socialPlatform ? 'invalid' : 'invalid'); setInspectorLoading(false); renderSocialMetadata(); showYoutubeStatus((err as Error).message);
-  } finally { if (metadataSession.finish(request)) updateControls(); }
+function loadSocial(url = (document.getElementById('social-url') as HTMLInputElement | null)?.value ?? ''): Promise<void> {
+  return searchSession.loadSocial(url);
 }
 
 function globalQueueStatusText(): string {
@@ -1982,7 +1910,7 @@ function scheduleQueueRender(immediate = false, item?: QueueItem): void {
     dirtyQueueProgress.clear();
     updateGlobalQueueStatus();
     const active = queue.find(candidate => candidate.queueId === downloadQueue.activeId);
-    if (active && !metadataSession.busy) showYoutubeStatus(active.message, active.percent, active.speedBytesPerSecond, active.etaSeconds);
+    if (active && !searchSession.view.metadataBusy) showYoutubeStatus(active.message, active.percent, active.speedBytesPerSecond, active.etaSeconds);
   }, 200);
 }
 function announceQueueStatus(item: QueueItem): void {
@@ -2160,12 +2088,6 @@ function renderQueue(): void {
   }
   restoreFocus(); updateGlobalQueueStatus(); renderCompletedDownloads(); updateControls(); renderSelectionToolbar();
 }
-async function loadStagedMetadata(stage: StagedSelection): Promise<YoutubeMetadata | PexelsAsset | SocialMetadata | PinterestMetadata> {
-  if (stage.provider === 'youtube') return window.clipdockAPI.loadYoutube(stage.source);
-  if (isStock(stage.provider)) return stockApi(stage.provider).load(stage.pexelsKind ?? 'video', Number(stage.resultId));
-  if (stage.provider === 'social') return window.clipdockAPI.loadSocial(stage.source);
-  return window.clipdockAPI.loadPinterest(stage.source);
-}
 function enqueueStagedSelection(stage: StagedSelection, metadata: QueueMetadata, mode: QueueInsertionMode = 'tail'): number {
   const choices = 'heights' in metadata ? sourceQualityChoices(stage.provider, metadata.heights) : undefined;
   const context = 'files' in metadata ? { files: metadata.files, kind: metadata.kind } : { choices };
@@ -2181,25 +2103,17 @@ function enqueueStagedSelection(stage: StagedSelection, metadata: QueueMetadata,
   const output = snapshotSession.output(undefined, context);
   return downloadQueue.add({ provider: stage.provider, output, metadata, source: stage.source, thumbnailDataUrl: stage.thumbnailDataUrl }, mode).added;
 }
-async function enqueueResultCard(key: string, selection: ResultSelection, mode: QueueInsertionMode): Promise<void> {
-  if (selectedQueueLoadBusy || searchBusy || metadataSession.busy || inlineActionBusyKeys.has(key)) return;
-  const stage = outputSession.stage(key, selection, false);
+async function enqueueResultCard(key: string, selection: ResultSelection | undefined, mode: QueueInsertionMode): Promise<void> {
+  const targetSelection = searchSession.selection(key) ?? selection;
+  if (!targetSelection || selectedQueueLoadBusy) return;
+  const stage = outputSession.stage(key, targetSelection, false);
   const queuedStage: StagedSelection = { ...stage, snapshot: cloneOutputDefaults(stage.snapshot), overrides: cloneOutputOverrides(stage.overrides) };
-  const request = metadataSession.begin();
-  inlineActionBusyKeys.add(key); updateControls(); updateInlineCardStates();
-  try {
-    const metadata = await loadStagedMetadata(queuedStage);
+  await searchSession.runCardMetadata(key, queuedStage, (metadata) => {
     const hadActive = downloadQueue.activeId !== null;
     const added = enqueueStagedSelection(queuedStage, metadata, mode);
-    if (metadataSession.isStale(request)) return;
-    if (added) showYoutubeStatus(mode === 'after-active' && hadActive ? 'Queued next without interrupting the active download.' : 'Queued from result card.');
-    else showYoutubeStatus('Already in downloads.');
-  } catch (error) {
-    if (metadataSession.isCurrent(request)) showYoutubeStatus(`${selection.title}: ${(error as Error).message}`);
-  } finally {
-    metadataSession.finish(request);
-    inlineActionBusyKeys.delete(key); updateControls(); updateInlineCardStates();
-  }
+    if (!added) return 'Already in downloads.';
+    return mode === 'after-active' && hadActive ? 'Queued next without interrupting the active download.' : 'Queued from result card.';
+  });
 }
 async function enqueueSelected(): Promise<void> {
   if (selectedQueueLoadBusy || !outputSession.stagedCount) return;
@@ -2208,7 +2122,7 @@ async function enqueueSelected(): Promise<void> {
   let added = 0; const failures: string[] = [];
   for (const stage of snapshot) {
     try {
-      const metadata = await loadStagedMetadata(stage);
+      const metadata = await searchSession.fetchStageMetadata(stage);
       added += enqueueStagedSelection(outputSession.staged.get(stage.key) ?? stage, metadata);
       outputSession.unstage(stage.key);
     } catch (error) { failures.push(`${stage.title}: ${(error as Error).message}`); }
@@ -2219,51 +2133,32 @@ async function enqueueSelected(): Promise<void> {
   renderSelectionToolbar(); renderSearchResults();
 }
 function enqueue(intent: DownloadIntent): void {
-  if (linkPending()) { showYoutubeStatus('Press Load to use this link.'); return; }
-  const metadata = isStock(provider) ? pexels : provider === 'social' ? social : provider === 'pinterest' ? pinterest : youtube;
+  const view = searchSession.view;
+  if (view.linkEdited) { showYoutubeStatus('Press Load to use this link.'); return; }
+  const metadata = isStock(view.provider) ? view.stock : view.provider === 'social' ? view.social : view.provider === 'pinterest' ? view.pinterest : view.youtube;
   if (!metadata) return;
   try {
-    const output = { ...detailOutput(), intent, ...(provider === 'youtube' ? { selectionPlan: currentSelectionPlan() } : {}) };
-    const result = downloadQueue.add({ provider, output, metadata, source: 'source' in metadata ? metadata.source : '', thumbnailDataUrl: outputSession.selected?.thumbnailDataUrl ?? null });
+    const output = { ...detailOutput(), intent, ...(view.provider === 'youtube' ? { selectionPlan: outputSession.range.plan } : {}) };
+    const result = downloadQueue.add({ provider: view.provider, output, metadata, source: 'source' in metadata ? metadata.source : '', thumbnailDataUrl: outputSession.selected?.thumbnailDataUrl ?? null });
     if (!result.added && result.duplicate) { showYoutubeStatus('Already in downloads.'); focusQueueItem(result.duplicate); }
   } catch (error) { showYoutubeStatus((error as Error).message); }
 }
 function handlePexelsEvent(event: PexelsEvent): void { downloadQueue.event('pexels', event); }
 function handlePixabayEvent(event: PexelsEvent): void { downloadQueue.event('pixabay', event); }
-function captureBrowserState(): BrowserState {
-  return { orientation, query: ($('youtube-search-input') as HTMLInputElement).value, youtubeSearch: searchPage, youtube, social, socialUrl: (document.getElementById('social-url') as HTMLInputElement | null)?.value ?? '', pinterest, pinterestUrl: (document.getElementById('pinterest-url') as HTMLInputElement | null)?.value ?? '', pinterestSearch, pexelsSearch: pexelsSearch, pexels };
-}
-function saveBrowserState(): void {
-  if (provider === 'youtube') youtubeState = captureBrowserState();
-  else if (provider === 'social') socialState = captureBrowserState();
-  else if (provider === 'pinterest') pinterestState = captureBrowserState();
-  else pexelsStates.set(`${provider}:${stockKind()}`, captureBrowserState());
-}
 function restoreBrowserState(): void {
-  const saved = provider === 'youtube' ? youtubeState : provider === 'social' ? socialState : provider === 'pinterest' ? pinterestState : pexelsStates.get(`${provider}:${stockKind()}`);
-  orientation = saved?.orientation ?? 'all';
+  const view = searchSession.view;
   renderOrientation();
-  searchPage = saved?.youtubeSearch ?? null; youtube = saved?.youtube ?? null; social = saved?.social ?? null; pinterest = saved?.pinterest ?? null; pinterestSearch = saved?.pinterestSearch ?? null; socialPlatform = social?.platform ?? detectSocialPlatform(saved?.socialUrl ?? ''); pexelsSearch = saved?.pexelsSearch ?? null; pexels = saved?.pexels ?? null;
-  ($('youtube-search-input') as HTMLInputElement).value = saved?.query ?? '';
-  const socialInput = document.getElementById('social-url') as HTMLInputElement | null; if (socialInput) socialInput.value = saved?.socialUrl ?? '';
-  const pinterestInput = document.getElementById('pinterest-url') as HTMLInputElement | null; if (pinterestInput) pinterestInput.value = saved?.pinterestUrl ?? '';
-  resetSourceSelection(youtube?.id ?? '');
-  $('pexels-attribution').classList.toggle('hidden', !pexels);
+  ($('youtube-search-input') as HTMLInputElement).value = view.query;
+  const socialInput = document.getElementById('social-url') as HTMLInputElement | null; if (socialInput) socialInput.value = view.socialUrl;
+  const pinterestInput = document.getElementById('pinterest-url') as HTMLInputElement | null; if (pinterestInput) pinterestInput.value = view.pinterestUrl;
+  outputSession.setSource(view.provider === 'youtube' ? view.youtube : null);
+  $('pexels-attribution').classList.toggle('hidden', !view.stock);
   setInspectorLoading(false); renderMediaMode(); renderSearchResults();
-  if (isStock(provider)) renderPexelsMetadata(); else if (provider === 'social') { renderSocialPlatform(socialPlatform); renderSocialMetadata(); } else if (provider === 'pinterest') renderPinterestMetadata(); else renderMetadata();
+  if (isStock(view.provider)) renderPexelsMetadata(); else if (view.provider === 'social') { renderSocialPlatform(view.socialPlatform); renderSocialMetadata(); } else if (view.provider === 'pinterest') renderPinterestMetadata(); else renderMetadata();
   applyDetailOutput();
   updateControls();
 }
-function setProvider(next: Provider): void {
-  if (provider === next) return;
-  cancelPendingYoutubeSearch();
-  if (inspectorOpen) setInspectorOpen(false);
-  saveBrowserState();
-  writePreference('source', next);
-  if (isStock(provider)) void stockApi(provider).cancelRequests();
-  metadataSession.reset(); searchGuard.invalidate(); subtitleGuard.invalidate(); searchBusy = false;
-  provider = next; searchError = null;
-  if (isStock(next)) lastStock = next;
+function paintProviderChrome(next: Provider): void {
   for (const [id, value] of [['provider-youtube', 'youtube'], ['provider-pinterest', 'pinterest'], ['provider-pexels', 'pexels'], ['provider-social', 'social']] as const) { const button = document.getElementById(id) as HTMLButtonElement | null; if (!button) continue; const selected = value === 'pexels' ? isStock(next) : next === value; button.setAttribute('aria-pressed', String(selected)); button.tabIndex = selected ? 0 : -1; }
   $('pexels-kind-switch').classList.toggle('hidden', next !== 'pexels');
   $('stock-source-switch').classList.toggle('hidden', !isStock(next));
@@ -2279,58 +2174,24 @@ function setProvider(next: Provider): void {
   if (isStock(next)) { setOptionalText('stock-credit-lead', next === 'pixabay' ? 'Results from' : 'Media provided by'); setOptionalText('pexels-link', stockLabel(next)); }
   ($('youtube-search-input') as HTMLInputElement).placeholder = isStock(next) ? `Search ${stockLabel(next)}` : next === 'pinterest' ? 'Search Pinterest or paste a Pin URL' : 'Search permitted sources';
   $('metadata-verified').textContent = isStock(next) ? stockLabel(next) : next === 'social' ? 'Social' : next === 'pinterest' ? 'Pinterest' : 'Verified metadata';
-  outputSession.select({ provider: next, kind: stockKind() });
-  restoreBrowserState();
-  renderSelectionToolbar();
+}
+function setProvider(next: Provider): void {
+  if (searchSession.view.provider === next) return;
+  searchSession.setProvider(next, {
+    query: ($('youtube-search-input') as HTMLInputElement).value,
+    socialUrl: (document.getElementById('social-url') as HTMLInputElement | null)?.value ?? '',
+    pinterestUrl: (document.getElementById('pinterest-url') as HTMLInputElement | null)?.value ?? '',
+  });
 }
 function setPexelsKind(next: PexelsKind): void {
-  if (pexelsKind === next) return;
-  saveBrowserState();
-  pexelsKind = next; searchError = null;
-  metadataSession.reset(); searchGuard.invalidate(); searchBusy = false;
-  $('pexels-photo-kind').setAttribute('aria-pressed', String(next === 'photo'));
-  $('pexels-video-kind').setAttribute('aria-pressed', String(next === 'video'));
-  outputSession.select({ provider, kind: next });
-  void window.clipdockAPI.cancelPexelsRequests();
-  restoreBrowserState();
-}
-async function retainPexelsConnection(error: string, source: StockProvider = 'pexels'): Promise<void> {
-  let status: PexelsConnectionStatus | null = null;
-  try { status = await stockApi(source).status(); stockConnected[source] = status.connected; } catch { /* Keep the last known state. */ }
-  stockConnecting[source] = false;
-  renderPexelsConnection(status, error, source);
-  if (error) setPexelsSetupOpen(true, source);
+  searchSession.setPexelsKind(next, ($('youtube-search-input') as HTMLInputElement).value);
 }
 async function connectPexels(source: StockProvider = 'pexels'): Promise<void> {
   const input = $(`${source}-api-key`) as HTMLInputElement; const key = input.value;
-  stockConnecting[source] = true; renderPexelsConnection(null, '', source);
-  try {
-    const status = await stockApi(source).set(key);
-    input.value = ''; stockConnected[source] = status.connected; stockConnecting[source] = false; renderPexelsConnection(status, '', source);
-    // Connected: collapse setup and return focus to its still-visible summary.
-    if (status.connected) { setPexelsSetupOpen(false, source); ($(`${source}-setup-summary`) as HTMLElement).focus(); }
-  } catch {
-    input.value = '';
-    await retainPexelsConnection(`The new ${stockLabel(source)} API key was rejected. Your existing connection was kept.`, source);
-  }
-}
-function clearPexelsState(source: StockProvider = 'pexels'): void {
-  for (const key of [...pexelsStates.keys()]) if (key.startsWith(`${source}:`)) pexelsStates.delete(key);
-  outputSession.select({ clear: source });
-  if (provider === source) { pexels = null; pexelsSearch = null; metadataSession.reset(); searchGuard.invalidate(); searchBusy = false; restoreBrowserState(); }
+  await searchSession.connectStock(source, key);
 }
 async function disconnectPexels(source: StockProvider = 'pexels'): Promise<void> {
-  stockConnecting[source] = true; renderPexelsConnection(null, '', source);
-  try {
-    const status = await stockApi(source).clear();
-    stockConnected[source] = status.connected; stockConnecting[source] = false;
-    if (!status.connected) clearPexelsState(source);
-    renderPexelsConnection(status, '', source);
-    // Disconnected: setup is required again, so keep the disclosure open.
-    if (!status.connected) setPexelsSetupOpen(true, source);
-  } catch {
-    await retainPexelsConnection(`Could not disconnect ${stockLabel(source)}. The saved credential was not removed.`, source);
-  }
+  await searchSession.disconnectStock(source);
 }
 function handleYoutubeEvent(event: YoutubeEvent): void { downloadQueue.event('youtube', event); }
 function handleSocialEvent(event: SocialEvent): void { downloadQueue.event('social', event); }
@@ -2365,10 +2226,17 @@ function openHistoryActions(menu: HTMLElement, trigger: HTMLButtonElement): void
   trigger.setAttribute('aria-expanded', 'true');
   (menu.querySelector('button') as HTMLButtonElement | null)?.focus();
 }
-async function useHistoryRecord(record: HistoryRecord, placement?: TimelinePlacement): Promise<void> {
+function resolveHistoryRecord(recordOrId: HistoryRecord | string): Readonly<HistoryRecord> | undefined {
+  return typeof recordOrId === 'string'
+    ? historySession.record(recordOrId)
+    : historySession.record(recordOrId.id) ?? recordOrId;
+}
+async function useHistoryRecord(recordOrId: HistoryRecord | string, placement?: TimelinePlacement): Promise<void> {
+  const record = resolveHistoryRecord(recordOrId);
+  if (!record) return;
   const reason = hostActionReason(placement ? 'timeline' : 'import');
   if (reason) { showActionResult(reason, false); return; }
-  const card = await window.clipdockAPI.historyReuse(record.id);
+  const card = await historySession.reuse(record.id);
   if (!card) { showActionResult(`${record.fileName} is missing. Relink it first.`); return; }
   const bin = outputSession.defaults.targetBin;
   const result = placement
@@ -2376,11 +2244,10 @@ async function useHistoryRecord(record: HistoryRecord, placement?: TimelinePlace
     : await window.clipdockAPI.importToMediaPool(card.cardId, bin);
   showActionResult(result.message, result.ok);
 }
-function invalidateDeletedCards(cardIds: string[] = []): void { downloadQueue.invalidateCards(cardIds); }
 function paintHistoryPreparation(id: string): void {
   const view = historyPreparationViews.get(id);
   if (!view) return;
-  const run = historyPreparations.get(id);
+  const run = historySession.getPreparation(id);
   view.badge.textContent = run ? `Converting…${run.percent === null ? '' : ` ${Math.round(run.percent)}%`}` : 'Not converted';
   const label = run ? 'Cancel' : 'Retry conversion';
   view.label.textContent = label;
@@ -2388,60 +2255,22 @@ function paintHistoryPreparation(id: string): void {
   view.control.setAttribute('aria-label', `${label}: ${view.fileName}`);
   view.control.disabled = run?.cancelling === true;
 }
-async function retryHistoryPreparation(record: HistoryRecord): Promise<void> {
-  const run = historyPreparations.get(record.id);
-  if (run) {
-    if (run.cancelling) return;
-    run.cancelling = true; paintHistoryPreparation(record.id);
-    try {
-      const cancelled = await window.clipdockAPI.historyCancelPreparation(record.id);
-      if (run.restored) { if (cancelled) showActionResult('Conversion cancelled.'); await refreshHistory(); }
-    }
-    catch (error) { run.cancelling = false; paintHistoryPreparation(record.id); showActionResult(error instanceof Error ? error.message : String(error), false); }
-    return;
-  }
-  historyPreparations.set(record.id, { percent: null, cancelling: false }); paintHistoryPreparation(record.id);
+async function historyAction(recordOrId: HistoryRecord | string, action: string): Promise<void> {
   try {
-    const result = await window.clipdockAPI.historyRetryPreparation(record.id);
-    if (result.cancelled) showActionResult('Conversion cancelled.');
-    else { forgetHistoryThumbnail(record.id); showActionResult(`Converted to ${profileLabel(result.profile)}.${result.originalKept ? ' The original was kept because it is in use.' : ''}`, true); }
-  } catch (error) {
-    const message = typeof (error as { message?: unknown })?.message === 'string' ? (error as { message: string }).message : String(error);
-    showActionResult(`${message} The original is still in History.`, false);
-  } finally {
-    historyPreparations.delete(record.id); paintHistoryPreparation(record.id);
-    await refreshHistory();
-  }
-}
-
-async function deleteHistoryRecord(id: string): ReturnType<Window['clipdockAPI']['historyDelete']> {
-  const result = await window.clipdockAPI.historyDelete(id);
-  if (result.removed) {
-    forgetHistoryThumbnail(id);
-    historyRecords = historyRecords.filter(item => item.id !== id);
-    selectedHistoryIds.delete(id);
-  }
-  invalidateDeletedCards(result.removedCardIds);
-  return result;
-}
-async function historyAction(record: HistoryRecord, action: string): Promise<void> {
-  try {
-    if (action === 'reuse') await useHistoryRecord(record);
-    else if (action === 'playhead' || action === 'end') await useHistoryRecord(record, action);
+    const record = resolveHistoryRecord(recordOrId);
+    if (!record) return;
+    if (action === 'reuse') await useHistoryRecord(record.id);
+    else if (action === 'playhead' || action === 'end') await useHistoryRecord(record.id, action);
     else if (action === 'delete') {
-      clearHistoryDeleteResult();
-      if (!window.confirm(`Remove ${record.fileName} from history? A ClipDock-managed file is deleted only when it is safe and no other record uses it.${record.sentToResolve ? resolveOfflineWarning : ''}`)) return;
-      const result = await deleteHistoryRecord(record.id);
-      const outcome = result.deleted
-        ? result.removed ? 'Removed from history and deleted the managed file.' : 'The managed file was deleted. The history entry was kept.'
-        : result.removed ? 'Removed from history. The file was kept.' : 'Nothing was removed. The file was kept.';
-      const message = [result.historyWriteFailed ? 'File deleted, but download history could not be updated.' : outcome, result.warning].filter(Boolean).join(' ');
-      showActionResult(message, result.deleted && result.removed && !result.historyWriteFailed && !result.warning);
-    } else if (action === 'reveal') await window.clipdockAPI.historyReveal(record.id);
-    else if (action === 'reveal-subtitle') await window.clipdockAPI.historyRevealSubtitle(record.id);
-    else if (action === 'source') await window.clipdockAPI.historySource(record.id);
-    else if (action === 'copy') await window.clipdockAPI.historyCopy(record.id);
-    else if (action === 'relink') { if (await window.clipdockAPI.historyRelink(record.id)) forgetHistoryThumbnail(record.id); }
+      historySession.clearDeleteResult();
+      const current = resolveHistoryRecord(recordOrId);
+      if (!current) return;
+      if (!window.confirm(`Remove ${current.fileName} from history? A ClipDock-managed file is deleted only when it is safe and no other record uses it.${current.sentToResolve ? resolveOfflineWarning : ''}`)) return;
+      const outcome = await historySession.deleteSingle(current.id);
+      showActionResult(outcome.message, outcome.ok);
+    } else if (action === 'reveal' || action === 'reveal-subtitle' || action === 'source' || action === 'copy' || action === 'relink') {
+      await historySession.performAction(record.id, action);
+    }
   } catch (err) {
     showActionResult((err as Error).message);
   } finally {
@@ -2449,20 +2278,8 @@ async function historyAction(record: HistoryRecord, action: string): Promise<voi
     await refreshHistory();
   }
 }
-// ---- History library: search/filter/batch/drag ------------------------------------
-// Searchable projection: trimmed, case-insensitive match across title, fileName,
-// provider label/raw provider, source, assetId, and creator (when present).
-function historySearchText(record: HistoryRecord): string {
-  return [record.title, record.fileName, providerLabel(record.provider), record.provider, record.source, record.assetId ?? '', record.creator ?? ''].filter(Boolean).join(' ').toLocaleLowerCase();
-}
 function filterHistoryRecords(records: HistoryRecord[], query: string, providerFilter: HistoryProviderFilter, availabilityFilter: HistoryAvailabilityFilter): HistoryRecord[] {
-  const needle = query.trim().toLocaleLowerCase();
-  return records.filter((record) => {
-    if (providerFilter !== 'all' && record.provider !== providerFilter) return false;
-    if (availabilityFilter === 'available' && !record.available) return false;
-    if (availabilityFilter === 'missing' && record.available) return false;
-    return !needle || historySearchText(record).includes(needle);
-  });
+  return filterHistoryRecordsFromSession(records, query, providerFilter, availabilityFilter);
 }
 // The visible native controls are the single source of truth for filters; unknown
 // values (fixtures/older markup) fall back to the all/unfiltered state.
@@ -2476,79 +2293,32 @@ function historyFilters(): { query: string; provider: HistoryProviderFilter; ava
     availability: availabilityRaw === 'available' || availabilityRaw === 'missing' ? availabilityRaw : 'all',
   };
 }
-function historyStatusCopy(total: number, matches: number, visible: number): string {
-  if (total === 0) return 'No downloads in history yet.';
-  if (matches === 0) return 'No history entries match the current search or filters.';
-  return `Showing ${visible} of ${matches} download${matches === 1 ? '' : 's'}.`;
-}
-function historyFileSignature(records: HistoryRecord[]): string {
-  return JSON.stringify(records.map(record => [record.id, record.fileName, record.bytes, record.profile, record.available, record.sentToResolve, record.cardId, record.subtitle?.fileName, record.subtitle?.bytes, record.subtitle?.available]));
-}
 async function refreshHistory(periodic = false): Promise<void> {
-  const request = historyGuard.next();
-  if (!periodic) {
-    historyStatusOverride = 'Loading history…';
-    historyDeleteResult = null;
-    document.getElementById('history-list')?.setAttribute?.('data-loading', 'true');
-    const empty = document.getElementById('history-empty-state');
-    if (empty) { empty.setAttribute('data-loading', 'true'); empty.hidden = true; empty.classList.add('hidden'); empty.setAttribute('aria-hidden', 'true'); }
-    renderHistoryStatus();
-  }
-  try {
-    const records = await window.clipdockAPI.historyList();
-    if (historyGuard.isStale(request)) return;
-    const retained = new Set(records.map(record => record.id));
-    for (const id of new Set([...historyThumbnailCache.keys(), ...historyThumbnailRequests.keys()])) if (!retained.has(id)) forgetHistoryThumbnail(id);
-    for (const [id, run] of historyPreparations) if (run.restored && !records.some(record => record.id === id && record.preparing)) historyPreparations.delete(id);
-    for (const record of records) if (record.preparing && !historyPreparations.has(record.id)) historyPreparations.set(record.id, { percent: null, cancelling: false, restored: true });
-    historyRecords = records;
-    historyStatusOverride = null;
-    document.getElementById('history-list')?.removeAttribute?.('data-loading');
-    document.getElementById('history-empty-state')?.removeAttribute?.('data-loading');
-    if (periodic && renderedHistoryFiles === historyFileSignature(records)) {
-      for (const id of historyPreparationViews.keys()) paintHistoryPreparation(id);
-      renderHistoryStatus();
-    } else renderHistory();
-  } catch (err) {
-    if (historyGuard.isStale(request)) return;
-    historyStatusOverride = (err as Error).message;
-    if (!periodic) historyDeleteResult = null;
-    document.getElementById('history-list')?.removeAttribute?.('data-loading');
-    document.getElementById('history-empty-state')?.removeAttribute?.('data-loading');
-    if (periodic) renderHistoryStatus(); else renderHistory();
-  }
+  await historySession.refresh(periodic);
 }
 async function clearHistory(): Promise<void> {
-  clearHistoryDeleteResult();
+  historySession.clearDeleteResult();
   if (!window.confirm('Clear all History entries and thumbnails? Downloaded files will be kept.')) return;
-  try {
-    const count = await window.clipdockAPI.historyClear();
-    historyThumbnailCache.clear(); historyThumbnailRequests.clear(); historyRecords = [];
-    showActionResult(`Cleared ${count} history ${count === 1 ? 'entry' : 'entries'}. Downloaded files were kept.`, true);
-  } catch (error) { showActionResult((error as Error).message); }
-  await refreshHistory();
+  await historySession.clearAll();
 }
 function updateHistorySelection(): void {
-  const previousCount = selectedHistoryIds.size;
-  const retained = new Set(historyRecords.map(record => record.id));
-  for (const id of selectedHistoryIds) if (!retained.has(id)) selectedHistoryIds.delete(id);
-  if (historySelectionAnchor && !retained.has(historySelectionAnchor)) historySelectionAnchor = null;
-  if (selectedHistoryIds.size !== previousCount) clearHistoryDeleteResult();
-  const count = selectedHistoryIds.size;
+  const view = historySession.view;
+  const count = view.selectedCount;
+  const busy = view.deleteBusy;
   document.getElementById('history-list')?.classList.toggle('selecting', count > 0);
   setOptionalText('history-selection-count', `${count} selected`);
-  for (const [id, view] of historySelectionViews) {
-    view.checkbox.checked = selectedHistoryIds.has(id);
-    view.checkbox.disabled = historyDeleteBusy;
-    view.row.classList.toggle('selected', view.checkbox.checked);
+  for (const [id, entry] of historySelectionViews) {
+    entry.checkbox.checked = historySession.isSelected(id);
+    entry.checkbox.disabled = busy;
+    entry.row.classList.toggle('selected', entry.checkbox.checked);
   }
   const all = document.getElementById('history-select-all') as HTMLInputElement | null;
   const visibleIds = [...historySelectionViews.keys()];
-  const selectedVisible = visibleIds.filter(id => selectedHistoryIds.has(id)).length;
+  const selectedVisible = visibleIds.filter(id => historySession.isSelected(id)).length;
   if (all) {
     all.checked = visibleIds.length > 0 && selectedVisible === visibleIds.length;
     all.indeterminate = selectedVisible > 0 && selectedVisible < visibleIds.length;
-    all.disabled = historyDeleteBusy || visibleIds.length === 0;
+    all.disabled = busy || visibleIds.length === 0;
   }
   const bar = document.getElementById('history-selection-bar');
   if (bar) { bar.hidden = count === 0; bar.classList.toggle('hidden', count === 0); }
@@ -2556,107 +2326,61 @@ function updateHistorySelection(): void {
   if (actions) { actions.hidden = count > 0; actions.classList.toggle('hidden', count > 0); }
   for (const id of ['history-delete-selected-btn', 'history-clear-selection-btn']) {
     const control = document.getElementById(id) as HTMLButtonElement | null;
-    if (control) control.disabled = historyDeleteBusy || count === 0;
+    if (control) control.disabled = busy || count === 0;
   }
 }
 function clearHistorySelection(): void {
   const bar = document.getElementById('history-selection-bar');
   const restoreFocus = bar && isWithin(document.activeElement, bar);
-  selectedHistoryIds.clear(); historySelectionAnchor = null; clearHistoryDeleteResult(); updateHistorySelection();
+  historySession.clearSelection();
   if (restoreFocus) focusHistorySelectionControl();
 }
-function toggleHistorySelection(id: string, selected: boolean, range: boolean): void {
-  const ids = [...historySelectionViews.keys()];
-  const anchor = historySelectionAnchor ? ids.indexOf(historySelectionAnchor) : -1;
-  const target = ids.indexOf(id);
-  if (target < 0 || historyDeleteBusy) return;
-  const affected = range && anchor >= 0 ? ids.slice(Math.min(anchor, target), Math.max(anchor, target) + 1) : [id];
-  for (const recordId of affected) { if (selected) selectedHistoryIds.add(recordId); else selectedHistoryIds.delete(recordId); }
-  historySelectionAnchor = id; clearHistoryDeleteResult(); updateHistorySelection();
-}
 function openHistoryDeleteDialog(): void {
-  if (currentSurface !== 'library' || historyDeleteBusy) return;
-  const records = historyRecords.filter(record => selectedHistoryIds.has(record.id));
-  if (!records.length) return;
-  clearHistoryDeleteResult();
-  historyDeleteIds = records.map(record => record.id);
-  const available = records.filter(record => record.available);
-  const missing = records.length - available.length;
-  const known = available.filter(record => record.bytes > 0);
-  const bytes = known.reduce((total, record) => total + record.bytes + (record.subtitle?.bytes ?? 0), 0);
-  const size = known.length ? ` (${formatBytes(bytes)}${known.length < available.length ? ' known size' : ''})` : '';
-  const filesCopy = available.length ? ` Up to ${available.length} available file${available.length === 1 ? '' : 's'}${size} may be deleted from disk.` : '';
-  const missingCopy = missing ? ` ${missing} missing entr${missing === 1 ? 'y will' : 'ies will'} only be removed from History.` : '';
-  const sentCount = records.filter(record => record.sentToResolve).length;
-  const sentCopy = sentCount === 1 ? ' 1 of these was sent to DaVinci Resolve. Deleting its file takes that clip offline there.'
-    : sentCount ? ` ${sentCount} of these were sent to DaVinci Resolve. Deleting their files takes those clips offline there.` : '';
-  setOptionalText('history-delete-summary', `Remove ${records.length} History entr${records.length === 1 ? 'y' : 'ies'}?${filesCopy}${missingCopy}${sentCopy}`);
+  if (currentSurface !== 'library') return;
+  const plan = historySession.planBulkDelete();
+  if (!plan) return;
+  setOptionalText('history-delete-summary', plan.summaryText);
   const titles = $('history-delete-titles'); titles.replaceChildren();
-  for (const record of records.slice(0, 5)) { const item = document.createElement('li'); item.textContent = record.title; titles.append(item); }
-  if (records.length > 5) { const more = document.createElement('li'); more.textContent = `and ${records.length - 5} more`; titles.append(more); }
-  setOptionalText('history-delete-confirm', available.length ? 'Delete files' : 'Remove entries');
+  for (const title of plan.titles) { const item = document.createElement('li'); item.textContent = title; titles.append(item); }
+  if (plan.remainingTitleCount > 0) { const more = document.createElement('li'); more.textContent = `and ${plan.remainingTitleCount} more`; titles.append(more); }
+  setOptionalText('history-delete-confirm', plan.confirmLabel);
   (document.getElementById('history-delete-dialog') as HTMLDialogElement).showModal();
   document.getElementById('history-delete-cancel')?.focus();
 }
 function focusHistorySelectionControl(): void {
-  const control = document.getElementById(selectedHistoryIds.size ? 'history-delete-selected-btn' : 'history-select-all') as HTMLButtonElement | HTMLInputElement | null;
+  const control = document.getElementById(historySession.view.selectedCount ? 'history-delete-selected-btn' : 'history-select-all') as HTMLButtonElement | HTMLInputElement | null;
   (control?.disabled ? document.getElementById('history-search-input') : control)?.focus();
 }
 function closeHistoryDeleteDialog(): void {
   (document.getElementById('history-delete-dialog') as HTMLDialogElement | null)?.close();
-  historyDeleteIds = [];
+  historySession.cancelBulkDelete();
   focusHistorySelectionControl();
 }
 async function deleteSelectedHistory(): Promise<void> {
   const dialog = document.getElementById('history-delete-dialog') as HTMLDialogElement | null;
-  if (!dialog?.open || historyDeleteBusy || currentSurface !== 'library') return;
-  const ids = historyDeleteIds.filter(id => historyRecords.some(record => record.id === id));
-  historyDeleteBusy = true; updateHistorySelection();
+  if (!dialog?.open || historySession.view.deleteBusy || currentSurface !== 'library') return;
   const confirm = document.getElementById('history-delete-confirm') as HTMLButtonElement;
   const cancel = document.getElementById('history-delete-cancel') as HTMLButtonElement;
   confirm.disabled = true; cancel.disabled = true; confirm.textContent = 'Deleting…';
-  let deleted = 0, removed = 0, failed = 0, warnings = 0, firstReason = '', firstWarning = '';
-  for (const id of ids) {
-    try {
-      const result = await deleteHistoryRecord(id);
-      if (result.deleted) deleted += 1;
-      else if (result.removed) removed += 1;
-      else { failed += 1; firstReason ||= result.warning || 'The file could not be deleted safely.'; }
-      const warning = [result.historyWriteFailed ? 'Download history could not be updated.' : '', result.warning || (result.deleted && !result.removed ? 'The file was deleted, but its history entry was kept.' : '')].filter(Boolean).join(' ');
-      if ((result.deleted || result.removed) && warning) { warnings += 1; firstWarning ||= warning; }
-    } catch (error) { failed += 1; firstReason ||= (error as Error).message; }
+  try {
+    await historySession.executeBulkDelete();
+  } finally {
+    confirm.disabled = false; cancel.disabled = false; confirm.textContent = 'Delete files';
+    closeHistoryDeleteDialog();
   }
-  let message = [deleted || !removed ? `${deleted} deleted` : '', removed ? `${removed} removed from History` : '', failed ? `${failed} failed: ${firstReason}` : ''].filter(Boolean).join(', ');
-  if (warnings) message += ` (${warnings} with a warning: ${firstWarning.replace(/\.$/, '')})`;
-  if (!/[.!?]$/.test(message)) message += '.';
-  const ok = failed === 0 && warnings === 0;
-  showActionResult(message, ok);
-  await refreshHistory();
-  historyDeleteBusy = false; confirm.disabled = false; cancel.disabled = false; confirm.textContent = 'Delete files';
-  if (historyStatusOverride === null) historyDeleteResult = { message, ok };
-  renderHistoryStatus(); updateHistorySelection(); closeHistoryDeleteDialog();
 }
-function clearHistoryDeleteResult(): void { historyDeleteResult = null; renderHistoryStatus(); }
 function renderHistoryStatus(): void {
   const status = document.getElementById('history-status'); if (!status) return;
-  const filters = historyFilters();
-  const matches = filterHistoryRecords(historyRecords, filters.query, filters.provider, filters.availability);
-  status.textContent = historyDeleteResult?.message ?? historyStatusOverride ?? historyStatusCopy(historyRecords.length, matches.length, Math.min(matches.length, historyVisibleCount));
-  status.classList.toggle('err', historyDeleteResult ? !historyDeleteResult.ok : historyStatusOverride !== null && historyStatusOverride !== 'Loading history…');
+  const { status: view } = historySession.view;
+  status.textContent = view.text;
+  status.classList.toggle('err', view.error);
 }
 function changeHistoryFilters(): void {
-  historyVisibleCount = HISTORY_BATCH_SIZE;
-  const filters = historyFilters();
-  const visible = new Set(filterHistoryRecords(historyRecords, filters.query, filters.provider, filters.availability).slice(0, historyVisibleCount).map(record => record.id));
-  for (const id of selectedHistoryIds) if (!visible.has(id)) selectedHistoryIds.delete(id);
-  if (historySelectionAnchor && !visible.has(historySelectionAnchor)) historySelectionAnchor = null;
-  clearHistoryDeleteResult(); renderHistory();
+  historySession.setFilters(historyFilters());
 }
 function wireHistoryControls(): void {
   document.getElementById('history-select-all')?.addEventListener('change', (event) => {
-    const checked = (event.target as HTMLInputElement).checked;
-    for (const id of historySelectionViews.keys()) { if (checked) selectedHistoryIds.add(id); else selectedHistoryIds.delete(id); }
-    historySelectionAnchor = null; clearHistoryDeleteResult(); updateHistorySelection();
+    historySession.selectAllVisible((event.target as HTMLInputElement).checked);
   });
   document.getElementById('history-clear-selection-btn')?.addEventListener('click', clearHistorySelection);
   document.getElementById('history-delete-selected-btn')?.addEventListener('click', openHistoryDeleteDialog);
@@ -2664,13 +2388,13 @@ function wireHistoryControls(): void {
   document.getElementById('history-delete-confirm')?.addEventListener('click', () => { void deleteSelectedHistory(); });
   document.getElementById('history-delete-dialog')?.addEventListener('cancel', event => {
     event.preventDefault();
-    if (!historyDeleteBusy) { closeHistoryDeleteDialog(); clearHistorySelection(); }
+    if (!historySession.view.deleteBusy) { closeHistoryDeleteDialog(); clearHistorySelection(); }
   });
   document.getElementById('history-clear-btn')?.addEventListener('click', () => { void clearHistory(); });
   document.getElementById('history-search-input')?.addEventListener('input', changeHistoryFilters);
   document.getElementById('history-provider-filter')?.addEventListener('change', changeHistoryFilters);
   document.getElementById('history-availability-filter')?.addEventListener('change', changeHistoryFilters);
-  document.getElementById('history-show-more')?.addEventListener('click', () => { historyVisibleCount += HISTORY_BATCH_SIZE; renderHistory(); });
+  document.getElementById('history-show-more')?.addEventListener('click', () => { historySession.showMore(); });
   document.getElementById('history-refresh-btn')?.addEventListener('click', () => { void refreshHistory(); });
   for (const [groupId, selectId] of [['history-provider-chips', 'history-provider-filter'], ['history-availability-chips', 'history-availability-filter']] as const) {
     for (const chip of Array.from(document.getElementById(groupId)?.children ?? []) as HTMLButtonElement[]) {
@@ -2682,43 +2406,40 @@ function wireHistoryControls(): void {
   }
 }
 function renderHistoryChips(): void {
-  for (const [groupId, selectId] of [['history-provider-chips', 'history-provider-filter'], ['history-availability-chips', 'history-availability-filter']] as const) {
-    const value = (document.getElementById(selectId) as HTMLSelectElement | null)?.value || 'all';
+  const { filters } = historySession.view;
+  for (const [groupId, value] of [['history-provider-chips', filters.provider], ['history-availability-chips', filters.availability]] as const) {
     for (const chip of Array.from(document.getElementById(groupId)?.children ?? []) as HTMLElement[]) chip.setAttribute('aria-pressed', String((chip.dataset?.value ?? 'all') === value));
   }
 }
 async function renderHistory(): Promise<void> {
   const list = $('history-list');
-  renderedHistoryFiles = historyFileSignature(historyRecords);
   const showMore = document.getElementById('history-show-more') as HTMLButtonElement | null;
   const historyEmpty = document.getElementById('history-empty-state');
-  const filters = historyFilters();
-  const matches = filterHistoryRecords(historyRecords, filters.query, filters.provider, filters.availability);
-  const visible = matches.slice(0, historyVisibleCount);
+  const view = historySession.view;
   closeHistoryActions();
   const restoreFocus = captureListFocus(list, 'recordId');
   list.replaceChildren(); historyHostRefreshers = []; historySelectionViews.clear(); historyPreparationViews.clear(); renderHistoryChips();
   renderHistoryStatus();
-  if (showMore) showMore.classList.toggle('hidden', visible.length >= matches.length);
+  if (showMore) showMore.classList.toggle('hidden', !view.hasMore);
   if (historyEmpty) {
-    const shouldShow = historyStatusOverride === null && matches.length === 0;
-    historyEmpty.classList.toggle('hidden', !shouldShow);
-    (historyEmpty as HTMLElement).hidden = !shouldShow;
-    historyEmpty.setAttribute('aria-hidden', String(!shouldShow));
+    historyEmpty.classList.toggle('hidden', !view.showEmpty);
+    (historyEmpty as HTMLElement).hidden = !view.showEmpty;
+    historyEmpty.setAttribute('aria-hidden', String(!view.showEmpty));
   }
-  for (const record of visible) {
+  for (const record of view.visible) {
+    const recordId = record.id;
     const source = providerLabel(record.provider);
     const availability = record.available ? 'Available' : 'Missing';
-    const row = document.createElement('div'); row.className = 'history-row ledger-row history-operation-row'; row.dataset.recordId = record.id; row.dataset.provider = record.provider; row.dataset.state = record.available ? 'available' : 'missing'; row.tabIndex = 0;
+    const row = document.createElement('div'); row.className = 'history-row ledger-row history-operation-row'; row.dataset.recordId = recordId; row.dataset.provider = record.provider; row.dataset.state = record.available ? 'available' : 'missing'; row.tabIndex = 0;
     const summary = document.createElement('span'); summary.className = 'history-summary history-source'; summary.dataset.field = 'history-ledger'; summary.textContent = `Source: ${source} · Title: ${record.title} · File: ${record.fileName} · Size: ${formatBytes(record.bytes)} · Status: ${availability}${record.project ? ` · Project: ${record.project}` : ''}`;
-    const cardId = record.cardId;
-    if (record.available && cardId) row.addEventListener('dragstart', (event) => { if (row.draggable) { startCardDrag(event, cardId); record.sentToResolve = true; } else event.preventDefault(); });
+    if (record.available && record.cardId) row.addEventListener('dragstart', (event) => { const current = historySession.record(recordId); if (row.draggable && current?.available && current.cardId) { startCardDrag(event, current.cardId); historySession.markSentToResolve(recordId); } else event.preventDefault(); });
     const dragHint = document.createElement('span');
     const summaryText = summary.textContent;
     const refreshDrag = (): void => {
+      const current = historySession.record(recordId) ?? record;
       const hostDragReason = hostActionReason('drag');
-      const canDrag = record.available && !!cardId && !hostDragReason;
-      const reason = !record.available ? 'This file is missing. Relink it from the More menu to drag it to Resolve.' : !cardId ? 'This file is not ready to drag yet. Use the More menu to hand it off to Resolve.' : hostDragReason;
+      const canDrag = current.available && !!current.cardId && !hostDragReason;
+      const reason = !current.available ? 'This file is missing. Relink it from the More menu to drag it to Resolve.' : !current.cardId ? 'This file is not ready to drag yet. Use the More menu to hand it off to Resolve.' : hostDragReason;
       row.draggable = canDrag;
       row.setAttribute('aria-label', summaryText + (canDrag ? ' Drag to Resolve.' : reason ? ` ${reason}` : ''));
       row.title = reason ?? '';
@@ -2728,7 +2449,7 @@ async function renderHistory(): Promise<void> {
     summary.append(dragHint); historyHostRefreshers.push(refreshDrag); refreshDrag();
     const more = button('More', () => openHistoryActions(menu, more)); more.className = 'history-actions'; more.setAttribute('aria-label', `Actions for ${record.fileName}`); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
     const menu = document.createElement('div'); menu.className = 'history-menu hidden operation-actions'; menu.setAttribute('role', 'menu'); menu.title = '';
-    menu.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeHistoryActions(true); if (currentSurface === 'library' && selectedHistoryIds.size) clearHistorySelection(); return; } if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return; const items = (Array.from(menu.children) as HTMLButtonElement[]).filter((item) => !item.disabled); if (!items.length) return; const current = items.indexOf(document.activeElement as HTMLButtonElement); const target = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : event.key === 'ArrowDown' ? (current + 1) % items.length : (current - 1 + items.length) % items.length; event.preventDefault(); items[target].focus(); });
+    menu.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeHistoryActions(true); if (currentSurface === 'library' && historySession.view.selectedCount) clearHistorySelection(); return; } if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return; const items = (Array.from(menu.children) as HTMLButtonElement[]).filter((item) => !item.disabled); if (!items.length) return; const current = items.indexOf(document.activeElement as HTMLButtonElement); const target = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : event.key === 'ArrowDown' ? (current + 1) % items.length : (current - 1 + items.length) % items.length; event.preventDefault(); items[target].focus(); });
     const historyActions = [['reuse', 'Add to Media Pool'], ['playhead', 'Add at playhead'], ['end', 'Add to timeline end'], ['reveal', 'Reveal in Finder'], ['reveal-subtitle', 'Reveal subtitle'], ['source', 'Open source'], ['copy', 'Copy path'], ['relink', 'Relink…'], ['delete', 'Delete']] as const;
     for (const [action, label] of historyActions) {
       // The subtitle companion action exists only while the companion is
@@ -2736,14 +2457,14 @@ async function renderHistory(): Promise<void> {
       if (action === 'reveal-subtitle' && record.subtitle?.available !== true) continue;
       // A missing file can only be opened at its source, relinked or deleted; hide what cannot work.
       if (!record.available && ['reuse', 'playhead', 'end', 'reveal', 'copy'].includes(action)) continue;
-      const item = button(label, () => { void historyAction(record, action); }); item.setAttribute('role', 'menuitem'); if (action === 'reuse' || action === 'playhead' || action === 'end') watchHistoryHandoff(item, label, action === 'reuse' ? 'import' : 'timeline'); menu.append(item); }
+      const item = button(label, () => { void historyAction(recordId, action); }); item.setAttribute('role', 'menuitem'); if (action === 'reuse' || action === 'playhead' || action === 'end') watchHistoryHandoff(item, label, action === 'reuse' ? 'import' : 'timeline'); menu.append(item); }
     const open = (event: Event) => { event.preventDefault(); openHistoryActions(menu, more); }; row.addEventListener('contextmenu', open); row.addEventListener('keydown', (event) => { if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) open(event); }); row.append(summary, more, menu);
     appendHistoryRowFace(row, record, more);
     const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.className = 'history-selection';
     checkbox.setAttribute('aria-label', `Select ${record.fileName}`);
-    checkbox.addEventListener('click', event => { event.stopPropagation(); toggleHistorySelection(record.id, checkbox.checked, event.shiftKey); });
+    checkbox.addEventListener('click', event => { event.stopPropagation(); historySession.toggleSelection(recordId, checkbox.checked, event.shiftKey); });
     checkbox.addEventListener('dragstart', event => { event.preventDefault(); event.stopPropagation(); });
-    historySelectionViews.set(record.id, { row, checkbox }); row.append(checkbox);
+    historySelectionViews.set(recordId, { row, checkbox }); row.append(checkbox);
     list.append(row);
   }
   updateHistorySelection(); restoreFocus();
@@ -2756,27 +2477,16 @@ function watchHistoryHandoff(control: HTMLButtonElement, label: string, action: 
   };
   historyHostRefreshers.push(refresh); refresh();
 }
-function forgetHistoryThumbnail(id: string): void { historyThumbnailCache.delete(id); historyThumbnailRequests.delete(id); }
-function loadHistoryThumbnail(id: string): Promise<string | null> {
-  const previous = historyThumbnailRequests.get(id);
-  if (previous) return previous;
-  const request: Promise<string | null> = (window.clipdockAPI.historyThumbnail?.(id) ?? Promise.resolve(null)).then(thumbnail => {
-    if (historyThumbnailRequests.get(id) !== request) return null;
-    if (thumbnail) historyThumbnailCache.set(id, thumbnail);
-    return thumbnail;
-  }).catch(() => null).finally(() => { if (historyThumbnailRequests.get(id) === request) historyThumbnailRequests.delete(id); });
-  historyThumbnailRequests.set(id, request);
-  return request;
-}
 function appendHistoryRowFace(row: HTMLElement, record: HistoryRecord, more: HTMLButtonElement): void {
+  const recordId = record.id;
   const mini = document.createElement('span'); mini.className = 'mini'; mini.setAttribute('aria-hidden', 'true');
-  const poster = document.createElement('img'); poster.alt = ''; const fallback = skylinePoster(record.id); const cached = historyThumbnailCache.get(record.id); poster.src = cached ?? fallback; mini.append(poster);
-  poster.addEventListener('error', () => { if (poster.src !== fallback) { forgetHistoryThumbnail(record.id); poster.src = fallback; } });
-  if (!cached) void loadHistoryThumbnail(record.id).then(thumbnail => { if (thumbnail) poster.src = thumbnail; });
+  const poster = document.createElement('img'); poster.alt = ''; const fallback = skylinePoster(recordId); const cached = historySession.getThumbnail(recordId); poster.src = cached ?? fallback; mini.append(poster);
+  poster.addEventListener('error', () => { if (poster.src !== fallback) { historySession.thumbnailFailed(recordId); poster.src = fallback; } });
+  if (!cached) void historySession.loadThumbnail(recordId).then(thumbnail => { if (thumbnail) poster.src = thumbnail; });
   if (!record.available) { const stamp = document.createElement('span'); stamp.className = 'stamp'; stamp.textContent = 'MISSING'; mini.append(stamp); }
   else {
     const drag = document.createElement('span'); drag.className = 'drag'; drag.textContent = 'Drag';
-    const refresh = (): void => { mini.replaceChildren(poster, ...(record.cardId && !hostActionReason('drag') ? [drag] : [])); };
+    const refresh = (): void => { const current = historySession.record(recordId) ?? record; mini.replaceChildren(poster, ...(current.cardId && !hostActionReason('drag') ? [drag] : [])); };
     historyHostRefreshers.push(refresh); refresh();
   }
   const info = document.createElement('div'); info.className = 'info'; info.setAttribute('aria-hidden', 'true');
@@ -2794,7 +2504,7 @@ function appendHistoryRowFace(row: HTMLElement, record: HistoryRecord, more: HTM
   info.append(title, file, status);
   const acts = document.createElement('div'); acts.className = 'acts';
   const quick = (label: string, action: string, className: string): HTMLButtonElement => {
-    const control = button(label, () => { void historyAction(record, action); }); control.className = className;
+    const control = button(label, () => { void historyAction(recordId, action); }); control.className = className;
     control.setAttribute('aria-label', `${label}: ${record.fileName}`);
     return control;
   };
@@ -2808,11 +2518,11 @@ function appendHistoryRowFace(row: HTMLElement, record: HistoryRecord, more: HTM
   if (record.preparationFailed) {
     const badge = document.createElement('span'); badge.className = 'st history-preparation-badge';
     badge.setAttribute('role', 'status'); info.removeAttribute('aria-hidden'); status.append(badge);
-    const control = button('', () => { void retryHistoryPreparation(record); }); control.className = 'btn sm history-retry-preparation';
+    const control = button('', () => { void historySession.togglePreparation(recordId); }); control.className = 'btn sm history-retry-preparation';
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); icon.setAttribute('aria-hidden', 'true'); icon.setAttribute('focusable', 'false');
     const use = document.createElementNS('http://www.w3.org/2000/svg', 'use'); use.setAttribute('href', '#i-retry'); icon.append(use);
     const label = document.createElement('span'); control.append(icon, label); acts.prepend(control);
-    historyPreparationViews.set(record.id, { badge, label, icon: use, control, fileName: record.fileName }); paintHistoryPreparation(record.id);
+    historyPreparationViews.set(recordId, { badge, label, icon: use, control, fileName: record.fileName }); paintHistoryPreparation(recordId);
   }
   more.title = 'More actions';
   row.append(mini, info, acts);
@@ -2830,10 +2540,9 @@ window.addEventListener('DOMContentLoaded', () => {
   $('refresh-btn').addEventListener('click', () => refresh());
   document.getElementById('clear-finished-btn')?.addEventListener('click', clearFinishedDownloads);
   const unsubscribeHistoryPreparation = window.clipdockAPI.onHistoryPreparationProgress?.(event => {
-    const run = historyPreparations.get(event.id);
-    if (run) { run.percent = event.percent; paintHistoryPreparation(event.id); }
+    historySession.updatePreparationProgress(event.id, event.percent);
   }) ?? (() => undefined);
-  const unsubscribeYoutubeSearch = window.clipdockAPI.onYoutubeSearchPage?.(handleYoutubeSearchPage) ?? (() => undefined);
+  const unsubscribeYoutubeSearch = window.clipdockAPI.onYoutubeSearchPage?.((event) => searchSession.receiveYoutubeSearchPage(event)) ?? (() => undefined);
   const unsubscribeYoutubePreview = window.clipdockAPI.onYoutubePreviewState?.(handleYoutubePreviewState) ?? (() => undefined);
   const unsubscribeResolveQuit = window.clipdockAPI.onResolveQuit(() => {
     statusSession.invalidate();
@@ -2861,7 +2570,7 @@ window.addEventListener('DOMContentLoaded', () => {
   document.addEventListener?.('visibilitychange', onHostVisibilityChange);
   if (document.visibilityState === 'visible') startHostPolling();
   window.addEventListener('beforeunload', () => {
-    cancelPendingYoutubeSearch(); unsubscribeHistoryPreparation(); unsubscribeYoutubeSearch(); unsubscribeResolveQuit(); unsubscribeYoutubePreview();
+    searchSession.dispose(); unsubscribeHistoryPreparation(); unsubscribeYoutubeSearch(); unsubscribeResolveQuit(); unsubscribeYoutubePreview();
     window.removeEventListener('focus', scheduleHostRefresh);
     document.removeEventListener?.('visibilitychange', onHostVisibilityChange);
     stopHostPolling();
@@ -2883,8 +2592,7 @@ window.addEventListener('DOMContentLoaded', () => {
   document.addEventListener?.('pointerdown', (event) => { if (openHistoryMenu && event.target instanceof Node && !openHistoryMenu.contains(event.target) && event.target !== historyMenuTrigger) closeHistoryActions(); });
   document.addEventListener?.('pointerdown', (event) => { const common = document.getElementById('common-output') as HTMLDetailsElement | null; if (common?.open && event.target instanceof Node && !common.contains(event.target)) common.open = false; });
   ($('youtube-search-input') as HTMLInputElement).addEventListener('input', () => {
-    if (provider !== 'youtube' || youtubeSearchPending === null) return;
-    cancelPendingYoutubeSearch(); searchPage = null; setSearchBusy(false); renderSearchResults();
+    searchSession.setQuery(($('youtube-search-input') as HTMLInputElement).value);
   });
   renderOrientation();
   document.getElementById('orientation-filter')?.addEventListener('click', event => {
@@ -2924,16 +2632,16 @@ window.addEventListener('DOMContentLoaded', () => {
   $('youtube-search-prev').addEventListener('click', () => searchPageRelative(-1)); $('youtube-search-next').addEventListener('click', () => searchPageRelative(1));
   $('load-youtube-btn').addEventListener('click', () => { clearResultSelection(); void loadYoutube(); });
   document.getElementById('load-pinterest-btn')?.addEventListener('click', () => { clearResultSelection(); void loadPinterest(); });
-  $('youtube-url').addEventListener('input', onLinkInput);
-  document.getElementById('pinterest-url')?.addEventListener('input', onLinkInput);
+  $('youtube-url').addEventListener('input', () => onLinkInput('youtube'));
+  document.getElementById('pinterest-url')?.addEventListener('input', () => onLinkInput('pinterest'));
   clickButtonOnPlainEnter('youtube-url', 'load-youtube-btn');
   clickButtonOnPlainEnter('social-url', 'load-social-btn');
   if (document.getElementById('pinterest-url') && document.getElementById('load-pinterest-btn')) clickButtonOnPlainEnter('pinterest-url', 'load-pinterest-btn');
   clickButtonOnPlainEnter('pexels-api-key', 'pexels-connect-btn');
   clickButtonOnPlainEnter('pixabay-api-key', 'pixabay-connect-btn');
   document.getElementById('search-subtitles-btn')?.addEventListener('click', () => { void searchSubtitles(); });
-  document.getElementById('subtitle-search-query')?.addEventListener('input', renderSubtitleCues);
-  document.getElementById('range-full-btn')?.addEventListener('click', () => { resetSourceSelection(youtube?.id ?? '', false); commitRangeEdit(); });
+  document.getElementById('subtitle-search-query')?.addEventListener('input', () => { outputSession.setCueFilter((document.getElementById('subtitle-search-query') as HTMLInputElement | null)?.value ?? ''); renderSubtitleCues(); });
+  document.getElementById('range-full-btn')?.addEventListener('click', () => { outputSession.clearRange(); applyDetailOutput(); renderSelectionToolbar(); });
   wireRangeRuler(); wireIntentMenu(); wireBinChoice();
   document.getElementById('search-retry-btn')?.addEventListener('click', () => { (document.getElementById('youtube-search-form') as HTMLFormElement | null)?.requestSubmit(); });
   document.getElementById('audio-only-toggle')?.addEventListener('change', () => {
@@ -2982,14 +2690,14 @@ window.addEventListener('DOMContentLoaded', () => {
     for (const [id, value] of providerButtons) {
       const button = document.getElementById(id) as HTMLButtonElement | null;
       if (!button) continue;
-      button.addEventListener('click', () => setProvider(value === 'pexels' ? lastStock : value));
-      button.addEventListener('keydown', (event) => { const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End']; if (!keys.includes(event.key)) return; const current = providerButtons.findIndex(([providerId]) => providerId === id); const target = event.key === 'Home' ? 0 : event.key === 'End' ? providerButtons.length - 1 : event.key === 'ArrowRight' || event.key === 'ArrowDown' ? (current + 1) % providerButtons.length : (current - 1 + providerButtons.length) % providerButtons.length; event.preventDefault(); const [targetId, targetProvider] = providerButtons[target]; setProvider(targetProvider === 'pexels' ? lastStock : targetProvider); ($(targetId) as HTMLButtonElement).focus(); });
+      button.addEventListener('click', () => setProvider(value === 'pexels' ? searchSession.view.lastStock : value));
+      button.addEventListener('keydown', (event) => { const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End']; if (!keys.includes(event.key)) return; const current = providerButtons.findIndex(([providerId]) => providerId === id); const target = event.key === 'Home' ? 0 : event.key === 'End' ? providerButtons.length - 1 : event.key === 'ArrowRight' || event.key === 'ArrowDown' ? (current + 1) % providerButtons.length : (current - 1 + providerButtons.length) % providerButtons.length; event.preventDefault(); const [targetId, targetProvider] = providerButtons[target]; setProvider(targetProvider === 'pexels' ? searchSession.view.lastStock : targetProvider); ($(targetId) as HTMLButtonElement).focus(); });
     }
-    $('pexels-photo-kind').addEventListener('click', () => setPexelsKind('photo')); $('pexels-video-kind').addEventListener('click', () => { void setPexelsKind('video'); }); for (const source of ['pexels', 'pixabay'] as const) { $(`stock-source-${source}`).addEventListener('click', () => setProvider(source)); $(`${source}-connect-btn`).addEventListener('click', () => { void connectPexels(source); }); $(`${source}-disconnect-btn`).addEventListener('click', () => { void disconnectPexels(source); }); $(`${source}-key-link`).addEventListener('click', () => { void stockApi(source).open(stockApi(source).keyPage); }); } $('pexels-link').addEventListener('click', () => { const source = provider === 'pixabay' ? 'pixabay' : 'pexels'; void stockApi(source).open(stockApi(source).home); });
+    $('pexels-photo-kind').addEventListener('click', () => setPexelsKind('photo')); $('pexels-video-kind').addEventListener('click', () => { void setPexelsKind('video'); }); for (const source of ['pexels', 'pixabay'] as const) { $(`stock-source-${source}`).addEventListener('click', () => setProvider(source)); $(`${source}-connect-btn`).addEventListener('click', () => { void connectPexels(source); }); $(`${source}-disconnect-btn`).addEventListener('click', () => { void disconnectPexels(source); }); $(`${source}-key-link`).addEventListener('click', () => { void stockApi(source).open(stockApi(source).keyPage); }); } $('pexels-link').addEventListener('click', () => { const source = searchSession.view.provider === 'pixabay' ? 'pixabay' : 'pexels'; void stockApi(source).open(stockApi(source).home); });
     $('load-social-btn').addEventListener('click', () => { clearResultSelection(); void loadSocial(); });
-    $('social-url').addEventListener('input', () => { onLinkInput(); socialPlatform = detectSocialPlatform(($('social-url') as HTMLInputElement).value); renderSocialPlatform(socialPlatform); });
+    $('social-url').addEventListener('input', () => { onLinkInput('social'); renderSocialPlatform(searchSession.view.socialPlatform); });
     window.clipdockAPI.onPexelsEvent(handlePexelsEvent); window.clipdockAPI.onPixabayEvent(handlePixabayEvent); window.clipdockAPI.onSocialEvent(handleSocialEvent); window.clipdockAPI.onPinterestEvent?.(handlePinterestEvent);
-    for (const source of ['pexels', 'pixabay'] as const) void stockApi(source).status().then((status) => { stockConnected[source] = status.connected; renderPexelsConnection(status, '', source); }).catch(() => { renderPexelsConnection(null, `Could not check ${stockLabel(source)} connection.`, source); setPexelsSetupOpen(true, source); });
+    for (const source of ['pexels', 'pixabay'] as const) void searchSession.refreshStockStatus(source);
   }
   document.getElementById('open-workspace-btn')?.addEventListener('click', () => { void openWorkspace(); });
   document.getElementById('open-downloads-folder-btn')?.addEventListener('click', () => { void openWorkspace(); });

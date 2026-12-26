@@ -12,11 +12,15 @@ Domain terms used in code, tests and reviews. Use these names for modules and in
 
 **Common defaults**: the item output values that apply to every staged selection that has no override.
 
-**Item output session**: the renderer module that owns staged selections, per-card overrides, the common defaults, the inspector draft and the identity of the selected result. Rendering reads it; only user input commits to it.
+**Item output session**: the renderer module that owns staged selections, per-card overrides, the common defaults, the inspector draft, the identity of the selected result, and the active source's trim range, chapter and subtitle-cue selections, cue list, cue filter and stale-response guard. Rendering reads it; only user input commits to it.
 
 **Inspector draft**: the values shown in the detail inspector for the selected result before they are committed to its item output.
 
 **Download queue**: the renderer module that turns a resolved item output into ordered queue items, from every entry path, and owns their execution, transfer outcomes and card invalidation. The host API reaches it through an injected adapter.
+
+**History session**: the renderer module that owns the History library's records, stale-response guard, search and filter matching, visible batch size, selection and Shift-range anchor, bulk-delete planning and execution, preparation tracking, thumbnail cache and status precedence. Host calls reach it through an injected adapter; rendering reads it.
+
+**Search session**: the renderer module that owns the active provider and stock kind, per-provider and per-kind search state (orientation, query, submitted query, page, results, loaded metadata, loaded link and link-edited draft), busy states, stale-response guards, paging, the YouTube search stream, URL-vs-search routing and stock key connection state. Host calls reach it through an injected adapter; rendering reads its view and responds to its synchronous transition events.
 
 ## Download jobs
 
@@ -38,7 +42,7 @@ Domain terms used in code, tests and reviews. Use these names for modules and in
 
 **Card**: the main process's record for one downloaded artifact that the renderer may drag, transfer or delete, addressed by an opaque card id.
 
-**Download ownership ledger**: the main-process module that owns cards, their subtitle companions, their history binding, the set of paths protected from cleanup, and the delete decision.
+**Download ownership ledger**: the main-process module that is the single entrance to a downloaded file's life. It owns cards, their subtitle companions, their history binding, History itself, the crash journal and its startup recovery, the retry of a failed conversion, the set of paths protected from cleanup, and the delete decision. The History and journal stores are its internal files.
 
 **History**: the persisted, capped media library of past downloads.
 

@@ -119,3 +119,39 @@ test('cleanup completion survives inventory refresh until its bounded display wi
   t.mock.timers.tick(1_000); await h.flush();
   for (const id of ['workspace-status', 'settings-workspace-status']) assert.equal(h.elements.get(id).textContent, '1 stored files · 100 B');
 });
+
+test('A: changing subtitle language during cue load paints current cues instead of staying Searching subtitles…', async () => {
+  let resolve;
+  const h = await boot({ searchSubtitles: () => new Promise((done) => { resolve = done; }) });
+  h.elements.get('search-subtitles-btn').click();
+  assert.equal(h.elements.get('subtitle-results').textContent, 'Searching subtitles…');
+  change(h, 'youtube-subtitle-language', 'tr');
+  assert.equal(h.elements.get('subtitle-results').textContent, 'No subtitle cues.');
+  resolve([{ start: 2, end: 4, text: 'Stale English cue' }]); await h.flush();
+  assert.equal(h.elements.get('subtitle-results').textContent, 'No subtitle cues.');
+});
+
+test('B: filtering cues while a reload is pending renders matching rows from the previous cue list', async () => {
+  let calls = 0; let resolvePending;
+  const h = await boot({ searchSubtitles: () => {
+    if (++calls === 1) return Promise.resolve([{ start: 3, end: 5, text: 'alpha one' }, { start: 10, end: 12, text: 'beta two' }]);
+    return new Promise((done) => { resolvePending = done; });
+  } });
+  await loadCues(h);
+  h.elements.get('search-subtitles-btn').click();
+  assert.equal(h.elements.get('subtitle-results').textContent, 'Searching subtitles…');
+  const query = h.elements.get('subtitle-search-query');
+  query.value = 'beta'; fire(query, 'input');
+  assert.deepEqual(h.elements.get('subtitle-results').children.map((row) => row.dataset.cueIndex), ['1']);
+  resolvePending([{ start: 20, end: 25, text: 'beta reloaded' }]); await h.flush();
+  assert.deepEqual(h.elements.get('subtitle-results').children.map((row) => row.dataset.cueIndex), ['0']);
+});
+
+test('C: typing a cue filter after a failed cue load clears the error text to No subtitle cues.', async () => {
+  const h = await boot({ searchSubtitles: async () => { throw new Error('No captions here'); } });
+  await loadCues(h);
+  assert.equal(h.elements.get('subtitle-results').textContent, 'No captions here');
+  const query = h.elements.get('subtitle-search-query');
+  query.value = 'x'; fire(query, 'input');
+  assert.equal(h.elements.get('subtitle-results').textContent, 'No subtitle cues.');
+});

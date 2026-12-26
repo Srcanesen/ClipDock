@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
+import { createHarness as createFullHarness } from './helpers/renderer-harness.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const renderer = readFileSync(path.join(root, 'dist', 'renderer.js'), 'utf8');
@@ -26,7 +27,7 @@ const ELEMENT_IDS = [
   'youtube-subtitles', 'youtube-subtitle-language', 'youtube-placement', 'youtube-target-bin',
   'youtube-search-input', 'youtube-search-btn', 'youtube-search-prev', 'youtube-search-next',
   'youtube-search-results', 'youtube-search-status', 'load-youtube-btn', 'youtube-url',
-  'social-url', 'pinterest-url', 'pexels-api-key', 'download-youtube-btn', 'preview-selected-btn',
+  'social-url', 'pinterest-url', 'pexels-api-key', 'pexels-connection-status', 'pexels-save-note', 'pexels-connect-btn', 'pexels-disconnect-btn', 'download-youtube-btn', 'preview-selected-btn',
   'source-monitor', 'preview-note', 'youtube-download-queue', 'youtube-queue-status',
   'youtube-status', 'youtube-progress', 'youtube-metadata', 'youtube-thumbnail', 'youtube-title',
   'youtube-channel', 'youtube-duration', 'metadata-verified', 'pexels-attribution',
@@ -149,10 +150,7 @@ function createHarness() {
     timers,
   };
   runInNewContext(`${renderer}\nglobalThis.__followupTest = {
-  setYoutube: (value) => { youtube = value; },
-  setPinterest: (value) => { provider = 'pinterest'; pinterest = value; },
   setHostStatus: (value) => { hostStatus = value; },
-  setHistoryRecords: (records) => { historyRecords = records; },
   setQueue: (items) => { queue.splice(0, queue.length, ...items); },
   wirePreviewControls: () => wirePreviewControls(),
   setInspectorOpen, setSurface, handleYoutubePreviewState,
@@ -178,15 +176,15 @@ function createHarness() {
   submitSourceSearch: () => submitSourceSearch(),
   pinterestUrlFromSearch: (input) => pinterestUrlFromSearch(input),
   loadPinterest: (url, poster) => loadPinterest(url, poster),
-  getPinterestSearch: () => pinterestSearch,
-  getPinterest: () => pinterest,
-  getYoutubeSearch: () => searchPage,
-  getYoutube: () => youtube,
-  getPexelsSearch: () => pexelsSearch,
-  getPexels: () => pexels,
+  getPinterestSearch: () => searchSession.view.pinterestPage,
+  getPinterest: () => searchSession.view.pinterest,
+  getYoutubeSearch: () => searchSession.view.youtubePage,
+  getYoutube: () => searchSession.view.youtube,
+  getPexelsSearch: () => searchSession.view.stockPage,
+  getPexels: () => searchSession.view.stock,
   getSelectedDetailKey: () => outputSession.selected?.key ?? null,
   getInspectorOpen: () => inspectorOpen,
-  setPexelsConnected: (value) => { stockConnected.pexels = value; },
+  setPexelsConnected: async (value) => { window.clipdockAPI.pexelsKeyStatus = async () => ({ connected: value, persisted: true, message: 'Connected' }); await searchSession.refreshStockStatus('pexels'); },
   getSelectedSearchId: () => outputSession.selected?.resultId ?? null,
   getSelectedThumbnailDataUrl: () => outputSession.selected?.thumbnailDataUrl ?? null,
   getPreviewActive: () => previewSession.youtubeActive,
@@ -207,10 +205,7 @@ function createHarness() {
     el: (id) => elements.get(id),
     profileOutput: () => elements.get('profile-controls').parentElement,
     flush,
-    setYoutube: (value) => followupTest.setYoutube(value),
-    setPinterest: (value) => followupTest.setPinterest(value),
     setHostStatus: (value) => followupTest.setHostStatus(value),
-    setHistoryRecords: (records) => followupTest.setHistoryRecords(records),
     setQueue: (items) => followupTest.setQueue(items),
     renderMediaMode: () => followupTest.renderMediaMode(),
     renderQueue: () => followupTest.renderQueue(),
@@ -280,14 +275,15 @@ function createHarness() {
   };
 }
 
-test('Pinterest metadata renders its bounded data thumbnail without exposing a CDN URL', () => {
+test('Pinterest metadata renders its bounded data thumbnail without exposing a CDN URL', async () => {
   const h = createHarness();
   const thumbnailUrl = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff]).toString('base64')}`;
-  h.setPinterest({
+  h.setProvider('pinterest');
+  h.api.loadPinterest = async () => ({
     pinId: '123456789', source: 'https://www.pinterest.com/pin/123456789/', title: 'Pin', creator: 'Creator', kind: 'image', thumbnailUrl,
     items: [{index: 1, kind: 'image', title: 'One', creator: null, extension: 'jpg'}],
   });
-  h.renderPinterestMetadata();
+  await h.loadPinterest('https://www.pinterest.com/pin/123456789/');
   assert.equal(h.el('youtube-thumbnail').src, thumbnailUrl);
   assert.equal(h.el('youtube-thumbnail').alt, 'Pin');
 });
@@ -330,7 +326,8 @@ test('completed queue rows use native selection, selected multi-drag, single uns
 
 test('audio mode hides the video output-profile control', async () => {
   const h = createHarness();
-  h.setYoutube(YOUTUBE);
+  h.api.loadYoutube = async () => YOUTUBE;
+  await h.loadYoutube('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   h.applyDetailOutput({ profile: 'editing' });
   h.renderMediaMode();
   assert.equal(h.profileOutput().classList.contains('hidden'), false); // visible in video mode
@@ -342,7 +339,8 @@ test('audio mode hides the video output-profile control', async () => {
 
 test('returning to video mode restores the prior visible video profile and keeps video jobs on it', async () => {
   const h = createHarness();
-  h.setYoutube(YOUTUBE);
+  h.api.loadYoutube = async () => YOUTUBE;
+  await h.loadYoutube('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   h.applyDetailOutput({ profile: 'editing' });
   h.renderMediaMode();
   h.applyDetailOutput({ mediaMode: 'audio' });
@@ -358,8 +356,8 @@ test('returning to video mode restores the prior visible video profile and keeps
 
 test('a History record with an available subtitle companion gets a Reveal subtitle action dispatching to historyRevealSubtitle', async () => {
   const h = createHarness();
-  h.setHistoryRecords([historyRecord()]);
-  await h.renderHistory();
+  h.api.historyList = async () => [historyRecord()];
+  await h.refreshHistory();
   const row = h.el('history-list').children[0];
   const more = row.children[1];
   more.click(); // open the More menu
@@ -375,16 +373,16 @@ test('a History record with an available subtitle companion gets a Reveal subtit
 
 test('the Reveal subtitle action is omitted when the companion is missing or unavailable', async () => {
   const h = createHarness();
-  h.setHistoryRecords([historyRecord({ subtitle: { fileName: 'clip.en.srt', bytes: 0, available: false } })]);
-  await h.renderHistory();
+  h.api.historyList = async () => [historyRecord({ subtitle: { fileName: 'clip.en.srt', bytes: 0, available: false } })];
+  await h.refreshHistory();
   const row = h.el('history-list').children[0];
   row.children[1].click();
   const labels = row.children[2].children.map((item) => item.textContent);
   assert.ok(!labels.includes('Reveal subtitle'));
 
   const h2 = createHarness();
-  h2.setHistoryRecords([historyRecord({ subtitle: undefined })]);
-  await h2.renderHistory();
+  h2.api.historyList = async () => [historyRecord({ subtitle: undefined })];
+  await h2.refreshHistory();
   const row2 = h2.el('history-list').children[0];
   row2.children[1].click();
   const labels2 = row2.children[2].children.map((item) => item.textContent);
@@ -701,7 +699,7 @@ test('YouTube pagination through the shared pager closes the Inspector and inval
 
 test('a Pexels search through the common seam closes the Inspector, drops the asset, and keeps download disabled after an error', async () => {
   const h = createHarness();
-  h.setPexelsConnected(true);
+  await h.setPexelsConnected(true);
   h.setProvider('pexels');
   const first = h.searchPexels('mountains', 1);
   first.resolve(PEXELS_PAGE);
@@ -852,7 +850,8 @@ test('history empty state waits for loading and chips filter through the native 
   finish([]); await loading;
   assert.equal(h.el('history-empty-state').hidden, false);
   assert.equal(h.el('history-list').getAttribute('data-loading'), null);
-  h.setHistoryRecords([historyRecord()]);
+  h.api.historyList = async () => [historyRecord()];
+  await h.refreshHistory();
   const chip = h.makeElement('button'); chip.dataset.value = 'pinterest';
   h.el('history-provider-chips').append(chip); h.wireHistoryControls(); chip.click();
   assert.equal(h.el('history-provider-filter').value, 'pinterest');
@@ -864,7 +863,7 @@ test('history empty state waits for loading and chips filter through the native 
 for (const source of ['youtube', 'pexels', 'pinterest']) test(`${source} inspector paints the selected row and quality skeleton before metadata resolves`, async () => {
   const h = createHarness();
   h.setProvider(source);
-  if (source === 'pexels') h.setPexelsConnected(true);
+  if (source === 'pexels') await h.setPexelsConnected(true);
   const page = source === 'youtube' ? YOUTUBE_PAGE : source === 'pexels' ? PEXELS_PAGE : PINTEREST_PAGE_1;
   const request = source === 'youtube' ? h.searchYoutube('shots', 1) : source === 'pexels' ? h.searchPexels('mountains', 1) : h.searchPinterest('moodboard', 1);
   request.resolve(page); await h.flush();
@@ -883,7 +882,7 @@ for (const source of ['youtube', 'pexels', 'pinterest']) test(`${source} inspect
 });
 
 test('failed Pexels metadata clears the loading skeleton and leaves download disabled', async () => {
-  const h = createHarness(); h.setProvider('pexels'); h.setPexelsConnected(true);
+  const h = createHarness(); h.setProvider('pexels'); await h.setPexelsConnected(true);
   h.searchPexels('mountains', 1).resolve(PEXELS_PAGE); await h.flush();
   openAdvancedResult(h.el('youtube-search-results').children[0]);
   assert.equal(h.el('youtube-title').textContent, 'Mountain One');
@@ -995,7 +994,7 @@ test('stopped preview opening late cannot restore theater or resync old bounds',
 
 for (const end of ['stop', 'ended', 'error', 'reject']) test(`Pexels card Play uses the inspector theater and restores it on ${end}`, async () => {
   const h = await theaterHarness();
-  h.setProvider('pexels'); h.setPexelsConnected(true);
+  h.setProvider('pexels'); await h.setPexelsConnected(true);
   const asset = { ...PEXELS_ASSET, previewUrl: 'https://videos.pexels.com/fixture.mp4' };
   h.searchPexels('mountains', 1).resolve({ ...PEXELS_PAGE, results: [asset] }); await h.flush();
   const video = h.el('pexels-preview-video');
@@ -1020,7 +1019,7 @@ for (const end of ['stop', 'ended', 'error', 'reject']) test(`Pexels card Play u
 
 test('pausing a stock preview, as native timeline scrubbing does, keeps it open', async () => {
   const h = await theaterHarness();
-  h.setProvider('pexels'); h.setPexelsConnected(true);
+  h.setProvider('pexels'); await h.setPexelsConnected(true);
   const asset = { ...PEXELS_ASSET, previewUrl: 'https://videos.pexels.com/fixture.mp4' };
   h.searchPexels('mountains', 1).resolve({ ...PEXELS_PAGE, results: [asset] }); await h.flush();
   const video = h.el('pexels-preview-video');
@@ -1034,7 +1033,7 @@ test('pausing a stock preview, as native timeline scrubbing does, keeps it open'
 
 test('scrolling or resizing keeps a stock preview playing in the monitor', async () => {
   const h = await theaterHarness();
-  h.setProvider('pexels'); h.setPexelsConnected(true);
+  h.setProvider('pexels'); await h.setPexelsConnected(true);
   const asset = { ...PEXELS_ASSET, previewUrl: 'https://videos.pexels.com/fixture.mp4' };
   h.searchPexels('mountains', 1).resolve({ ...PEXELS_PAGE, results: [asset] }); await h.flush();
   cardAction(h, 0, 'play').click();
@@ -1071,4 +1070,114 @@ test('a stale bounds failure cannot stop a newer inspector preview', async () =>
   assert.equal(h.el('workspace').classList.contains('theater'), true);
   h.el('preview-selected-btn').click();
   assertTheaterStopped(h);
+});
+
+test('regression 1: stock key input stays populated while Connect is pending and clears on settle', async () => {
+  for (const accept of [true, false]) {
+    const h = createFullHarness();
+    let resolveKey, rejectKey;
+    h.api.setPexelsKey = () => new Promise((res, rej) => { resolveKey = res; rejectKey = rej; });
+    await h.fireReady();
+    const input = h.elements.get('pexels-api-key');
+    input.value = 'secret-key';
+    h.elements.get('pexels-connect-btn').click();
+    assert.equal(input.disabled, true);
+    assert.equal(input.value, 'secret-key');
+    if (accept) resolveKey({ connected: true, persisted: true, message: 'Connected' });
+    else rejectKey(new Error('bad key'));
+    await h.flush();
+    assert.equal(input.value, '');
+  }
+});
+
+test('regression 2: opening a stock card clears an edited YouTube URL in session state too', async () => {
+  const h = createFullHarness();
+  h.api.pexelsKeyStatus = async () => ({ connected: true, persisted: true, message: 'Connected' });
+  h.api.searchYoutube = async (query, page) => ({
+    query, page, pageSize: 10,
+    results: [{ id: 'aaaaaaaaaaa', title: 'Clip A', channel: 'C', duration: 10, url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', thumbnailUrl: null, viewCount: null, publishedAt: null, isShort: false, channelVerified: false }],
+    hasPrevious: false, hasNext: false, totalResults: 1, pageCount: 1,
+  });
+  h.api.loadYoutube = async () => ({ id: 'aaaaaaaaaaa', title: 'Clip A', duration: 60, channel: 'C', thumbnailUrl: null, heights: [1080], formatSummary: ['1080p'], chapters: [] });
+  h.api.searchPexels = async (_kind, query, page) => ({
+    query, page, pageSize: 10,
+    results: [{ id: 1, kind: 'video', title: 'Stock 1', creator: 'Cr', width: 1920, height: 1080, duration: 5, sourceUrl: 'https://www.pexels.com/video/1/', thumbnailUrl: null, previewUrl: null }],
+    hasPrevious: false, hasNext: false, totalResults: 1,
+  });
+  h.api.loadPexels = async () => ({ id: 1, kind: 'video', title: 'Stock 1', creator: 'Cr', creatorUrl: null, width: 1920, height: 1080, duration: 5, sourceUrl: 'https://www.pexels.com/video/1/', thumbnailUrl: null, previewUrl: null, files: [] });
+  await h.fireReady();
+  h.elements.get('youtube-search-input').value = 'cats';
+  h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} });
+  await h.flush();
+  const findDetails = (n) => n?.classList?.contains('youtube-details') ? n : (n?.children ?? []).map(findDetails).find(Boolean);
+  findDetails(h.elements.get('youtube-search-results').children[0]).click();
+  await h.flush();
+  const ytUrl = h.elements.get('youtube-url');
+  ytUrl.value = 'https://youtu.be/zzzzzzzzzzz';
+  ytUrl.listeners.input();
+  assert.equal(h.elements.get('download-youtube-btn').disabled, true);
+  h.elements.get('provider-pexels').click();
+  h.elements.get('youtube-search-input').value = 'sea';
+  h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} });
+  await h.flush();
+  findDetails(h.elements.get('youtube-search-results').children[0]).click();
+  await h.flush();
+  h.elements.get('provider-youtube').click();
+  assert.equal(ytUrl.value, '');
+  assert.equal(h.elements.get('download-youtube-btn').disabled, false);
+  assert.equal(h.elements.get('download-only-btn').disabled, false);
+});
+
+test('regression 3: late startup stock status preserves in-flight Connecting state and disabled controls', async () => {
+  for (const source of ['pexels', 'pixabay']) {
+    for (const settle of ['resolve', 'reject']) {
+      const h = createFullHarness();
+      let resolveStatus, rejectStatus;
+      let resolveOp;
+      const cap = source === 'pexels' ? 'Pexels' : 'Pixabay';
+      h.api[`${source}KeyStatus`] = () => new Promise((res, rej) => { resolveStatus = res; rejectStatus = rej; });
+      h.api[`set${cap}Key`] = () => new Promise((res) => { resolveOp = res; });
+      await h.fireReady();
+      h.elements.get(`${source}-api-key`).value = 'secret';
+      h.elements.get(`${source}-connect-btn`).click();
+      assert.equal(h.elements.get(`${source}-connection-status`).textContent, 'Connecting…');
+      if (settle === 'resolve') resolveStatus({ connected: false, persisted: false, message: 'Disconnected' });
+      else rejectStatus(new Error('late error'));
+      await h.flush();
+      assert.equal(h.elements.get(`${source}-connection-status`).textContent, 'Connecting…');
+      assert.equal(h.elements.get(`${source}-api-key`).disabled, true);
+      assert.equal(h.elements.get(`${source}-connect-btn`).disabled, true);
+      resolveOp({ connected: true, persisted: true, message: 'Connected' });
+      await h.flush();
+    }
+  }
+});
+
+test('regression 4: switching provider during active YouTube stream and card preview cancels search before closing preview', async () => {
+  const h = createFullHarness();
+  const hostOrder = [];
+  let streamCb = null;
+  let searchGen = 0;
+  h.api.onYoutubeSearchPage = (cb) => { streamCb = cb; return () => {}; };
+  h.api.searchYoutube = (_q, _p, gen) => { searchGen = gen; return new Promise(() => {}); };
+  h.api.cancelYoutubeSearch = async () => { hostOrder.push('cancelYoutubeSearch'); return true; };
+  h.api.openYoutubePreview = async () => { hostOrder.push('openYoutubePreview'); return true; };
+  h.api.closeYoutubePreview = async () => { hostOrder.push('closeYoutubePreview'); return true; };
+  h.api.loadYoutube = async () => ({ id: 'aaaaaaaaaaa', title: 'Clip A', duration: 60, channel: 'C', thumbnailUrl: null, heights: [1080], formatSummary: ['1080p'], chapters: [] });
+  await h.fireReady();
+  h.elements.get('youtube-search-input').value = 'cats';
+  h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} });
+  streamCb({
+    generation: searchGen,
+    page: {
+      query: 'cats', page: 1, pageSize: 10, hasPrevious: false, hasNext: true, totalResults: null, pageCount: null,
+      results: [{ id: 'aaaaaaaaaaa', title: 'Clip A', channel: 'C', duration: 10, url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', thumbnailUrl: null, viewCount: null, publishedAt: null, isShort: false, channelVerified: false }],
+    },
+  });
+  const findPlay = (n) => n?.dataset?.cardAction === 'play' ? n : (n?.children ?? []).map(findPlay).find(Boolean);
+  findPlay(h.elements.get('youtube-search-results').children[0]).click();
+  await h.flush();
+  hostOrder.length = 0;
+  h.elements.get('provider-social').click();
+  assert.deepEqual(hostOrder, ['cancelYoutubeSearch', 'closeYoutubePreview']);
 });

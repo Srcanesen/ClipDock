@@ -370,3 +370,43 @@ test('an available unmanaged file kept by main is reported as a History removal,
   assert.equal(h.elements.get('history-status').textContent, '1 removed from History (1 with a warning: External file kept).');
   assert.equal(h.elements.get('history-selection-count').textContent, '0 selected');
 });
+
+test('single delete confirmation keeps the Resolve offline warning when dragged after a non-rebuilding periodic poll', async () => {
+  const intervals = [];
+  const h = createHarness({ setInterval: (callback, ms) => { intervals.push({ callback, ms }); return intervals.length; } });
+  let preparing = true;
+  h.api.startNativeDrag = () => {};
+  h.api.historyList = async () => [
+    record('prep-row', { preparing, preparationFailed: { profile: 'editing' } }),
+    record('clip-row', { cardId: 'card-clip' }),
+  ];
+  await h.fireReady(); h.test.setSurface('library'); await h.flush();
+  preparing = false;
+  intervals.find(entry => entry.ms === 3000).callback(); await h.flush();
+  const row1 = rows(h)[1];
+  assert.equal(row1.draggable, true);
+  row1.listeners.dragstart({ preventDefault() {} });
+  let confirmText = '';
+  h.window.confirm = (message) => { confirmText = message; return false; };
+  const menu = row1.children.find(child => child.getAttribute?.('role') === 'menu');
+  const deleteItem = menu.children.find(item => item.textContent === 'Delete');
+  deleteItem.click(); await h.flush();
+  assert.match(confirmText, /Deleting it takes the clip offline there\./);
+});
+
+test('Delete or Clear while History is loading preserves data-loading until the refresh finishes', async () => {
+  const h = await history([record('a')]);
+  const pending = [];
+  h.api.historyList = () => new Promise(resolve => { pending.push(resolve); });
+  h.elements.get('history-refresh-btn').click();
+  assert.equal(h.elements.get('history-list').getAttribute('data-loading'), 'true');
+  h.window.confirm = () => false;
+  h.elements.get('history-clear-btn').click();
+  assert.equal(h.elements.get('history-list').getAttribute('data-loading'), 'true');
+  const menu = rows(h)[0].children.find(child => child.getAttribute?.('role') === 'menu');
+  menu.children.find(item => item.textContent === 'Delete').click();
+  assert.equal(h.elements.get('history-list').getAttribute('data-loading'), 'true');
+  await h.flush();
+  pending.at(-1)([record('a')]); await h.flush();
+  assert.equal(h.elements.get('history-list').getAttribute('data-loading'), null);
+});

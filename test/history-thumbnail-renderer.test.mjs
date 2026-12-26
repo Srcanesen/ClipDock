@@ -78,3 +78,21 @@ test('preview History supplies artwork and models delete and clear', async () =>
   assert.equal(await api.historyClear(), 3);
   assert.equal((await api.historyList()).length, 0);
 });
+
+test('broken thumbnail image error evicts the cache entry so the next refresh fetches and paints replacement artwork', async () => {
+  const h = createHarness();
+  let broken = true;
+  let calls = 0;
+  const bad = 'data:image/png;base64,AAAA';
+  const good = 'data:image/png;base64,/9j/good';
+  h.api.historyList = async () => [{ id: 'thumb-1', provider: 'social', title: 'Clip', fileName: 'clip.mp4', available: true, createdAt: 1, bytes: 1 }];
+  h.api.historyThumbnail = async () => { calls++; return broken ? bad : good; };
+  await h.fireReady(); h.test.setSurface('library'); await h.flush();
+  assert.equal(calls, 1);
+  assert.equal(posterFor(h).src, bad);
+  posterFor(h).listeners.error();
+  broken = false;
+  h.elements.get('history-refresh-btn').click(); await h.flush();
+  assert.equal(calls, 2);
+  assert.equal(posterFor(h).src, good);
+});

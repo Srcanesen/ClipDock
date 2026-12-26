@@ -300,3 +300,212 @@ for (const source of ['a', 'b']) {
       : { ...defaults, profile: 'editing' });
   });
 }
+
+test('returning to a provider calls setSource without overwriting a foreign detached selectionPlan', () => {
+  const session = new ItemOutputSession();
+  session.edit('inspector', { profile: 'editing', selection: { start: 10, end: 20, label: 'Custom range' }, selectionPlan: plan });
+  session.select(null);
+  session.select({ provider: 'social' });
+  session.select({ provider: 'youtube' });
+  session.setSource({ id: 'b', duration: 200, chapters: [] });
+  assert.equal(session.output().selectionPlan?.source, 'a');
+  assert.deepEqual(session.output().selection, { start: 10, end: 20, label: 'Custom range' });
+});
+
+test('manual range keeps raw input text during editing and formats losslessly on commit', () => {
+  const session = new ItemOutputSession();
+  session.setSource({ id: 'a', duration: 200, chapters: [] });
+
+  session.setManualRange('90', '', false);
+  assert.equal(session.range.inText, '90');
+  assert.equal(session.range.outText, '');
+  assert.equal(session.range.invalid, true);
+  assert.equal(session.range.modeLabel, 'Check In and Out');
+  assert.equal(session.range.lengthText, '—');
+
+  session.setManualRange('90', '', true);
+  assert.equal(session.range.inText, '1:30');
+
+  session.setManualRange('1:30', '1:3', false);
+  assert.equal(session.range.outText, '1:3');
+  session.setManualRange('1:30', '1:45', true);
+  assert.equal(session.range.inText, '1:30');
+  assert.equal(session.range.outText, '1:45');
+  assert.deepEqual(session.range.selection, { start: 90, end: 105, label: 'Custom range' });
+  assert.equal(session.range.detailNote, '1:30–1:45');
+
+  session.setManualRange('1.01', '12.5', true);
+  assert.equal(session.range.inText, '1.01');
+  assert.equal(session.range.outText, '0:12.5');
+  assert.deepEqual(session.range.selection, { start: 1.01, end: 12.5, label: 'Custom range' });
+
+  session.clearRange();
+  assert.equal(session.range.full, true);
+  assert.equal(session.range.inText, '');
+  assert.equal(session.range.outText, '');
+  assert.deepEqual(session.overrides(), {});
+});
+
+test('range handles clamp to fractional source duration', () => {
+  for (const duration of [59.5, 125.7]) {
+    const session = new ItemOutputSession();
+    session.setSource({ id: 'a', duration, chapters: [] });
+    assert.equal(session.stepRangeHandle('out', 'End'), true);
+    assert.equal(session.range.outText, duration === 59.5 ? '0:59.5' : '2:05.7');
+    assert.equal(session.range.modeLabel, 'Custom range');
+    assert.deepEqual(session.range.selection, { start: 0, end: duration, label: 'Custom range' });
+
+    session.moveRangeHandle('out', 500);
+    assert.equal(session.range.selection.end, duration);
+    session.moveRangeHandle('in', 500);
+    assert.equal(session.range.selection.start, duration - 1);
+    assert.equal(session.stepRangeHandle('in', 'Home'), true);
+    assert.equal(session.range.inText, '0:00');
+    assert.equal(session.stepRangeHandle('in', 'ArrowRight', true), true);
+    assert.equal(session.range.inText, '0:10');
+    assert.equal(session.stepRangeHandle('in', 'KeyA'), false);
+  }
+});
+
+test('foreign draft range plan paints as full clip without overwriting its own source draft', () => {
+  const session = new ItemOutputSession();
+  session.setSource({ id: 'a', duration: 200, chapters: [] });
+  session.setManualRange('10', '20', true);
+
+  session.select(identity('youtube:b'));
+  session.setSource({ id: 'b', duration: 200, chapters: [] });
+  session.select(null);
+
+  assert.equal(session.range.full, true);
+  assert.equal(session.range.inText, '');
+  assert.equal(session.range.outText, '');
+  assert.equal(session.range.selection, null);
+  assert.deepEqual(session.range.plan, { source: 'b', mode: 'full', start: '', end: '', indices: [], ranges: [] });
+  assert.deepEqual(session.output().selectionPlan, { source: 'a', mode: 'manual', start: '10', end: '20', indices: [], ranges: [] });
+
+  session.select({ source: 'a' });
+  session.setSource({ id: 'a', duration: 200, chapters: [] });
+  assert.equal(session.range.inText, '0:10');
+  assert.equal(session.range.outText, '0:20');
+  assert.deepEqual(session.range.selection, { start: 10, end: 20, label: 'Custom range' });
+});
+
+test('chapter selection preserves corpus identity, clears on URL detach, and drops empty overrides', () => {
+  const session = new ItemOutputSession();
+  const chapters = [{ start: 0, end: 30, title: 'Intro' }, { start: 30, end: 80, title: 'Main' }, { start: 80, end: 120, title: 'Outro' }];
+  session.select(identity('youtube:a'));
+  session.setSource({ id: 'a', duration: 120, chapters });
+  const corpusRef = session.range.chapters;
+
+  session.toggleChapter(1, true);
+  assert.equal(session.range.chapters, corpusRef);
+  assert.deepEqual([...session.range.selectedChapters], [1]);
+  assert.equal(session.range.inText, '0:30');
+  assert.equal(session.range.outText, '1:20');
+  assert.equal(session.range.modeLabel, '1 chapter');
+
+  session.toggleChapter(0, true);
+  assert.deepEqual([...session.range.selectedChapters], [0, 1]);
+  assert.equal(session.range.inText, '0:00');
+  assert.equal(session.range.outText, '1:20');
+  assert.equal(session.range.modeLabel, '2 chapters');
+
+  session.select(null);
+  assert.deepEqual([...session.range.selectedChapters], []);
+  assert.equal(session.range.full, true);
+  assert.equal(session.range.inText, '');
+  assert.equal(session.range.outText, '');
+
+  session.select(identity('youtube:a'));
+  assert.deepEqual([...session.range.selectedChapters], [0, 1]);
+  session.toggleChapter(0, false);
+  session.toggleChapter(1, false);
+  assert.equal(session.range.full, true);
+  assert.deepEqual(session.overrides('youtube:a'), {});
+});
+
+test('cue filtering, selection, replacement/failure clearing, and stale reply guard', async () => {
+  const session = new ItemOutputSession();
+  session.setSource({ id: 'a', duration: 60, chapters: [] });
+
+  let resolveCues;
+  let calls = 0;
+  const load = () => session.loadCues(() => {
+    calls += 1;
+    return new Promise((resolve, reject) => { resolveCues = { resolve, reject }; });
+  });
+
+  // Load and filter cues
+  const first = load();
+  resolveCues.resolve([
+    { start: 2, end: 4, text: 'Hello world' },
+    { start: 10, end: 15, text: 'Second line' },
+  ]);
+  assert.deepEqual(await first, { stale: false });
+  assert.equal(session.range.cues.length, 2);
+
+  session.setCueFilter('hello');
+  assert.deepEqual(session.range.filteredCues.map((entry) => entry.index), [0]);
+  session.setCueFilter('');
+
+  const cuesRef = session.range.cues;
+  session.toggleCue(0, true);
+  assert.equal(session.range.cues, cuesRef);
+  assert.deepEqual(session.cue(0), { start: 2, end: 4, text: 'Hello world' });
+  assert.equal(session.range.inText, '0:02');
+  assert.equal(session.range.outText, '0:04');
+  assert.equal(session.range.modeLabel, '1 subtitle line');
+
+  // Replacing cues clears committed cue selection
+  const replace = load();
+  resolveCues.resolve([{ start: 20, end: 25, text: 'Replaced cue' }]);
+  assert.deepEqual(await replace, { stale: false });
+  assert.deepEqual([...session.range.selectedCues], []);
+  assert.equal(session.range.selection, null);
+  assert.equal(session.range.inText, '');
+  assert.deepEqual(session.overrides(), {});
+
+  // Failing cue load clears committed cue selection and reports error
+  session.toggleCue(0, true);
+  assert.deepEqual(session.range.selection, { start: 20, end: 25, label: 'Custom range' });
+  const fail = load();
+  resolveCues.reject(new Error('Cue load failed'));
+  assert.deepEqual(await fail, { stale: false, error: 'Cue load failed' });
+  assert.deepEqual(session.range.cues, []);
+  assert.equal(session.range.selection, null);
+  assert.deepEqual(session.overrides(), {});
+
+  // Stale cue replies are dropped on language, common-language, source, and provider changes
+  for (const mutation of ['inspector-lang', 'common-lang', 'source', 'provider']) {
+    const s = new ItemOutputSession();
+    s.setSource({ id: 'a', duration: 60, chapters: [] });
+    let done;
+    const pending = s.loadCues(() => new Promise((resolve) => { done = resolve; }));
+    if (mutation === 'inspector-lang') s.edit('inspector', { subtitleLanguage: 'tr' });
+    else if (mutation === 'common-lang') s.edit('defaults', { subtitleLanguage: 'tr' });
+    else if (mutation === 'source') s.setSource({ id: 'b', duration: 60, chapters: [] });
+    else s.select({ provider: 'social' });
+    done([{ start: 1, end: 2, text: 'Stale' }]);
+    assert.deepEqual(await pending, { stale: true }, mutation);
+    assert.deepEqual(s.range.cues, [], mutation);
+  }
+  assert.equal(calls, 3);
+});
+
+test('D: cue selection keeps its range.selection after provider round-trip clears loaded cues', async () => {
+  const session = new ItemOutputSession();
+  session.select(identity('youtube:a'));
+  session.setSource({ id: 'a', duration: 60, chapters: [] });
+  await session.loadCues(async () => [{ start: 3, end: 5, text: 'alpha one' }, { start: 10, end: 12, text: 'beta two' }]);
+  session.toggleCue(1, true);
+  assert.deepEqual(session.range.selection, { start: 10, end: 12, label: 'Custom range' });
+
+  session.select({ provider: 'social' });
+  session.select({ provider: 'youtube' });
+  session.setSource({ id: 'a', duration: 60, chapters: [] });
+
+  assert.deepEqual(session.range.cues, []);
+  assert.equal(session.range.inText, '0:10');
+  assert.equal(session.range.outText, '0:12');
+  assert.deepEqual(session.range.selection, { start: 10, end: 12, label: 'Custom range' });
+});

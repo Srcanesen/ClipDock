@@ -1,6 +1,5 @@
-// ClipDock renderer status sessions: host-status refresh flights and source
-// metadata loading. Pure and DOM-free; the renderer keeps timers, DOM and IPC.
-import { createGenerationGuard } from './search-session';
+// ClipDock renderer status session: host-status refresh flights.
+// Pure and DOM-free; the renderer keeps timers, DOM and IPC.
 
 export interface StatusFlight { readonly generation: number; readonly epoch: number }
 
@@ -29,33 +28,5 @@ export class StatusRefreshSession {
     if (!this.#trailing) return false;
     this.#trailing = false;
     return true;
-  }
-}
-
-export class MetadataSession {
-  #guard = createGenerationGuard();
-  #busy = false;
-
-  get busy(): boolean { return this.#busy; }
-
-  begin(): number {
-    const request = this.#guard.next();
-    this.#busy = true;
-    return request;
-  }
-
-  isCurrent(request: number): boolean { return this.#guard.isCurrent(request); }
-  isStale(request: number): boolean { return this.#guard.isStale(request); }
-
-  finish(request: number): boolean {
-    if (!this.#guard.isCurrent(request)) return false;
-    this.#busy = false;
-    return true;
-  }
-
-  // Abandon any in-flight request and drop busy (selection or provider change).
-  reset(): void {
-    this.#guard.invalidate();
-    this.#busy = false;
   }
 }

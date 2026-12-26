@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { createFakeDom } from './helpers/fake-dom.mjs';
 import { REQUIRED_HTML_IDS_FLAT } from '../scripts/lib/contracts.mjs';
 
+const require = createRequire(import.meta.url);
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const dist = path.join(root, 'dist');
 // VM values have another realm's prototypes. Compare their public JSON values.
@@ -27,11 +29,12 @@ test('compact metadata formatting and subtitle/chapter selections', async (t) =>
     ['near-year values stay in months', formatMetaNow({ channel: 'Channel', channelVerified: false, viewCount: 980, publishedAt: nowSeconds - 360 * 86400 }), 'Channel · 980 views · 12 months ago'],
     ['future publish dates clamp', formatMetaNow({ channel: null, channelVerified: false, viewCount: null, publishedAt: nowSeconds + 3600 }), 'just now'],
   ]) assert.equal(Boolean(got === want), true, `current renderer ${label}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+  const { filterSubtitleCues, subtitleSelectionRange, chapterSelectionRange } = require('../dist/renderer-state/output-model.js');
   const subtitleCues = [{ start: 1, end: 2, text: 'Hello World' }, { start: 4, end: 5.5, text: 'HELLO again' }, { start: 8, end: 9, text: 'Other' }];
-  focusedExpect('renderer: subtitle query filters text case-insensitively', formatContext.filterSubtitleCues(subtitleCues, 'hello').map(({ index }) => index), [0, 1]);
-  focusedExpect('renderer: multi-cue selection spans first start through last end', formatContext.subtitleSelectionRange(subtitleCues, [1, 0]), { start: 1, end: 5.5, label: '2 subtitle cues' });
+  focusedExpect('renderer: subtitle query filters text case-insensitively', filterSubtitleCues(subtitleCues, 'hello').map(({ index }) => index), [0, 1]);
+  focusedExpect('renderer: multi-cue selection spans first start through last end', subtitleSelectionRange(subtitleCues, [1, 0]), { start: 1, end: 5.5, label: '2 subtitle cues' });
   const chapters = [{ start: 0, end: 12, title: 'Intro' }, { start: 12, end: 30, title: 'Main' }, { start: 30, end: 40, title: 'End' }];
-  focusedExpect('renderer: chapter selection spans earliest start through latest end', [formatContext.chapterSelectionRange(chapters, [2, 0]), formatContext.chapterSelectionRange(chapters, [1]), formatContext.chapterSelectionRange(chapters, [])], [{ start: 0, end: 40, label: '2 chapters' }, { start: 12, end: 30, label: 'Main' }, null]);
+  focusedExpect('renderer: chapter selection spans earliest start through latest end', [chapterSelectionRange(chapters, [2, 0]), chapterSelectionRange(chapters, [1]), chapterSelectionRange(chapters, [])], [{ start: 0, end: 40, label: '2 chapters' }, { start: 12, end: 30, label: 'Main' }, null]);
 });
 
 test('history action menu keyboard and direct handoff', async (t) => {

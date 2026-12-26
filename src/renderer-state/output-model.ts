@@ -10,6 +10,8 @@ export type DownloadIntent = 'download' | 'import' | 'playhead' | 'end';
 export type TargetBin = 'active' | 'clipdock';
 export type TimelinePlacement = 'end' | 'playhead';
 export type YoutubeSelection = { start: number; end: number; label: string } | null;
+export interface YoutubeChapter { start: number; end: number; title: string; }
+export interface SubtitleCue { start: number; end: number; text: string; }
 export type OutputDefaults = {
   profile: MediaProfile;
   quality: string;
@@ -150,12 +152,52 @@ export function transitionSourceSelection(state: SourceSelection | null, action:
   if (action.type === 'manual') return { source, mode: 'manual', start: action.start, end: action.end, indices: [], ranges: [] };
   return { source, mode: action.indices.length ? action.type : 'full', start: '', end: '', indices: [...action.indices], ranges: action.ranges.map((range) => ({ ...range })) };
 }
-export function selectSourceSegments(state: SourceSelection, mode: 'chapters' | 'cues', segments: { start: number; end: number; title?: string }[], indices: number[]): SourceSelection {
+export function selectSourceSegments(state: SourceSelection, mode: 'chapters' | 'cues', segments: readonly { start: number; end: number; title?: string }[], indices: number[]): SourceSelection {
   const selected = [...new Set(indices)].filter((index) => Number.isInteger(index) && !!segments[index]).sort((a, b) => a - b);
   return transitionSourceSelection(state, { type: mode, indices: selected, ranges: selected.map((index) => ({ start: segments[index].start, end: segments[index].end, label: mode === 'chapters' ? segments[index].title ?? 'Chapter' : 'Subtitle cue' })) });
 }
 export function selectionEnvelope(ranges: NonNullable<YoutubeSelection>[], label: string): YoutubeSelection {
   return ranges.length ? { start: Math.min(...ranges.map((range) => range.start)), end: Math.max(...ranges.map((range) => range.end)), label } : null;
+}
+export function formatTimecode(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '';
+  const tenths = Math.round(seconds * 10); const whole = Math.floor(tenths / 10); const fraction = tenths % 10;
+  const hours = Math.floor(whole / 3600), minutes = Math.floor((whole % 3600) / 60), secs = whole % 60;
+  const tail = `${String(secs).padStart(2, '0')}${fraction ? `.${fraction}` : ''}`;
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${tail}` : `${minutes}:${tail}`;
+}
+export function parseTimecodeSeconds(text: string): string {
+  const value = text.trim();
+  if (!value || /^\d+(\.\d+)?$/.test(value)) return value;
+  const match = value.match(/^(?:(\d+):)?(\d{1,2}):(\d{1,2}(?:\.\d+)?)$/);
+  if (!match) return value;
+  const total = Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+  return String(Math.round(total * 1000) / 1000);
+}
+export function formatTimecodeInput(seconds: number | string | null | undefined): string {
+  if (seconds === null || seconds === undefined || seconds === '') return '';
+  const numeric = typeof seconds === 'number' ? seconds : Number(seconds);
+  const formatted = Number.isFinite(numeric) && numeric >= 0 ? formatTimecode(numeric) : null;
+  return formatted !== null && Number(parseTimecodeSeconds(formatted)) === numeric ? formatted : String(seconds);
+}
+export function clampRangeHandle(which: 'in' | 'out', seconds: number, current: { start: number; end: number }, duration: number): { start: number; end: number } {
+  const bounds = { start: current.start, end: current.end };
+  const value = Math.max(0, Math.min(duration, Math.round(seconds)));
+  if (which === 'in') bounds.start = Math.min(value, Math.max(0, bounds.end - 1));
+  else bounds.end = Math.max(value, Math.min(duration, bounds.start + 1));
+  return bounds;
+}
+export function filterSubtitleCues(cues: readonly SubtitleCue[], query: string): Array<{ index: number; cue: SubtitleCue }> {
+  const needle = query.trim().toLocaleLowerCase();
+  return cues.flatMap((cue, index) => !needle || cue.text.toLocaleLowerCase().includes(needle) ? [{ index, cue }] : []);
+}
+export function chapterSelectionRange(chapters: readonly YoutubeChapter[], selected: Iterable<number>): YoutubeSelection {
+  const state = selectSourceSegments({ source: '', mode: 'full', start: '', end: '', indices: [], ranges: [] }, 'chapters', chapters, [...selected]);
+  return selectionEnvelope(state.ranges, state.ranges.length === 1 ? state.ranges[0].label : `${state.ranges.length} chapters`);
+}
+export function subtitleSelectionRange(cues: readonly SubtitleCue[], selected: Iterable<number>): YoutubeSelection {
+  const state = selectSourceSegments({ source: '', mode: 'full', start: '', end: '', indices: [], ranges: [] }, 'cues', cues, [...selected]);
+  return selectionEnvelope(state.ranges, state.ranges.length === 1 ? 'Subtitle cue' : `${state.ranges.length} subtitle cues`);
 }
 export function resolveSourceSelection(state: SourceSelection, source: string, duration: number | null): SelectionResult {
   if (state.source !== source || state.mode === 'full') return { status: 'full', selections: [null] };
