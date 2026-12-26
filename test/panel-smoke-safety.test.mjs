@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -68,6 +68,7 @@ test('entry hooks match credential and shim by device and inode under letter-cas
   const box = tempBase(t);
   const dist = path.join(box, 'dist');
   mkdirSync(dist);
+  if (!existsSync(path.join(box, 'DIST'))) return t.skip('case-sensitive file system');
   writeFileSync(path.join(dist, 'main.js'),
     "const electronMain = require('electron/main');\nconst cred = require('./Pexels-Credential');\nconst native = require('./workflowintegration.node');\nmodule.exports = { electronMain, cred, native };\n");
   writeFileSync(path.join(dist, 'pexels-credential.js'), 'class RealCredential {}\nexports.MacKeychainPexelsCredentialStore = RealCredential;\nexports.PexelsCredentialStore = RealCredential;\nexports.PEXELS_CREDENTIAL = {};\n');
@@ -196,8 +197,22 @@ test('process cleanup signals only tracked processes and verified descendants, n
   reusedTracker.track({ pid: 301 }, 'electron');
   reusedTracker.refresh();
   liveReused.set(302, 'reused-start-time');
-  await reusedTracker.terminateOwned({ termWaitMs: 10, killWaitMs: 10 });
+  const reusedResult = await reusedTracker.terminateOwned({ termWaitMs: 10, killWaitMs: 10 });
   assert.deepEqual(reusedKills, [301]);
+  assert.deepEqual(reusedResult.remaining, []);
+});
+
+test('process cleanup fails when the process list cannot be read instead of reporting nothing left', async t => {
+  let broken = false;
+  const tracker = createProcessTracker({
+    psSnapshot: () => { if (broken) throw new Error('ps failed'); return [{ pid: 401, ppid: 1, command: '/Resolve -nogui' }]; },
+    readLstart: () => 'start', probeStart: () => ({ state: 'started', startedAt: 1 }), liveness: () => 'live',
+    kill: () => {}, sleep: async () => {}, pollMs: 100000,
+  });
+  t.after(() => tracker.stop());
+  tracker.track(401, 'resolve');
+  broken = true;
+  await assert.rejects(tracker.terminateOwned({ termWaitMs: 5, killWaitMs: 5 }), { message: 'ps failed' });
 });
 
 test('startup sweep removes only marked dead-owner temp roots and keeps anything doubtful', t => {
@@ -212,12 +227,15 @@ test('startup sweep removes only marked dead-owner temp roots and keeps anything
   mkdirSync(unmarked);
   const other = path.join(base, 'not-panel');
   mkdirSync(other);
+  const requested = createOwnedTempRoot(base, { keep: true });
+  writeFileSync(path.join(requested.root, ROOT_MARKER), JSON.stringify({ ...JSON.parse(readFileSync(path.join(requested.root, ROOT_MARKER), 'utf8')), pid: 999999 }));
   const sweep = sweepPreviousRuns(base, {
     liveness: pid => pid === 999999 ? 'exited' : pid === 555555 ? 'live' : pid === 777777 ? 'unknown' : 'unknown',
   });
   assert.deepEqual(sweep.removed.map(item => item.path), [dead.root]);
   assert.equal(existsSync(dead.root), false);
-  assert.equal(sweep.kept.length, 3);
+  assert.equal(sweep.kept.length, 4);
+  assert.equal(existsSync(requested.root), true);
   assert.equal(existsSync(live.root), true);
   assert.equal(existsSync(unknown.root), true);
   assert.equal(existsSync(unmarked), true);

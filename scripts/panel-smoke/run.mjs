@@ -35,7 +35,7 @@ const CLEANUP_DONE = new Set(['graceful', 'terminated', 'killed']);
 const FORBIDDEN_RECORDED = [
   'shell.openExternal', 'shell.openPath', 'shell.showItemInFolder',
   'dialog.showOpenDialog', 'dialog.showSaveDialog', 'dialog.showMessageBox', 'dialog.showMessageBoxSync', 'dialog.showErrorBox', 'dialog.showCertificateTrustDialog',
-  'clipboard.writeText', 'clipboard.writeHTML', 'clipboard.writeImage', 'clipboard.writeRTF', 'clipboard.writeBookmark', 'clipboard.writeFindText',
+  'shell.trashItem', 'clipboard.write', 'clipboard.writeBuffer', 'clipboard.clear', 'clipboard.writeText', 'clipboard.writeHTML', 'clipboard.writeImage', 'clipboard.writeRTF', 'clipboard.writeBookmark', 'clipboard.writeFindText',
   'webContents.startDrag',
 ];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -164,21 +164,6 @@ async function readResolveState(resolve) {
   return out;
 }
 
-function findFolderByPath(root, folderPath) {
-  if (!root) return null;
-  if (root.path === folderPath) return root;
-  for (const child of root.children ?? []) {
-    const hit = findFolderByPath(child, folderPath);
-    if (hit) return hit;
-  }
-  return null;
-}
-
-function allFolderClips(root) {
-  if (!root) return [];
-  return [...(root.clips ?? []), ...(root.children ?? []).flatMap(allFolderClips)];
-}
-
 async function main() {
   const startedAt = Date.now();
   const argv = process.argv.slice(2);
@@ -252,11 +237,11 @@ async function main() {
     expectedIpcRejections: [],
     knownFaults: [],
     staleKnownFaults: [],
+    phases: {},
   };
   let exitCode = EXIT.OK;
   let setupComplete = false;
   let hostStoppedDuringScenario = false;
-  let hostStarted = false;
   let abortReason = null;
   let signalReceived = null;
   let cleaningUp = false;
@@ -375,6 +360,7 @@ async function main() {
     fakeHostStopped = true;
   };
   const cleanupScenarioProject = async (sc) => {
+    if (sc.creationAttempted && !sc.creationResponded) throw new Error(`Creation result unconfirmed for ${sc.projectName}; check the Resolve project list for it`);
     if (!sc.created || sc.projectDeleted) return;
     await assertSafe(sc);
     if (!sc.project || await sc.project.GetName() !== sc.projectName) throw new Error('Unsafe project close');
@@ -406,14 +392,13 @@ async function main() {
     return { projectDeleted: true, hostStopped: true };
   };
 
-  const scenarioLogs = new Map();
   const emitScenario = (sc, line) => {
     emit(`[${sc.id}] ${line}`);
     sc.logLines.push(line);
   };
 
   const createPanelRoot = (sc) => {
-    const owned = createOwnedTempRoot(tmpdir());
+    const owned = createOwnedTempRoot(tmpdir(), { keep: cfg.keep });
     sc.root = owned.root;
     sc.token = owned.token;
     sc.userData = path.join(sc.root, 'userdata');
@@ -486,6 +471,10 @@ async function main() {
     tracker.track(electron, `electron-${sc.id}-${index}`);
     let electronExit = null;
     electron.on('exit', (code, signal) => { electronExit = { code, signal }; });
+    // Registered before the first wait, so a failed or aborted start still stops this Electron before its temp root goes.
+    const session = { index, electron, mainLogPath, rendererLogPath, port: null, browserPath: null, driver: null };
+    sc.session = session;
+    sc.sessions.push(session);
     const waitStart = Date.now();
     while (!existsSync(portFile) && Date.now() - waitStart < 20000) {
       if (abort.signal.aborted) throw abort.signal.reason;
@@ -494,27 +483,16 @@ async function main() {
     }
     if (!existsSync(portFile)) throw new Error(`Electron did not write DevToolsActivePort within 20000 ms; main.log tail: ${tailFile(mainLogPath)}`);
     const [portLine, browserLine] = readFileSync(portFile, 'utf8').trim().split('\n');
-    const session = {
-      index, electron, mainLogPath, rendererLogPath, electronExit: () => electronExit,
-      port: Number(portLine), browserPath: browserLine, driver: null,
-    };
-    try {
-      const resolveAdapter = { read: async () => readResolveState(runnerResolve) };
-      session.driver = await withAbort(createDriver({
-        port: session.port,
-        screenshotsDir,
-        root: sc.root,
-        resolve: resolveAdapter,
-        rendererLogPath,
-        timeoutMs: 20000,
-      }), abort.signal);
-    } catch (error) {
-      try { await openBrowserClose(session.port, session.browserPath); } catch {}
-      try { await shutdown(electron, { graceMs: 3000, termMs: 2000, killMs: 1000 }); } catch {}
-      throw error;
-    }
-    sc.session = session;
-    sc.sessions.push(session);
+    session.port = Number(portLine);
+    session.browserPath = browserLine;
+    session.driver = await withAbort(createDriver({
+      port: session.port,
+      screenshotsDir,
+      root: sc.root,
+      resolve: { read: async () => readResolveState(runnerResolve) },
+      rendererLogPath,
+      timeoutMs: 20000,
+    }), abort.signal);
   };
 
   const stopSession = async (sc) => {
@@ -523,8 +501,8 @@ async function main() {
     try { if (s.driver) s.driver.close(); } catch {}
     if (s.electron && s.electron.exitCode === null && s.electron.signalCode === null) {
       try {
-        await openBrowserClose(s.port, s.browserPath);
-        await shutdown(s.electron, { graceMs: 5000, termMs: 3000, killMs: 2000 });
+        if (s.port) await openBrowserClose(s.port, s.browserPath);
+        await shutdown(s.electron, { graceMs: s.port ? 5000 : 0, termMs: 3000, killMs: 2000 });
       } catch {}
     }
     await sleep(50);
@@ -671,7 +649,6 @@ async function main() {
       const launch = await withAbort(child.launch, abort.signal);
       if (!launch.ok) throw launch.error;
       childLaunchOk = true;
-      report.phases = {};
       report.phases.spawn = { ms: Date.now() - startedAt };
       bridge = createPythonBridge({ python: cfg.python, env: { ...resolveEnv, RESOLVE_SMOKE_CHILD_PID: String(child.pid) }, script: path.join(RESOLVE_SMOKE_DIR, 'bridge.py'), timeoutMs: Math.min(30000, cfg.timeoutMs), detached: true });
       if (bridge.pid) tracker.track(bridge.pid, 'bridge');
@@ -690,7 +667,6 @@ async function main() {
       if (!connected) throw new Error(`Resolve not ready: ${sanitizeMessage(lastError?.message ?? 'timed out')}`);
       runnerResolve = await bridge.workflowIntegration.GetResolve();
       pm = connected.pm;
-      hostStarted = true;
       report.phases.connect = { ms: Date.now() - startedAt - (report.phases.spawn?.ms ?? 0) };
     } else {
       const portFile = path.join(runDir, 'fake-host.port');
@@ -718,8 +694,7 @@ async function main() {
       fakeClient = createTcpBridge(fakePort, { timeoutMs: 15000 });
       runnerResolve = await withAbort(fakeClient.getResolve(), abort.signal);
       pm = await withAbort(runnerResolve.GetProjectManager(), abort.signal);
-      hostStarted = true;
-      report.phases = { spawn: { ms: Date.now() - startedAt } };
+      report.phases.spawn = { ms: Date.now() - startedAt };
     }
     setupComplete = true;
 
@@ -912,9 +887,9 @@ async function main() {
         try { removeOwnedTempRoot(currentScenarioState.root, { keep: cfg.keep, token: currentScenarioState.token }); } catch {}
       }
     }
-    if (hostStarted && !hostStoppedDuringScenario) {
+    if (!hostStoppedDuringScenario) {
       if (mode === 'resolve') {
-        if (child) {
+        if (child?.pid) {
           await cleanup('resolve-bridge-close-failed', async () => { await closeRunnerBridge(); });
           await cleanup('resolve-quit-failed', async () => { if (!resolveQuitAttempted) await requestResolveQuit(); });
           await cleanup('resolve-cleanup-failed', async () => {
@@ -953,7 +928,6 @@ async function main() {
     report.exitCode = exitCode;
     report.ok = exitCode === EXIT.OK;
     report.elapsedMs = Date.now() - startedAt;
-    report.phases = report.phases ?? {};
     report.phases.cleanup = report.phases.cleanup ?? { ms: Date.now() - cleanupStarted };
     if (abortReason) report.abortReason = abortReason;
     if (signalReceived) report.signal = signalReceived;

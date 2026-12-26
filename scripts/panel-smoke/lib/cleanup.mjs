@@ -7,11 +7,11 @@ import { ROOT_MARKER, ROOT_PREFIX, readRootMarker } from './isolation.cjs';
 const require = createRequire(import.meta.url);
 const processOwner = require('../../lib/process-owner.cjs');
 
-export function createOwnedTempRoot(baseDir, { prefix = ROOT_PREFIX } = {}) {
+export function createOwnedTempRoot(baseDir, { prefix = ROOT_PREFIX, keep = false } = {}) {
   if (!prefix.startsWith(ROOT_PREFIX)) throw new Error(`Owned temp prefix must start with ${ROOT_PREFIX}`);
   const root = realpathSync(mkdtempSync(path.join(baseDir, prefix)));
   const token = randomUUID();
-  writeFileSync(path.join(root, ROOT_MARKER), JSON.stringify({ version: 1, token, pid: process.pid, createdAt: new Date().toISOString() }) + '\n', { mode: 0o600 });
+  writeFileSync(path.join(root, ROOT_MARKER), JSON.stringify({ version: 1, token, pid: process.pid, createdAt: new Date().toISOString(), ...(keep ? { keep: true } : {}) }) + '\n', { mode: 0o600 });
   return { root, token };
 }
 
@@ -35,11 +35,6 @@ export function removeOwnedTempRoot(root, { keep = false, token = null } = {}) {
   rmSync(root, { recursive: true, force: true });
   if (existsSync(root)) return { ok: false, removed: false, kept: false, error: `Temporary folder still exists after removal: ${root}` };
   return { ok: true, removed: true, kept: false };
-}
-
-export function readMarkerToken(root) {
-  try { return readRootMarker(root)?.token ?? null; }
-  catch { return null; }
 }
 
 export function sweepPreviousRuns(baseDir, { liveness = processOwner.pidLiveness } = {}) {
@@ -67,6 +62,10 @@ export function sweepPreviousRuns(baseDir, { liveness = processOwner.pidLiveness
       continue;
     }
     const pid = marker.pid;
+    if (marker.keep === true) {
+      kept.push({ path: full, pid, reason: 'kept on request (--keep)' });
+      continue;
+    }
     if (!Number.isSafeInteger(pid) || pid <= 0) {
       kept.push({ path: full, pid: null, reason: 'ownership marker has no valid owner pid' });
       continue;

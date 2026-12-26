@@ -201,7 +201,8 @@ start time), by pid, and reports other processes that merely mention the temp
 path without stopping them. The runner closes Electron, deletes each test
 project through the bridge, closes the bridge, then quits and shuts down
 Resolve in order; a second terminal signal during cleanup does not cut it
-short. `--keep` keeps the temp folders; otherwise each is removed only when it
+short. `--keep` keeps the temp folders, also from the
+sweep of later runs, so delete them yourself; otherwise each is removed only when it
 carries this harness's marker and token.
 
 If the runner is killed with `kill -9`, Electron and the fake host notice their

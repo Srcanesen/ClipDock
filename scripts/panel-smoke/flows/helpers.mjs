@@ -14,14 +14,6 @@ export function expectTrue(label, actual) {
   if (actual !== true) throw new Error(`${label}: expected true, got ${JSON.stringify(actual)}`);
 }
 
-export function expectFalse(label, actual) {
-  if (actual !== false) throw new Error(`${label}: expected false, got ${JSON.stringify(actual)}`);
-}
-
-export function expectMatch(label, pattern, actual) {
-  if (!pattern.test(String(actual))) throw new Error(`${label}: expected ${pattern}, got ${JSON.stringify(actual)}`);
-}
-
 export function expectIncludes(label, needle, actual) {
   if (!String(actual).includes(needle)) throw new Error(`${label}: expected to include ${JSON.stringify(needle)}, got ${JSON.stringify(actual)}`);
 }

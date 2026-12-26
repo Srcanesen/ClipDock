@@ -108,9 +108,9 @@ export function createProcessTracker({
     return record;
   }
 
-  function verifiedLive() {
+  function verifiedLive({ strict = false } = {}) {
     let rows;
-    try { rows = psSnapshot(); } catch { return []; }
+    try { rows = psSnapshot(); } catch (error) { if (strict) throw error; return []; }
     const byPid = new Map(rows.map((row) => [row.pid, row]));
     const verified = [];
     for (const record of records.values()) {
@@ -148,7 +148,7 @@ export function createProcessTracker({
     }
     const killDeadline = now() + killWaitMs;
     while (now() < killDeadline && verifiedLive().length > 0) await sleep(50);
-    const remaining = verifiedLive().map((record) => ({ pid: record.pid, role: record.role, lstart: record.lstart }));
+    const remaining = verifiedLive({ strict: true }).map((record) => ({ pid: record.pid, role: record.role, lstart: record.lstart }));
     return { signaled, remaining };
   }
 
