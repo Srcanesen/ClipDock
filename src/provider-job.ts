@@ -1,12 +1,12 @@
 import { closeSync, lstatSync } from 'node:fs';
 import { ManagedRoot } from './managed-root';
-import { AnchoredDir, captureFile, createDirectory, openExclusive, prepareDirectory, removeOwned, removePrivateDir, verifyFile, type OwnedFile } from './safe-fs';
+import { AnchoredDir, SafeFsError, captureFile, createDirectory, openExclusive, prepareDirectory, removeOwned, removePrivateDir, verifyFile, type OwnedFile } from './safe-fs';
 import { basename, dirname, isAbsolute, relative, sep } from 'node:path';
 
 export function downloadFileSystemMessage(error: unknown): string | undefined {
   const {code, syscall} = (error ?? {}) as NodeJS.ErrnoException;
   if (syscall?.startsWith('spawn')) return undefined;
-  switch (code) {
+  switch (error instanceof SafeFsError && error.directoryMissing ? 'ENOENT' : code) {
     case 'EACCES':
     case 'EPERM':
     case 'EROFS':

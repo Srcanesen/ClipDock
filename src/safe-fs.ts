@@ -3,12 +3,13 @@
 // between the final verification and the syscall cannot be closed here and is accepted.
 import { closeSync, constants, fstatSync, fsyncSync, ftruncateSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, realpathSync, renameSync, rmSync, rmdirSync, unlinkSync, writeSync, type BigIntStats, type StatOptions } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { ManagedRoot } from './managed-root';
+import { ManagedRoot, ManagedRootVerificationError } from './managed-root';
 
 type Code = 'root-changed' | 'outside' | 'symlink' | 'replaced' | 'exists' | 'not-regular' | 'not-directory';
 export class SafeFsError extends Error {
-  constructor(readonly code: Code) { super(`File safety check failed: ${code}.`); this.name = 'SafeFsError'; }
+  constructor(readonly code: Code, readonly directoryMissing = false) { super(`File safety check failed: ${code}.`); this.name = 'SafeFsError'; }
 }
+const rootChanged = (error: unknown) => new SafeFsError('root-changed', error instanceof ManagedRootVerificationError && error.directoryMissing);
 type Identity = Readonly<{path: string; dev: bigint; ino: bigint; birth?: bigint}>;
 export type DirectorySnapshot = Readonly<{path: string; directories: ReadonlyArray<Identity>}>;
 const same = (a: {dev: bigint; ino: bigint}, b: {dev: bigint; ino: bigint}) => a.dev === b.dev && a.ino === b.ino;
@@ -60,7 +61,7 @@ function verifyChain(chain: ReadonlyArray<Identity>): void {
   // Check parents before children so no lstat traverses an unverified ancestor.
   for (const entry of chain) {
     try { if (!same(directory(entry.path), entry)) throw new SafeFsError('replaced'); }
-    catch (error) { if (missing(error)) throw new SafeFsError('replaced'); throw error; }
+    catch (error) { if (missing(error)) throw new SafeFsError('replaced', (error as NodeJS.ErrnoException).code === 'ENOENT'); throw error; }
   }
 }
 
@@ -68,7 +69,7 @@ export class AnchoredDir {
   private constructor(readonly root: ManagedRoot, private readonly value: DirectorySnapshot) { Object.freeze(this); }
   static capture(path: string, root: ManagedRoot): AnchoredDir {
     let base: string;
-    try { base = root.verify(); } catch { throw new SafeFsError('root-changed'); }
+    try { base = root.verify(); } catch (error) { throw rootChanged(error); }
     if (!inside(base, path, true) || resolve(path) !== path) throw new SafeFsError('outside');
     const chain: Identity[] = [];
     for (const name of relative(base, path).split(sep).filter(Boolean)) {
@@ -82,7 +83,7 @@ export class AnchoredDir {
   }
   static restore(snapshot: DirectorySnapshot, root: ManagedRoot): AnchoredDir {
     let base: string;
-    try { base = root.verify(); } catch { throw new SafeFsError('root-changed'); }
+    try { base = root.verify(); } catch (error) { throw rootChanged(error); }
     if (!snapshot || !inside(base, snapshot.path, true) || resolve(snapshot.path) !== snapshot.path || !Array.isArray(snapshot.directories)) throw new SafeFsError('outside');
     const expected = relative(base, snapshot.path).split(sep).filter(Boolean);
     const paths = expected.length ? expected.map((_, i) => join(base, ...expected.slice(0, i + 1))) : [base];
@@ -91,7 +92,7 @@ export class AnchoredDir {
     result.verify(); return result;
   }
   verify(): string {
-    try { this.root.verify(); } catch { throw new SafeFsError('root-changed'); }
+    try { this.root.verify(); } catch (error) { throw rootChanged(error); }
     verifyChain(this.value.directories); return this.value.path;
   }
   snapshot(): DirectorySnapshot { this.verify(); return this.value; }
@@ -117,7 +118,11 @@ function verifiedFileStat(file: OwnedFile): BigIntStats {
     const info = lstatSync(file.path, {bigint: true});
     if (!info.isFile() || info.isSymbolicLink() || !sameFile(file.identity, info)) throw new SafeFsError('replaced');
     return info;
-  } catch (error) { if (error instanceof SafeFsError || missing(error)) throw new SafeFsError('replaced'); throw error; }
+  } catch (error) {
+    if (error instanceof SafeFsError) throw new SafeFsError('replaced', error.directoryMissing);
+    if (missing(error)) throw new SafeFsError('replaced');
+    throw error;
+  }
 }
 export function verifyFile(file: OwnedFile): string { verifiedFileStat(file); return file.path; }
 

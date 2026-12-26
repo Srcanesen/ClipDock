@@ -12,6 +12,10 @@ const validIdentity = (value: unknown): boolean => typeof value === 'number'
   : typeof value === 'string' && (process.platform === 'win32' ? /^-?\d+$/ : /^\d+$/).test(value);
 const failure = () => new Error('Managed root failed the safety check.');
 
+export class ManagedRootVerificationError extends Error {
+  constructor(readonly directoryMissing: boolean) { super('Managed root failed the safety check.'); }
+}
+
 export class ManagedRoot {
   private constructor(private readonly identity: RootIdentity) { Object.freeze(this); }
   /** Capture an existing canonical directory, including ancestors on the same volume through its mount point. */
@@ -51,7 +55,7 @@ export class ManagedRoot {
       const parent = dirname(mount.path);
       if (parent !== mount.path && serial(lstatSync(parent, {bigint: true}).dev) === mount.dev) throw failure();
       return this.identity.path;
-    } catch { throw failure(); }
+    } catch (error) { throw new ManagedRootVerificationError((error as NodeJS.ErrnoException).code === 'ENOENT'); }
   }
   snapshot(): RootIdentity { this.verify(); return this.identity; }
   contains(file: string): boolean {

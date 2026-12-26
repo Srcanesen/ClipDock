@@ -41,7 +41,7 @@ function engine(t, kind) {
     worker,
     get child() { return child; },
     get directory() { return directory; },
-    start(id) { return kind === 'gallery' ? worker.download(pin, 1, 'video', id, () => {}) : worker.download(youtube, 'best', id, () => {}); },
+    start(id, emit = () => {}) { return kind === 'gallery' ? worker.download(pin, 1, 'video', id, emit) : worker.download(youtube, 'best', id, emit); },
     finish() {
       const file = join(directory, kind === 'gallery' ? 'pinterest.mp4' : 'clip.mp4');
       writeFileSync(file, Buffer.from('00000018667479706d703432000000006d70343269736f6d', 'hex'));
@@ -155,13 +155,15 @@ test('stock cancels an accepted response when output-file admission fails', asyn
     let cancelled = 0;
     const client = new Client(directory, async () => {
       renameSync(directory, join(parent, 'old-output')); mkdirSync(directory);
+      writeFileSync(join(directory, 'replacement.txt'), 'replacement');
       return new Response(new ReadableStream({cancel() {cancelled++;}}), {headers: {'content-type': 'video/mp4'}});
     });
     t.after(() => client.dispose());
     const host = Client === PexelsClient ? 'videos.pexels.com' : 'cdn.pixabay.com';
     await assert.rejects(client.download('diskfail', {url: `https://${host}/clip.mp4`, mime: 'video/mp4'}, () => {}), /media download failed/);
     assert.equal(cancelled, 1);
-    assert.deepEqual(readdirSync(directory), []);
+    assert.deepEqual(readdirSync(directory), ['replacement.txt']);
+    assert.deepEqual(readdirSync(join(parent, 'old-output')), []);
     await client.dispose(); assert.equal(cancelled, 1);
   }
 });
@@ -170,6 +172,48 @@ const writePermission = 'Could not write the downloaded media. Check the downloa
 const diskFull = 'There is not enough disk space to finish the download.';
 const folderUnavailable = 'The download folder changed or became unavailable. Choose the download folder again to restore access.';
 const stockClients = [[PexelsClient, 'Pexels', 'videos.pexels.com'], [PixabayClient, 'Pixabay', 'cdn.pixabay.com']];
+
+test('stock downloads report a folder deleted in flight', async t => {
+  for (const [Client, label, host] of stockClients) {
+    for (const removed of ['output', 'download-root']) await t.test(`${label} ${removed}`, async t => {
+      const downloadRoot = join(root(t), 'download-root');
+      const output = join(downloadRoot, 'output');
+      const client = new Client(output, async () => new Response('bytes', {headers: {'content-type': 'video/mp4'}}));
+      t.after(() => client.dispose());
+      const deleted = removed === 'output' ? output : downloadRoot;
+      await assert.rejects(client.download('deleted-folder', {url: `https://${host}/clip.mp4`, mime: 'video/mp4'}, event => {
+        if (event.percent === 100) rmSync(deleted, {recursive: true});
+      }), {message: folderUnavailable});
+      assert.equal(existsSync(deleted), false);
+    });
+  }
+});
+
+test('stock download cancellation and media validation keep their messages', async t => {
+  for (const [Client, label, host] of stockClients) await t.test(label, async t => {
+    let started;
+    const fetching = new Promise(resolve => { started = resolve; });
+    const client = new Client(root(t), async (url, {signal}) => {
+      if (url.pathname === '/invalid.mp4') return new Response('bytes', {headers: {'content-type': 'text/plain'}});
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), {once: true});
+        started();
+      });
+    });
+    t.after(() => client.dispose());
+    const url = `https://${host}`;
+    await assert.rejects(client.download('invalid', {url: `${url}/invalid.mp4`, mime: 'video/mp4'}, () => {}), {
+      message: `${label} returned an unexpected media type.`,
+    });
+    const rejected = assert.rejects(client.download('cancel', {url: `${url}/clip.mp4`, mime: 'video/mp4'}, () => {}), {
+      message: 'Download cancelled.',
+    });
+    await fetching;
+    const cancelled = client.cancel('cancel');
+    assert.ok(cancelled);
+    await Promise.all([rejected, cancelled]);
+  });
+});
 
 test('stock download errors identify filesystem failures without exposing paths or credentials', async t => {
   for (const [Client, label, host] of stockClients) {
@@ -225,6 +269,18 @@ test('external downloads report filesystem errors from private output directory 
     await assert.rejects(e.start('directory-denied'), {message: writePermission});
     assert.equal(e.child, undefined);
   });
+});
+
+test('gallery reports a download folder deleted before publication', async t => {
+  const e = engine(t, 'gallery');
+  const pending = e.start('deleted-folder', event => {
+    if (event.percent === 100) rmSync(dirname(e.directory), {recursive: true});
+  });
+  const rejected = assert.rejects(pending, {message: folderUnavailable});
+  await turn();
+  e.finish();
+  await rejected;
+  assert.equal(existsSync(dirname(e.directory)), false);
 });
 
 test('gallery extraction warnings reject each search without caching an empty result', async t => {
