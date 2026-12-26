@@ -217,6 +217,7 @@ body[data-phase="bridge-error"] .host-banner-text[data-phase="bridge-error"], bo
 }
 @media (max-width: 759px) {
   .workspace.inspector-open .inspector-pane { position: absolute; inset: 0; z-index: 12; border-left: 0; }
+  .workspace.inspector-open .feed-pane { visibility: hidden; }
   .ins-head .back-lbl { display: inline; }
 }
 body.resizing { cursor: col-resize; user-select: none; }
@@ -249,8 +250,11 @@ body.resizing { cursor: col-resize; user-select: none; }
 }
 
 .feed-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px; min-height: 44px; border-bottom: 1px solid var(--rebate); position: relative; z-index: 8; }
-/* The status absorbs free space and never forces a wrap; controls wrap only when they alone overflow. */
-.feed-toolbar .edgecode { flex: 1 1 0; }
+/* The status absorbs free space and wraps long messages so the whole sentence stays readable. */
+.feed-toolbar .edgecode { flex: 1 1 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+@media (max-width: 759px) {
+  .feed-toolbar .edgecode { flex-basis: 100%; }
+}
 .feed-toolbar .spacer { display: none; }
 .kind-switch { display: flex; gap: 2px; border: 1px solid var(--rebate); border-radius: var(--r-m); padding: 2px; flex: none; }
 .kind-switch button { border: 0; background: none; color: var(--fixer); height: 24px; padding: 0 8px; border-radius: var(--r-s); font-size: 12px; font-weight: 600; }
@@ -303,6 +307,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 @keyframes develop { 0%, 100% { background: var(--carrier); } 50% { background: #43362D; } }
 #feed-pane[data-search-state="loading"] .search-loading { display: grid; }
 #feed-pane[data-search-state="loading"] #youtube-search-results, #feed-pane[data-search-state="loading"] .search-empty-state { display: none; }
+#feed-pane[data-search-state="typing"] .search-empty-state { display: none; }
 .social-paste-info { display: none; gap: 12px; padding-bottom: 16px; }
 #feed-pane[data-provider="social"] .social-paste-info { display: grid; }
 .social-platform-indicators { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -322,7 +327,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .paste-url .field { height: 32px; }
 .paste-url .btn { height: 32px; }
 .paste-url .hint { font-size: 12px; margin-top: 8px; }
-#pinterest-url-panel > summary { pointer-events: none; text-decoration: none; color: var(--dim); font-family: var(--f-mono); letter-spacing: .08em; text-transform: uppercase; }
+#pinterest-url-panel > summary { text-decoration: none; color: var(--dim); font-family: var(--f-mono); letter-spacing: .08em; text-transform: uppercase; }
 
 /* ---- Search: result card = a frame on the contact sheet -------------------- */
 .youtube-search-result.clipdock-result-card,

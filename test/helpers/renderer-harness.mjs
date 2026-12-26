@@ -7,7 +7,7 @@ import { transpilePreviewAdapter } from '../../scripts/lib/preview-adapter.mjs';
 
 const renderer = readFileSync(new URL('../../dist/renderer.js', import.meta.url), 'utf8');
 
-export function createHarness({ eventsOnly = false, preferencesInit = {}, previewMode, setInterval = () => 0 } = {}) {
+export function createHarness({ eventsOnly = false, preferencesInit = {}, previewMode, setInterval = () => 0, acknowledge = true } = {}) {
   const elements = new Map();
   let activeElement = null;
   const { makeElement } = createFakeDom({ onFocus: (element) => { activeElement = element; }, bounds: { right: 800, bottom: 500, width: 800, height: 500 } });
@@ -96,6 +96,7 @@ export function createHarness({ eventsOnly = false, preferencesInit = {}, previe
     createElement: (tag) => makeElement(tag), createElementNS: (_namespace, tag) => makeElement(tag), createTextNode: (text) => ({ textContent: text, tagName: '#TEXT', children: [] }),
     querySelector: (selector) => selector === '.advanced-options' ? elements.get('youtube-selection-controls') : selector === '.feed-toolbar' ? makeElement('div') : selector === '.inspector-thumb' ? makeElement('div') : null,
     querySelectorAll: (selector) => {
+      if (selector === 'details[open]') return Array.from(elements.values()).filter((element) => element.tagName === 'DETAILS' && (element.open === true || element.getAttribute?.('open') != null));
       if (!['#youtube-search-results .result-card-thumbnail.card-thumb', '#youtube-search-results .youtube-details'].includes(selector)) return [];
       const thumbnails = [];
       const visit = (element) => { for (const child of element.children ?? []) { if (selector.endsWith('.youtube-details') ? child.classList?.contains('youtube-details') : /\bresult-card-thumbnail\b/.test(child.className) && /\bcard-thumb\b/.test(child.className)) thumbnails.push(child); visit(child); } };
@@ -103,7 +104,7 @@ export function createHarness({ eventsOnly = false, preferencesInit = {}, previe
       return thumbnails;
     }, addEventListener: () => undefined, removeEventListener: () => undefined,
   };
-  const preferences = new Map(Object.entries(preferencesInit));
+  const preferences = new Map([...(acknowledge ? [['clipdock.permitted-content-ack', 'true']] : []), ...Object.entries(preferencesInit)]);
   const preferenceWrites = [];
   const fakeWindow = { clipdockAPI: api, innerWidth: 960, innerHeight: 720, localStorage: { getItem: (key) => preferences.get(key) ?? null, setItem: (key, value) => { preferences.set(key, String(value)); preferenceWrites.push([key, String(value)]); } }, matchMedia: () => ({ matches: false }), addEventListener: (type, callback) => { (windowListeners[type] ??= []).push(callback); }, removeEventListener: () => undefined, requestAnimationFrame: () => { animationFrameRequests += 1; return animationFrameRequests; }, setTimeout, clearTimeout, setInterval, clearInterval: () => undefined, confirm: () => true };
   const sandbox = { window: fakeWindow, document, console, Date, Intl, Math, Number, Promise, URL, WeakMap, Set, Map, queueMicrotask, crypto: { randomUUID: (() => { let i = 0; return () => `test-${++i}`; })(), getRandomValues: (value) => value }, setTimeout, clearTimeout };

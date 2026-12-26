@@ -152,13 +152,16 @@ test('YouTube renders generation-tagged first page early, keeps rows on final re
   requests[1].resolve({...h.page, page: 2}); await h.flush();
 });
 
-test('typing cancels background YouTube collection and stale partial/final replies cannot overwrite a new search', async () => {
+test('typing keeps background YouTube collection; a new search replaces it and stale replies cannot overwrite the newest search', async () => {
   const {h, submit, partial, cancellations} = await searchHarness();
   const first = submit('first query'); partial(first);
   h.elements.get('youtube-search-input').value = 'second query'; fire(h, 'youtube-search-input', 'input');
+  assert.equal(cancellations(), 0);
+  assert.equal(h.elements.get('youtube-search-results').children.length, 10);
+  assert.equal(h.elements.get('youtube-search-status').textContent, 'Results for “first query” · Page 1 · 10 results so far · Collecting more…');
+  const second = submit('second query');
   assert.equal(cancellations(), 1);
-  assert.equal(h.elements.get('youtube-search-results').children.length, 0);
-  const second = submit('second query'); partial(second, 'Current result');
+  partial(second, 'Current result');
   const row = h.elements.get('youtube-search-results').children[0];
   partial(first, 'Stale result'); first.resolve({...h.page, query: 'first query'}); await h.flush();
   assert.equal(h.elements.get('youtube-search-results').children[0], row);

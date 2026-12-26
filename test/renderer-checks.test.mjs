@@ -76,7 +76,7 @@ test('search races, metadata loading and truthful rows', async (t) => {
       downloadYoutube: async () => ({ cardId: 'c', fileName: 'x.mp4' }), cancelYoutube: async () => true, onYoutubeEvent: () => () => undefined,
     };
     const fakeWindow = { clipdockAPI: api, addEventListener: (type, callback) => { windowListeners[type] = callback; }, matchMedia: () => ({ matches: false }), setTimeout, clearTimeout, location: { search: '' } };
-    runInNewContext(renderer, { window: fakeWindow, document, crypto: { randomUUID: () => 'ui-' + Math.random(), getRandomValues: (x) => x }, Date, Math, Number, console, setTimeout, clearTimeout, queueMicrotask });
+    runInNewContext(renderer, { window: fakeWindow, document, URL, crypto: { randomUUID: () => 'ui-' + Math.random(), getRandomValues: (x) => x }, Date, Math, Number, console, setTimeout, clearTimeout, queueMicrotask });
     windowListeners.DOMContentLoaded();
     await flush();
     snapshot.phase = 'no-timeline'; snapshot.project.name = null; snapshot.timeline.loaded = false; snapshot.timeline.name = null;
@@ -196,7 +196,7 @@ test('result keyboard navigation and preview isolation', async (t) => {
     };
     let narrowResults = false;
     const fakeWindow = { clipdockAPI: api, addEventListener: (type, callback) => { windowListeners[type] = callback; }, matchMedia: (query) => ({ matches: narrowResults && query === '(max-width: 559px)' }), setTimeout, clearTimeout, location: { search: '' } };
-    runInNewContext(renderer, { window: fakeWindow, document, crypto: { randomUUID: () => 'ui-' + Math.random(), getRandomValues: (x) => x }, Date, Math, Number, console, setTimeout, clearTimeout, queueMicrotask });
+    runInNewContext(renderer, { window: fakeWindow, document, URL, crypto: { randomUUID: () => 'ui-' + Math.random(), getRandomValues: (x) => x }, Date, Math, Number, console, setTimeout, clearTimeout, queueMicrotask });
     windowListeners.DOMContentLoaded();
     elements.get('youtube-search-input').value = 'q';
     elements.get('youtube-search-form').listeners.submit({ preventDefault() {} });
@@ -251,7 +251,7 @@ test('radiogroups and session quality preference', async (t) => {
       downloadYoutube: async () => ({ cardId: 'c', fileName: 'x.mp4' }), cancelYoutube: async () => true, onYoutubeEvent: () => () => undefined,
     };
     const fakeWindow = { clipdockAPI: api, addEventListener: (type, callback) => { windowListeners[type] = callback; }, matchMedia: () => ({ matches: false }), setTimeout, clearTimeout, location: { search: '' } };
-    runInNewContext(renderer, { window: fakeWindow, document, crypto: { randomUUID: () => 'ui-' + Math.random(), getRandomValues: (x) => x }, Date, Math, Number, console, setTimeout, clearTimeout, queueMicrotask });
+    runInNewContext(renderer, { window: fakeWindow, document, URL, crypto: { randomUUID: () => 'ui-' + Math.random(), getRandomValues: (x) => x }, Date, Math, Number, console, setTimeout, clearTimeout, queueMicrotask });
     windowListeners.DOMContentLoaded();
     const load = async () => { elements.get('load-youtube-btn').click(); await flush(); loadResolvers.at(-1).resolve(metadata); await flush(); };
     const chips = () => Array.from(elements.get('quality-chips').children);
@@ -323,7 +323,7 @@ test('queue accessibility and live transitions', async (t) => {
     };
     const fakeWindow = { clipdockAPI: api, addEventListener: (type, callback) => { windowListeners[type] = callback; }, matchMedia: () => ({ matches: false }), setTimeout, clearTimeout, location: { search: '' } };
     let uuid = 0;
-    runInNewContext(renderer, { window: fakeWindow, document, crypto: { randomUUID: () => `queue-id-${++uuid}`, getRandomValues: (x) => x }, Date, Math, Number, console, setTimeout, clearTimeout, queueMicrotask });
+    runInNewContext(renderer, { window: fakeWindow, document, URL, crypto: { randomUUID: () => `queue-id-${++uuid}`, getRandomValues: (x) => x }, Date, Math, Number, console, setTimeout, clearTimeout, queueMicrotask });
     windowListeners.DOMContentLoaded();
     elements.get('load-youtube-btn').click(); await flush();
     loadResolvers[0].resolve(metadata); await flush();
@@ -377,7 +377,7 @@ test('FIFO queue, immutable snapshots, handoff, cancellation and deletion', asyn
       queueDelete: (cardId) => { queueDeleteCalls.push(cardId); return new Promise((resolve) => { deleteResolve = () => resolve(deleteOutcome); }); },
     };
     const fakeWindow = { clipdockAPI: api, addEventListener: (type, callback) => { windowListeners[type] = callback; }, matchMedia: () => ({ matches: false }), setTimeout: controlledSetTimeout, clearTimeout: controlledClearTimeout, confirm: (message) => { confirmCalls += 1; confirmMessage = message; return true; }, location: { search: '' } };
-    let uuid = 0; runInNewContext(renderer, { window: fakeWindow, document, crypto: { randomUUID: () => `queue-id-${++uuid}` }, Date, Math, Number, console, setTimeout, clearTimeout, queueMicrotask });
+    let uuid = 0; runInNewContext(renderer, { window: fakeWindow, document, URL, crypto: { randomUUID: () => `queue-id-${++uuid}` }, Date, Math, Number, console, setTimeout, clearTimeout, queueMicrotask });
     const flush = async () => { await new Promise((resolve) => setTimeout(resolve, 0)); await new Promise((resolve) => setTimeout(resolve, 0)); };
     windowListeners.DOMContentLoaded(); elements.get('load-youtube-btn').click(); await flush();
     elements.get('youtube-intent').value = 'download'; elements.get('youtube-intent').listeners.change();
@@ -670,6 +670,7 @@ test('plain Enter reuses enabled buttons and ignores composition and modifiers',
 
 test('command shortcuts enqueue the selected item and open Settings; page keys use enabled pagination', async (t) => {
   const f = controlsHarness(t); await f.flush();
+  f.elements.get('first-use-ack').click();
   let downloads = 0; f.elements.get('download-youtube-btn').listeners.click = () => { downloads += 1; };
   // The shortcut acts on the clip detail's download control, so open the detail first.
   f.elements.get('load-youtube-btn').listeners.click({}); await f.flush();

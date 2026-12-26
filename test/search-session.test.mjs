@@ -188,7 +188,7 @@ test('SearchSession: paging uses submittedQuery even when query text changed', a
   assert.equal(session.view.submittedQuery, 'original query');
 });
 
-test('SearchSession: YouTube stream equal final page avoids rebuild, different final rebuilds, and typing cancels stream', async () => {
+test('SearchSession: YouTube stream equal final page avoids rebuild, different final rebuilds, and typing keeps the stream until a new search replaces it', async () => {
   const events = [];
   const pending = [];
   let cancelled = 0;
@@ -226,19 +226,35 @@ test('SearchSession: YouTube stream equal final page avoids rebuild, different f
   assert.equal(events.some(e => e.kind === 'search-state' && e.rebuildResults && e.clearSelection), true);
   assert.equal(session.view.youtubePage?.results[0].id, 'bbbbbbbbbbb');
 
-  const p3 = session.submitSearch('stream-cancel');
+  const p3 = session.submitSearch('stream-keep');
   session.receiveYoutubeSearchPage({
     generation: pending[2].generation,
     page: { query: '', page: 1, pageSize: 10, results: [itemA], hasPrevious: false, hasNext: false, totalResults: null, pageCount: null },
   });
   assert.equal(session.view.youtubeStreamPending, true);
-  session.setQuery('stream-cancel-edit');
-  assert.equal(cancelled, 1);
-  assert.equal(session.view.youtubeStreamPending, false);
-  assert.equal(session.view.youtubePage, null);
-  pending[2].resolve({ query: 'stream-cancel', page: 1, pageSize: 10, results: [itemA], hasPrevious: false, hasNext: false, totalResults: 1, pageCount: 1 });
+  session.setQuery('stream-keep-edit');
+  assert.equal(cancelled, 0);
+  assert.equal(session.view.youtubeStreamPending, true);
+  assert.equal(session.view.youtubePage?.results[0].id, 'aaaaaaaaaaa');
+  pending[2].resolve({ query: 'stream-keep', page: 1, pageSize: 10, results: [ytItem('ccccccccccc', 'Final')], hasPrevious: false, hasNext: false, totalResults: 1, pageCount: 1 });
   await p3;
+  assert.equal(cancelled, 0);
+  assert.equal(session.view.youtubePage?.results[0].id, 'ccccccccccc');
+  assert.equal(session.view.youtubePage?.query, 'stream-keep');
+  assert.equal(session.view.query, 'stream-keep-edit');
+
+  const p4 = session.submitSearch('stream-replace');
+  assert.equal(session.view.youtubeStreamPending, true);
+  session.setQuery('stream-replace-edit');
+  const p5 = session.submitSearch('stream-new');
+  assert.equal(cancelled, 1);
+  assert.equal(session.view.youtubeStreamPending, true);
+  pending[3].resolve({ query: 'stream-replace', page: 1, pageSize: 10, results: [ytItem('ddddddddddd', 'Replaced')], hasPrevious: false, hasNext: false, totalResults: 1, pageCount: 1 });
+  await p4;
   assert.equal(session.view.youtubePage, null);
+  pending[4].resolve({ query: 'stream-new', page: 1, pageSize: 10, results: [ytItem('eeeeeeeeeee', 'New')], hasPrevious: false, hasNext: false, totalResults: 1, pageCount: 1 });
+  await p5;
+  assert.equal(session.view.youtubePage?.results[0].id, 'eeeeeeeeeee');
 });
 
 test('SearchSession: stale search results, out-of-order replies, and provider-switch replies are discarded', async () => {
@@ -420,7 +436,7 @@ test('SearchSession: provider 429/network failures set error state rather than e
 
 test('SearchSession: URL classifiers recognize YouTube, Pinterest (including opaque), and Social links', () => {
   assert.equal(youtubeUrlFromSearch('https://youtu.be/aaaaaaaaaaa'), 'https://www.youtube.com/watch?v=aaaaaaaaaaa');
-  assert.equal(youtubeUrlFromSearch('https://www.youtube.com/watch?v=aaaaaaaaaaa&list=PL123'), null);
+  assert.equal(youtubeUrlFromSearch('https://www.youtube.com/watch?v=aaaaaaaaaaa&list=PL123'), 'https://www.youtube.com/watch?v=aaaaaaaaaaa');
   assert.equal(pinterestUrlFromSearch('https://pin.it/abc123'), 'https://pin.it/abc123');
   assert.equal(pinterestUrlFromSearch('https://www.pinterest.com/pin/e1_AfqPShwWJ_9nNp98oMy8EENZLzrcH3zYISwyG7ODp0u4p3s_onow/'), 'https://www.pinterest.com/pin/e1_AfqPShwWJ_9nNp98oMy8EENZLzrcH3zYISwyG7ODp0u4p3s_onow/');
   assert.equal(detectSocialPlatform('https://www.instagram.com/reel/ABC_123/'), 'instagram');

@@ -109,7 +109,8 @@ test('Space previews the focused result card, and the Inspector item only while 
 });
 
 test('Escape on the first-use dialog records the acknowledgement', async () => {
-  const h = await boot();
+  const h = createHarness({ acknowledge: false }); await h.fireReady();
+  assert.notEqual(h.elements.get('first-use-dialog').getAttribute('open'), null);
   fire(h.elements.get('first-use-dialog'), 'cancel');
   assert.equal(h.preferences.get('clipdock.permitted-content-ack'), 'true');
 });

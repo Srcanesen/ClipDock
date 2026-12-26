@@ -269,52 +269,170 @@ export function stockStatusView(
     : { text: 'Connected for this session', state: 'session' };
 }
 
-export function youtubeUrlFromSearch(input: string): string | null {
-  if (input.length < 12 || input.length > 2_048) return null;
+const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'youtube-nocookie.com', 'www.youtube-nocookie.com']);
+const YOUTUBE_PARTS = /^\/(shorts|embed|live|v)\/([^/]+)\/?$/;
+
+function stripLinkWrappers(value: string): string {
+  let current = value.trim();
+  for (let pass = 0; pass < 3; pass += 1) {
+    const next = current
+      .replace(/^[<([{'"`“‘«]+/, '')
+      .replace(/[>)\]}"'`”’».,;:!?]+$/, '');
+    if (next === current) break;
+    current = next;
+  }
+  return current;
+}
+
+function extractLinkCandidate(input: string): string | null {
+  let value = stripLinkWrappers(input);
+  if (!value) return null;
+  if (/^link:youtu\.be\//i.test(value)) return value.slice('link:'.length);
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) || /^www\./i.test(value) || value.startsWith('//')) return value;
+  const schemeIndex = value.search(/[a-z][a-z0-9+.-]*:\/\//i);
+  if (schemeIndex > 0 && !/[./@]/.test(value.slice(0, schemeIndex))) return stripLinkWrappers(value.slice(schemeIndex));
+  const protocolIndex = value.indexOf('//');
+  if (protocolIndex > 0 && !/[./@]/.test(value.slice(0, protocolIndex))) return stripLinkWrappers(value.slice(protocolIndex));
+  const wwwIndex = value.search(/www\./i);
+  if (wwwIndex > 0 && !/[./@]/.test(value.slice(0, wwwIndex))) return stripLinkWrappers(value.slice(wwwIndex));
+  return value;
+}
+
+function isLinkLikeValue(value: string): boolean {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return true;
+  if (/^www\./i.test(value)) return true;
+  if (value.startsWith('//')) return true;
+  return /^(?:[a-z0-9-]+\.)+[a-z]{2,24}(?::\d+)?(?:\/|\?|#|%|@|\\)/i.test(value);
+}
+
+function linkFromToken(token: string): string | null {
+  const candidate = extractLinkCandidate(token);
+  return candidate && isLinkLikeValue(candidate) ? candidate : null;
+}
+
+function parseSearchLink(input: string): { parsed: URL; source: string; authority: string } | null {
+  const trimmed = extractLinkCandidate(input);
+  if (!trimmed || trimmed.length < 8 || trimmed.length > 2_048 || /[\u0000-\u0020\u005c\u007f-\u009f]/.test(trimmed)) return null;
+  let source = trimmed;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(source)) {
+    if (!/^https?:\/\//i.test(source)) return null;
+    source = source.replace(/^[a-z][a-z0-9+.-]*:/i, 'https:');
+  } else {
+    source = `https://${source.replace(/^\/+/, '')}`;
+  }
   let parsed: URL;
-  try { parsed = new URL(input); } catch { return null; }
+  try { parsed = new URL(source); } catch { return null; }
+  if (parsed.protocol !== 'https:' || parsed.port || parsed.username || parsed.password) return null;
+  const authority = source.match(/^https:\/\/([^/?#]*)/i)?.[1] ?? '';
+  return { parsed, source, authority };
+}
+
+export function youtubeUrlFromSearch(input: string): string | null {
+  const link = parseSearchLink(input);
+  if (!link) return null;
+  const { parsed } = link;
   const host = parsed.hostname.toLowerCase();
-  const hosts = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be', 'youtube-nocookie.com', 'www.youtube-nocookie.com']);
-  const pathname = parsed['pathname'];
-  if (parsed.protocol !== 'https:' || parsed.port || parsed.username || parsed.password || !hosts.has(host) || parsed.searchParams.has('list') || pathname.startsWith('/playlist')) return null;
+  const pathname = parsed.pathname;
+  if (!YOUTUBE_HOSTS.has(host) || pathname.startsWith('/playlist') || pathname.startsWith('/embed/videoseries')) return null;
   let id: string | null = null;
   if (host === 'youtu.be') id = pathname.match(/^\/([^/]+)\/?$/)?.[1] ?? null;
   else if (pathname === '/watch' && !host.includes('nocookie')) id = parsed.searchParams.get('v');
-  else { const match = pathname.match(/^\/(shorts|embed)\/([^/]+)\/?$/); if (match && (match[1] === 'embed' || !host.includes('nocookie'))) id = match[2]; }
-  return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? `https://www.youtube.com/watch?v=${id}` : null;
+  else {
+    const match = pathname.match(YOUTUBE_PARTS);
+    if (match && (match[1] === 'embed' || !host.includes('nocookie'))) id = match[2];
+  }
+  return id && id !== 'videoseries' && /^[A-Za-z0-9_-]{11}$/.test(id) ? `https://www.youtube.com/watch?v=${id}` : null;
 }
 
 export function pinterestUrlFromSearch(input: string): string | null {
-  if (input.length < 17 || input.length > 2_048) return null;
-  let parsed: URL;
-  try { parsed = new URL(input); } catch { return null; }
+  const link = parseSearchLink(input);
+  if (!link || link.parsed.hash) return null;
+  const { parsed, authority } = link;
   const host = parsed.hostname.toLowerCase();
-  if (parsed.protocol !== 'https:' || parsed.port || parsed.username || parsed.password || parsed.hash) return null;
+  if (parsed.protocol !== 'https:' || parsed.port || parsed.username || parsed.password || authority.toLowerCase() !== host) return null;
   if (host === 'pin.it' && !parsed.search) {
-    const short = parsed['pathname'].match(/^\/([A-Za-z0-9_-]{1,80})\/?$/);
+    const short = parsed.pathname.match(/^\/([A-Za-z0-9_-]{1,80})\/?$/);
     return short ? `https://pin.it/${short[1]}` : null;
   }
   if (host !== 'pinterest.com' && host !== 'www.pinterest.com') return null;
-  const match = parsed['pathname'].match(/^\/pin\/(\d{1,40}|e1_[A-Za-z0-9_-]{40,100})\/?$/);
+  const match = parsed.pathname.match(/^\/pin\/(\d{1,40}|e1_[A-Za-z0-9_-]{40,100})\/?$/);
   return match ? `https://www.pinterest.com/pin/${match[1]}/` : null;
 }
 
 export function detectSocialPlatform(input: string): SocialPlatform | null {
-  try {
-    const source = input.trim();
-    const authority = source.match(/^https:\/\/([^/?#]*)/i)?.[1] ?? '';
-    const url = new URL(source);
-    if (url.protocol !== 'https:' || url.port || authority.includes(':') || authority.includes('@')) return null;
-    const host = url.hostname.toLowerCase();
-    const pathname = url['pathname'];
-    if ((host === 'instagram.com' || host === 'www.instagram.com') && /^\/(reel|p|tv)\/[A-Za-z0-9_-]{1,80}\/?$/.test(pathname)) return 'instagram';
-    if ((host === 'x.com' || host === 'www.x.com' || host === 'twitter.com' || host === 'www.twitter.com') && /^\/(?:[A-Za-z0-9_]{1,30}\/status|i\/(?:web\/)?status)\/[0-9]{1,40}\/?$/.test(pathname)) return 'twitter';
-    if (host === 'fb.watch' && /^\/[A-Za-z0-9_-]{1,80}\/?$/.test(pathname)) return 'facebook';
-    if (host !== 'facebook.com' && host !== 'www.facebook.com') return null;
-    if (/^\/watch\/?$/.test(pathname) && !url.searchParams.has('list') && !url.searchParams.has('playlist') && url.searchParams.getAll('v').length === 1 && /^[0-9]{1,40}$/.test(url.searchParams.get('v') ?? '')) return 'facebook';
-    if (/^\/reel\/[0-9]{1,40}\/?$/.test(pathname) || /^\/(?:videos|[A-Za-z0-9._-]{1,80}\/videos)\/[0-9]{1,40}\/?$/.test(pathname)) return 'facebook';
-  } catch {}
+  const link = parseSearchLink(input);
+  if (!link) return null;
+  const { parsed, authority } = link;
+  if (parsed.protocol !== 'https:' || parsed.port || parsed.username || parsed.password || authority.includes(':') || authority.includes('@')) return null;
+  const host = parsed.hostname.toLowerCase();
+  const pathname = parsed.pathname;
+  if ((host === 'instagram.com' || host === 'www.instagram.com') && /^\/(reel|p|tv)\/[A-Za-z0-9_-]{1,80}\/?$/.test(pathname)) return 'instagram';
+  if ((host === 'x.com' || host === 'www.x.com' || host === 'twitter.com' || host === 'www.twitter.com') && /^\/(?:[A-Za-z0-9_]{1,30}\/status|i\/(?:web\/)?status)\/[0-9]{1,40}\/?$/.test(pathname)) return 'twitter';
+  if (host === 'fb.watch' && /^\/[A-Za-z0-9_-]{1,80}\/?$/.test(pathname)) return 'facebook';
+  if (host !== 'facebook.com' && host !== 'www.facebook.com') return null;
+  if (/^\/watch\/?$/.test(pathname) && !parsed.searchParams.has('list') && !parsed.searchParams.has('playlist') && parsed.searchParams.getAll('v').length === 1 && /^[0-9]{1,40}$/.test(parsed.searchParams.get('v') ?? '')) return 'facebook';
+  if (/^\/reel\/[0-9]{1,40}\/?$/.test(pathname) || /^\/(?:videos|[A-Za-z0-9._-]{1,80}\/videos)\/[0-9]{1,40}\/?$/.test(pathname)) return 'facebook';
   return null;
+}
+
+export type SearchInputRoute =
+  | { kind: 'youtube-url'; url: string }
+  | { kind: 'pinterest-url'; url: string }
+  | { kind: 'social-url'; url: string; platform: SocialPlatform }
+  | { kind: 'search'; query: string }
+  | { kind: 'message'; message: string };
+
+const SEARCH_LINK_MESSAGES = {
+  oneLink: 'Paste one link at a time.',
+  oneLinkOrWords: 'Paste one link, or search with words.',
+  youtubeSingle: 'Paste one video link, not a playlist or channel.',
+  supportedSingle: 'Paste one video link or one Pin link.',
+  pinterestSingle: 'Paste one Pinterest Pin link, or search with words.',
+  stockSearch: 'Search with words; links work in YouTube, Pinterest or Social.',
+  socialSingle: 'Paste a supported public video link in the Social box.',
+} as const;
+
+function youtubeHostedLink(input: string): boolean {
+  const link = parseSearchLink(input);
+  const host = link?.parsed.hostname.toLowerCase() ?? '';
+  return host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be' || host.includes('youtube-nocookie.com');
+}
+
+export function routeSearchInput(input: string, provider: Provider = 'youtube'): SearchInputRoute {
+  const trimmed = input.trim();
+  if (!trimmed) return { kind: 'search', query: trimmed };
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  const links = tokens.map(linkFromToken).filter((value): value is string => value !== null);
+  if (provider === 'youtube') {
+    if (links.length > 1) return { kind: 'message', message: SEARCH_LINK_MESSAGES.oneLink };
+    if (links.length === 1 && tokens.length > 1) return { kind: 'message', message: SEARCH_LINK_MESSAGES.oneLinkOrWords };
+    if (links.length === 1) {
+      const token = links[0];
+      const youtube = youtubeUrlFromSearch(token);
+      if (youtube) return { kind: 'youtube-url', url: youtube };
+      const pinterest = pinterestUrlFromSearch(token);
+      if (pinterest) return { kind: 'pinterest-url', url: pinterest };
+      const platform = detectSocialPlatform(token);
+      if (platform) {
+        const link = parseSearchLink(token);
+        if (link) return { kind: 'social-url', url: link.source, platform };
+      }
+      return { kind: 'message', message: youtubeHostedLink(token) ? SEARCH_LINK_MESSAGES.youtubeSingle : SEARCH_LINK_MESSAGES.supportedSingle };
+    }
+    return { kind: 'search', query: trimmed };
+  }
+  if (provider === 'pinterest') {
+    const pinterest = tokens.length === 1 && links[0] ? pinterestUrlFromSearch(links[0]) : null;
+    if (pinterest) return { kind: 'pinterest-url', url: pinterest };
+    if (links.length) return { kind: 'message', message: SEARCH_LINK_MESSAGES.pinterestSingle };
+    return { kind: 'search', query: trimmed };
+  }
+  if (isStock(provider)) {
+    if (links.length) return { kind: 'message', message: SEARCH_LINK_MESSAGES.stockSearch };
+    return { kind: 'search', query: trimmed };
+  }
+  if (links.length) return { kind: 'message', message: SEARCH_LINK_MESSAGES.socialSingle };
+  return { kind: 'search', query: trimmed };
 }
 
 function socialPlatformLabel(platform: SocialPlatform): string {
@@ -495,12 +613,11 @@ export class SearchSession {
 
   setQuery(query: string): void {
     this.#record().query = query;
-    if (this.#provider === 'youtube' && this.#youtubeSearchPending !== null) {
-      this.#cancelPendingYoutubeSearch();
-      this.#record('youtube').youtubePage = null;
-      this.#searchBusy = false;
-      this.#emit({ kind: 'search-state', rebuildResults: true, clearSelection: false });
-    }
+  }
+
+  showInputMessage(message: string): void {
+    this.#searchError = null;
+    this.#emit({ kind: 'search-state', rebuildResults: false, clearSelection: false, statusText: message });
   }
 
   setLinkInput(target: Exclude<Provider, StockProvider>, value: string): void {
@@ -579,31 +696,35 @@ export class SearchSession {
     const record = this.#record();
     const input = currentQuery ?? record.query;
     record.query = input;
-    if (isStock(this.#provider)) {
-      await this.search(1, input);
+    const route = routeSearchInput(input, this.#provider);
+    if (route.kind === 'message') {
+      this.showInputMessage(route.message);
       return;
     }
-    if (this.#provider === 'pinterest') {
-      const directUrl = pinterestUrlFromSearch(input);
-      if (directUrl) {
-        this.#emit({ kind: 'clear-selection' });
-        record.pinterestUrl = directUrl;
-        this.#emit({ kind: 'direct-url', provider: 'pinterest', url: directUrl });
-        await this.loadPinterest(directUrl);
-        return;
-      }
-      await this.search(1, input);
-      return;
-    }
-    const directUrl = this.#provider === 'youtube' ? youtubeUrlFromSearch(input) : null;
-    if (directUrl) {
+    if (route.kind === 'youtube-url') {
       this.#emit({ kind: 'clear-selection' });
-      this.#youtubeUrl = directUrl;
-      this.#emit({ kind: 'direct-url', provider: 'youtube', url: directUrl });
-      await this.loadYoutube(directUrl);
+      await this.loadYoutubeLink(route.url);
       return;
     }
-    await this.search(1, input);
+    if (route.kind === 'pinterest-url') {
+      this.#emit({ kind: 'clear-selection' });
+      if (this.#provider === 'youtube') {
+        this.#record('pinterest').pinterestUrl = route.url;
+        this.setProvider('pinterest');
+      } else record.pinterestUrl = route.url;
+      this.#emit({ kind: 'direct-url', provider: 'pinterest', url: route.url });
+      await this.loadPinterest(route.url);
+      return;
+    }
+    if (route.kind === 'social-url') {
+      this.#emit({ kind: 'clear-selection' });
+      this.#record('social').socialUrl = route.url;
+      this.#socialPlatform = route.platform;
+      this.setProvider('social');
+      await this.loadSocial(route.url);
+      return;
+    }
+    await this.search(1, route.query);
   }
 
   async searchPageRelative(delta: number): Promise<void> {
@@ -734,21 +855,32 @@ export class SearchSession {
     }
   }
 
+  loadYoutubeLink(url: string): Promise<void> {
+    if (this.#youtubeSearchPending !== null) {
+      this.#cancelPendingYoutubeSearch();
+      this.#searchBusy = false;
+    }
+    this.#youtubeUrl = url;
+    this.#emit({ kind: 'direct-url', provider: 'youtube', url });
+    return this.loadYoutube(url);
+  }
+
   async loadYoutube(url: string, posterDataUrl: string | null = null): Promise<void> {
     if (this.#searchBusy) {
       this.#emit({ kind: 'status-message', text: 'Wait for the current search to finish.' });
       return;
     }
+    const target = youtubeUrlFromSearch(url) ?? url;
     const request = this.#metadataGuard.next();
     this.#metadataBusy = true;
     const record = this.#record('youtube');
     record.youtube = null;
-    this.#emit({ kind: 'metadata-start', provider: 'youtube', url, statusText: 'Loading video…' });
+    this.#emit({ kind: 'metadata-start', provider: 'youtube', url: target, statusText: 'Loading video…' });
     try {
-      const metadata = await this.#adapter.loadYoutube(url);
+      const metadata = await this.#adapter.loadYoutube(target);
       if (this.#metadataGuard.isStale(request)) return;
       record.youtube = { ...metadata, thumbnailUrl: metadata.thumbnailUrl ?? posterDataUrl };
-      this.#loadedLinks.set('youtube', url.trim());
+      this.#loadedLinks.set('youtube', target.trim());
       this.#emit({ kind: 'metadata-loaded', provider: 'youtube', statusText: 'Choose a quality and download.' });
     } catch (err) {
       if (this.#metadataGuard.isStale(request)) return;
