@@ -106,7 +106,13 @@ export type HistorySessionEvent =
   | { kind: 'status'; periodic: boolean }
   | { kind: 'selection' }
   | { kind: 'preparation'; id: string }
+  | { kind: 'feedback'; id: string }
   | { kind: 'action-message'; message: string; ok?: boolean };
+
+export interface HistoryActionFeedback {
+  message: string;
+  ok: boolean;
+}
 
 export interface HistoryAdapter {
   list(): Promise<HistoryRecord[]>;
@@ -213,6 +219,7 @@ export class HistorySession {
   #thumbnailRequests = new Map<string, Promise<string | null>>();
   #loading = false;
   #statusOverride: string | null = null;
+  #feedback = new Map<string, HistoryActionFeedback>();
   #deleteResult: { message: string; ok: boolean } | null = null;
   #listeners = new Set<(event: HistorySessionEvent) => void>();
 
@@ -283,6 +290,12 @@ export class HistorySession {
     return run ? { ...run } : undefined;
   }
   getThumbnail(id: string): string | null { return this.#thumbnailCache.get(id) ?? null; }
+  getFeedback(id: string): Readonly<HistoryActionFeedback> | undefined { return this.#feedback.get(id); }
+  noteFeedback(id: string, message: string, ok: boolean): void {
+    if (!this.record(id)) return;
+    this.#feedback.set(id, { message, ok });
+    this.#emit({ kind: 'feedback', id });
+  }
 
   markSentToResolve(id: string): void {
     const record = this.#records.find(entry => entry.id === id);
@@ -379,6 +392,7 @@ export class HistorySession {
           this.#preparations.delete(id);
         }
       }
+      for (const id of [...this.#feedback.keys()]) if (!retained.has(id)) this.#feedback.delete(id);
       for (const record of records) {
         if (record.preparing && !this.#preparations.has(record.id)) {
           this.#preparations.set(record.id, { percent: null, cancelling: false, restored: true });
@@ -414,6 +428,7 @@ export class HistorySession {
       this.#records = [];
       this.#selectedIds.clear();
       this.#selectionAnchor = null;
+      this.#feedback.clear();
       const message = `Cleared ${count} history ${count === 1 ? 'entry' : 'entries'}. Downloaded files were kept.`;
       this.#emit({ kind: 'action-message', message, ok: true });
       await this.refresh(false);
@@ -430,6 +445,7 @@ export class HistorySession {
     const result = await this.#adapter.deleteRecord(id);
     if (result.removed) {
       this.#forgetThumbnail(id);
+      this.#feedback.delete(id);
       this.#records = this.#records.filter(item => item.id !== id);
       this.#selectedIds.delete(id);
       if (this.#selectionAnchor === id) this.#selectionAnchor = null;
@@ -439,10 +455,13 @@ export class HistorySession {
   }
 
   async deleteSingle(id: string): Promise<{ result: HistoryDeleteResult; message: string; ok: boolean }> {
+    const wasMissing = this.record(id)?.available === false;
     const result = await this.#deleteRecord(id);
     const outcome = result.deleted
       ? result.removed ? 'Removed from history and deleted the managed file.' : 'The managed file was deleted. The history entry was kept.'
-      : result.removed ? 'Removed from history. The file was kept.' : 'Nothing was removed. The file was kept.';
+      : result.removed
+        ? wasMissing ? 'Removed from history. The file was already missing.' : 'Removed from history. The file was kept.'
+        : wasMissing ? 'Nothing was removed. The file was already missing.' : 'Nothing was removed. The file was kept.';
     const message = [result.historyWriteFailed ? 'File deleted, but download history could not be updated.' : outcome, result.warning]
       .filter(Boolean)
       .join(' ');
@@ -546,12 +565,26 @@ export class HistorySession {
   }
 
   async performAction(id: string, action: 'reveal' | 'reveal-subtitle' | 'source' | 'copy' | 'relink'): Promise<void> {
-    if (action === 'reveal') await this.#adapter.reveal?.(id);
-    else if (action === 'reveal-subtitle') await this.#adapter.revealSubtitle?.(id);
-    else if (action === 'source') await this.#adapter.openSource?.(id);
-    else if (action === 'copy') await this.#adapter.copyPath?.(id);
-    else if (action === 'relink') {
-      if (await this.#adapter.relink?.(id)) this.#forgetThumbnail(id);
+    if (!this.record(id)) return;
+    try {
+      if (action === 'reveal') {
+        const ok = (await this.#adapter.reveal?.(id)) === true;
+        this.noteFeedback(id, ok ? 'Shown in folder.' : "Couldn't show file.", ok);
+      } else if (action === 'reveal-subtitle') {
+        const ok = (await this.#adapter.revealSubtitle?.(id)) === true;
+        this.noteFeedback(id, ok ? 'Subtitle shown in folder.' : "Couldn't show subtitle file.", ok);
+      } else if (action === 'source') {
+        const ok = (await this.#adapter.openSource?.(id)) === true;
+        this.noteFeedback(id, ok ? 'Opened source.' : "Couldn't open source.", ok);
+      } else if (action === 'copy') {
+        const ok = (await this.#adapter.copyPath?.(id)) === true;
+        this.noteFeedback(id, ok ? 'Path copied.' : "Couldn't copy path.", ok);
+      } else if (action === 'relink') {
+        if (await this.#adapter.relink?.(id)) this.#forgetThumbnail(id);
+      }
+    } catch (error) {
+      this.noteFeedback(id, errorMessage(error), false);
+      throw error;
     }
   }
 

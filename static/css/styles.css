@@ -180,6 +180,11 @@ body[data-phase="bridge-error"] .host-banner-text[data-phase="bridge-error"], bo
 .status-footer #message { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .status-footer #refresh-hint, .status-footer #last-updated { color: var(--dim); flex: none; }
 .status-footer #refresh-hint:empty, .status-footer #last-updated:empty { display: none; }
+@media (max-width: 700px) {
+  .status-footer { flex-wrap: wrap; align-items: flex-start; gap: 2px 10px; padding: 6px 12px; white-space: normal; }
+  .status-footer #message { flex: 1 0 100%; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.35; }
+  .status-footer #refresh-hint, .status-footer #last-updated { font-size: 11px; white-space: normal; }
+}
 .surface-page { height: 100%; min-height: 0; min-width: 0; position: relative; }
 /* Every scroller is the containing block of its own sr-only controls, so they can never
    widen the panel's scrollable area behind an overflow:hidden ancestor. */
@@ -558,6 +563,7 @@ body[data-phase="no-project"] .ins-foot:has(#download-youtube-btn:not([data-inte
 
 /* ---- Downloads -------------------------------------------------------------- */
 .queue-log { padding: 8px 8px 16px; }
+.queue-selection-status { margin-top: 8px; padding: 5px 10px; border-radius: var(--r-m); background: var(--carrier); color: var(--amber); font-family: var(--f-mono); font-size: 12px; line-height: 1.35; }
 .download-queue { display: grid; }
 .download-card { position: relative; display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; grid-template-areas: "mini info acts"; gap: 4px 14px; align-items: center; padding: 10px 8px; border-radius: var(--r-m); }
 .download-card + .download-card { border-top: 1px solid var(--rebate); }
@@ -568,6 +574,7 @@ body[data-phase="no-project"] .ins-foot:has(#download-youtube-btn:not([data-inte
 .download-card .operation-thumbnail { grid-area: mini; display: block; width: 112px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 3px; background: var(--print); }
 .download-card .download-selection { grid-area: mini; align-self: start; justify-self: end; margin: 4px; z-index: 4; width: 20px; height: 20px; -webkit-appearance: none; appearance: none; border-radius: 4px; border: 1.5px solid var(--paper); background: rgba(19, 15, 12, .78) center / 14px no-repeat; cursor: pointer; }
 .download-card .download-selection:checked { background-color: var(--safelight); border-color: var(--safelight); background-image: var(--tick); }
+.download-card .download-selection:disabled { opacity: .35; cursor: not-allowed; }
 .download-card .drag { grid-area: mini; align-self: end; justify-self: stretch; z-index: 3; display: flex; align-items: flex-end; gap: 4px; height: 100%; padding: 4px; border-radius: 3px; background: linear-gradient(180deg, transparent 40%, rgba(19, 15, 12, .75)); color: var(--paper); font-size: 12px; font-weight: 600; pointer-events: none; }
 .drag::before { content: ""; width: 14px; height: 14px; background: currentColor; -webkit-mask: var(--i-grip) center / 14px no-repeat; mask: var(--i-grip) center / 14px no-repeat; }
 .download-details { grid-area: info; min-width: 0; }
@@ -581,6 +588,10 @@ body[data-phase="no-project"] .ins-foot:has(#download-youtube-btn:not([data-inte
 .download-card[data-state="failed"] .download-details .operation-status,
 .download-details .operation-status.err,
 .status-footer #message.err { white-space: normal; overflow-x: hidden; overflow-y: auto; text-overflow: clip; overflow-wrap: anywhere; word-break: break-word; line-height: 1.4; max-height: 8.4em; }
+.download-details .status-line:has(.operation-status.missing),
+.download-details .status-line:has(.operation-status.note) { align-items: flex-start; }
+.download-details .operation-status.note { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+.download-details .operation-status.missing { color: var(--amber); font-family: var(--f-ui); font-size: 13px; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
 .status-footer:has(#message.err) { align-items: flex-start; }
 .st { flex: none; font-family: var(--f-ui); font-weight: 650; font-size: 12px; letter-spacing: .02em; text-transform: uppercase; padding: 2px 6px; border-radius: 3px; line-height: 1.3; }
 .st.dl { background: var(--amber); color: var(--ink); }
@@ -597,7 +608,9 @@ body[data-phase="no-project"] .ins-foot:has(#download-youtube-btn:not([data-inte
 .queue-progress i { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(27, 22, 18, .55) calc(10% - 1px) 10%); pointer-events: none; }
 .download-card[data-state="preparing"] .status-line::after, .download-card[data-state="transferring"] .status-line::after { content: none; }
 .operation-subtitle, .operation-artifact { margin-top: 4px; }
-.operation-artifact { height: 24px; padding: 0 8px; border-radius: var(--r-s); border: 1px dashed var(--edge); background: transparent; color: var(--fixer); font-family: var(--f-mono); font-size: 12px; cursor: grab; }
+.operation-artifact { height: 24px; padding: 0 8px; border-radius: var(--r-s); border: 1px dashed var(--edge); background: transparent; color: var(--fixer); font-family: var(--f-mono); font-size: 12px; cursor: grab; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.operation-artifact::before { content: ""; width: 12px; height: 12px; flex: none; background: currentColor; -webkit-mask: var(--i-grip) center / 12px no-repeat; mask: var(--i-grip) center / 12px no-repeat; }
+.operation-artifact:not([draggable="true"]) { cursor: pointer; }
 .operation-warning { font-size: 12px; color: var(--amber); margin-top: 4px; }
 .download-details .pexels-credit { display: block; margin-top: 4px; color: var(--sage); font-size: 12px; }
 .operation-actions { grid-area: acts; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; max-width: 320px; }
@@ -616,6 +629,7 @@ body[data-phase="no-project"] .ins-foot:has(#download-youtube-btn:not([data-inte
 .operation-actions > button[data-icon="tl"] { --qi: var(--i-tl); }
 .operation-actions > button[data-icon="dl"] { --qi: var(--i-dl); }
 .operation-actions > button[data-icon="trash"] { --qi: var(--i-trash); }
+.operation-actions > button[data-icon="folder"] { --qi: var(--i-folder); }
 .operation-actions .handoff-reason { flex-basis: 100%; text-align: right; font-size: 12px; color: var(--amber); }
 .operation-actions .handoff-drag-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .queue-empty-state, .library-empty-state { display: grid; place-items: center; align-content: center; text-align: center; padding: 24px 16px; min-height: 88px; }
@@ -667,6 +681,9 @@ body[data-phase="no-project"] .ins-foot:has(#download-youtube-btn:not([data-inte
 .history-row .f { font-family: var(--f-mono); font-size: 12px; color: var(--fixer); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 .history-row .status { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; font-family: var(--f-mono); font-variant-numeric: tabular-nums; color: var(--fixer); flex-wrap: wrap; min-width: 0; }
 .history-row .miss-note { font-family: var(--f-ui); font-size: 13px; color: var(--amber); }
+.history-row .history-feedback { margin-top: 6px; font-family: var(--f-ui); font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+.history-row .history-feedback.ok { color: var(--sage); }
+.history-row .history-feedback.err { color: var(--safelight-text); }
 .history-row .acts { grid-area: acts; display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
 .history-row:has(.history-retry-preparation) .acts { flex-wrap: wrap; }
 .history-row .history-retry-preparation { gap: 6px; }

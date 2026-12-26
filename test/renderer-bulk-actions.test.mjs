@@ -230,13 +230,12 @@ test('Space on History cannot activate the preview control in a hidden Search In
 });
 
 
-for (const action of ['Remove from queue', 'Clear finished']) test(`${action} preserves completed files in History's This session until panel close`, async () => {
+for (const action of ['Remove from queue', 'Clear finished']) test(`${action} preserves files and History without a This session block`, async () => {
   const h = await history([record('stored')]); let deletes = 0;
   h.api.queueDelete = async () => { deletes++; return { deleted: true }; };
   const stage = { key: 'youtube:aaaaaaaaaaa', provider: 'youtube', resultId: 'aaaaaaaaaaa', source: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', title: 'Finished clip', channel: null, thumbnailDataUrl: null, snapshot: { profile: 'original', quality: 'best', mediaMode: 'video', audioFormat: 'mp3', intent: 'download', targetBin: 'active', subtitles: false, subtitleLanguage: 'en', selection: null }, overrides: {} };
   h.test.enqueueStagedSelection(stage, { id: 'aaaaaaaaaaa', title: 'Finished clip', channel: null, duration: 60, heights: [1080], formatSummary: [], chapters: [] });
   await h.flush(); h.downloads[0].resolve({ cardId: 'finished-card', fileName: 'finished.mp4' }); await h.flush();
-  assert.equal(h.elements.get('completed-downloads').children[0].getAttribute('aria-label'), 'Finished clip. File finished.mp4. Completed.');
   h.test.setSurface('queue');
   if (action === 'Clear finished') h.elements.get('clear-finished-btn').click();
   else {
@@ -245,9 +244,6 @@ for (const action of ['Remove from queue', 'Clear finished']) test(`${action} pr
   }
   await h.flush(); h.test.setSurface('library'); await h.flush();
   assert.equal(h.elements.get('youtube-download-queue').children.length, 0);
-  assert.equal(h.elements.get('completed-download-count').textContent, '1 completed');
-  assert.equal(h.elements.get('completed-downloads').children[0].getAttribute('aria-label'), 'Finished clip. File finished.mp4. Completed.');
-  assert.equal(h.elements.get('completed-downloads-status').textContent, 'Session downloads stay available here until ClipDock closes.');
   assert.equal(deletes, 0);
   assert.deepEqual(rows(h).map(row => row.dataset.recordId), ['stored']);
 });

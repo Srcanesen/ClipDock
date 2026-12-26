@@ -96,22 +96,30 @@ export default {
       expectTrue('Retry button present', card.buttons.includes('Retry'));
       const afterFailFiles = mediaFiles(ctx.downloadFolder).map((file) => path.basename(file)).sort();
       expectEqual('failed download added no file', ['M3U8 Recovered Clip [ytm3u8ok001] [Custom range].mp4', 'M3U8 Recovered Clip [ytm3u8ok001].mp4'], afterFailFiles);
+      await driver.eval(`(() => {
+        window.__retrySawAttempt = false;
+        const list = document.getElementById('youtube-download-queue');
+        const check = () => { const row = list.querySelector('.download-card'); if (row && row.dataset.state !== 'failed') window.__retrySawAttempt = true; };
+        window.__retryObserver = new MutationObserver(check);
+        window.__retryObserver.observe(list, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] });
+        return true;
+      })()`);
       await driver.clickByText('#youtube-download-queue .download-card', 'Retry');
-      await driver.waitFor(`Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).filter((card) => card.dataset.state === 'failed').length === 2`, { equals: true, timeoutMs: 20000, label: 'retried refused download failed again' });
+      await driver.waitFor(`window.__retrySawAttempt === true && Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).filter((card) => card.dataset.state === 'failed').length === 1`, { equals: true, timeoutMs: 20000, label: 'retried refused download failed again' });
+      await driver.eval(`(() => { window.__retryObserver?.disconnect(); return true; })()`);
       const statuses = await driver.eval(`Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).filter((card) => card.dataset.state === 'failed').map((card) => card.querySelector('[data-field="status"]')?.textContent ?? '')`);
       const retryButtons = await driver.eval(`Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).filter((card) => card.dataset.state === 'failed').filter((card) => Array.from(card.querySelectorAll('button')).some((button) => button.textContent.trim() === 'Retry')).length`);
-      expectEqual('both failed cards keep Retry', 2, retryButtons);
+      expectEqual('the replaced failed card keeps Retry', 1, retryButtons);
       const filesAfterRetry = mediaFiles(ctx.downloadFolder).map((file) => path.basename(file)).sort();
       expectEqual('retry added no file', afterFailFiles, filesAfterRetry);
       expectEqual('no partial files left', [], listFiles(ctx.root).filter((file) => file.endsWith('.part')));
-      return { expected: { state: 'failed', retry: true, failedCards: 2, noFilesAdded: true }, actual: { card, statuses, retryButtons, filesAfterRetry }, screenshot: await ctx.screenshot('04-both-refused-retry.png') };
+      return { expected: { state: 'failed', retry: true, failedCards: 1, noFilesAdded: true }, actual: { card, statuses, retryButtons, filesAfterRetry }, screenshot: await ctx.screenshot('04-both-refused-retry.png') };
     });
 
-    await ctx.step('both refused cards show the normal product error', async () => {
+    await ctx.step('the refused card shows the normal product error', async () => {
       const statuses = await driver.eval(`Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).filter((card) => card.dataset.state === 'failed').map((card) => card.querySelector('[data-field="status"]')?.textContent ?? '')`);
       expectEqual('failed card status', 'Failed: Download failed.', statuses[0]);
-      expectEqual('retried failed card status', 'Failed: Download failed.', statuses[1]);
-      return { expected: { statuses: ['Failed: Download failed.', 'Failed: Download failed.'] }, actual: { statuses } };
+      return { expected: { statuses: ['Failed: Download failed.'] }, actual: { statuses } };
     });
     await ctx.step('a private-video failure from the fake tool shows the product reason on the card', async () => {
       await driver.click('#surface-nav-search');
@@ -119,7 +127,7 @@ export default {
       await setIntent(ctx, 'download');
       await driver.click('#download-youtube-btn');
       await driver.click('#surface-nav-queue');
-      await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 5 && cards.filter((card) => card.dataset.state === 'failed').length === 3; })()`, { equals: true, timeoutMs: 20000, label: 'private-video download failed' });
+      await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 4 && cards.filter((card) => card.dataset.state === 'failed').length === 2; })()`, { equals: true, timeoutMs: 20000, label: 'private-video download failed' });
       const status = await driver.eval(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).filter((card) => card.dataset.state === 'failed'); const card = cards.find((entry) => (entry.textContent ?? '').includes('private')) ?? cards[0]; return card?.querySelector('[data-field="status"]')?.textContent ?? ''; })()`);
       expectEqual('private-video card status', 'Failed: This video is private or requires login. Only public videos are supported.', status);
       return { expected: { state: 'failed', status: 'Failed: This video is private or requires login. Only public videos are supported.' }, actual: { state: 'failed', status } };
@@ -131,7 +139,7 @@ export default {
       await setIntent(ctx, 'download');
       await driver.click('#download-youtube-btn');
       await driver.click('#surface-nav-queue');
-      await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 6 && cards.filter((card) => card.dataset.state === 'failed').length === 4; })()`, { equals: true, timeoutMs: 20000, label: 'full-disk download failed' });
+      await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 5 && cards.filter((card) => card.dataset.state === 'failed').length === 3; })()`, { equals: true, timeoutMs: 20000, label: 'full-disk download failed' });
       const status = await driver.eval(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).filter((card) => card.dataset.state === 'failed'); const card = cards.find((entry) => (entry.textContent ?? '').includes('disk space')) ?? cards[0]; return card?.querySelector('[data-field="status"]')?.textContent ?? ''; })()`);
       expectEqual('full-disk card status', 'Failed: There is not enough disk space to finish the download.', status);
       const files = mediaFiles(ctx.downloadFolder).map((file) => path.basename(file)).sort();
@@ -147,7 +155,7 @@ export default {
       rmSync(ctx.downloadFolder, { recursive: true, force: true });
       await driver.click('#download-youtube-btn');
       await driver.click('#surface-nav-queue');
-      await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 7 && cards.filter((card) => card.dataset.state === 'failed').length === 5; })()`, { equals: true, timeoutMs: 20000, label: 'missing-folder download failed' });
+      await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 6 && cards.filter((card) => card.dataset.state === 'failed').length === 4; })()`, { equals: true, timeoutMs: 20000, label: 'missing-folder download failed' });
       const status = await driver.eval(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).filter((card) => card.dataset.state === 'failed'); const card = cards.find((entry) => (entry.textContent ?? '').includes('download folder')) ?? cards[0]; return card?.querySelector('[data-field="status"]')?.textContent ?? ''; })()`);
       expectEqual('missing-folder card status', 'Failed: The download folder changed or became unavailable. Choose the download folder again to restore access.', status);
       return { expected: { state: 'failed', status: 'Failed: The download folder changed or became unavailable. Choose the download folder again to restore access.' }, actual: { state: 'failed', status } };

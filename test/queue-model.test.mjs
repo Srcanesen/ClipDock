@@ -151,17 +151,20 @@ test('completed jobs reject normal adds; Download again permits completed histor
   assert.deepEqual(f.queue.repeat(id, true), { added: 0, duplicate: f.queue.items[1].queueId });
 });
 
-test('failed and cancelled jobs permit retry with fresh IDs; retry rejects an existing live fingerprint', async () => {
+test('failed and cancelled jobs retry in place with fresh IDs; retry rejects an existing live fingerprint', async () => {
   for (const cancelled of [false, true]) {
     const f = fixture(); f.queue.add(input()); const item = f.queue.items[0];
     if (cancelled) { await f.queue.stop(item.queueId); f.queue.event('youtube', { jobId: item.jobId, state: 'cancelled', message: 'Cancelled.', percent: null }); }
     f.downloads[0].reject(new Error('download failed')); await flush();
     assert.deepEqual([item.status, item.message], cancelled ? ['cancelled', 'Cancelled.'] : ['failed', 'download failed']);
+    const firstJobId = item.jobId;
     assert.equal(f.queue.repeat(item.queueId).added, 1);
-    assert.notEqual(f.queue.items[1].jobId, item.jobId);
+    assert.equal(f.queue.items.length, 1);
+    assert.equal(f.queue.items[0], item);
+    assert.notEqual(item.jobId, firstJobId);
     assert.equal(f.queue.repeat(item.queueId).added, 0);
     assert.equal(f.downloads.length, 2);
-    assert.deepEqual(f.cancels, cancelled ? [item.jobId] : []);
+    assert.deepEqual(f.cancels, cancelled ? [firstJobId] : []);
   }
 });
 

@@ -99,15 +99,17 @@ function findButton(node, label) {
     if (found) return found;
   }
 }
-test('retry-specific duplicate status remains Already in downloads.', async () => {
+test('retry-specific duplicate reason is visible on the failed row', async () => {
   const h = createHarness(); await h.fireReady();
   await enqueue(h, selection('youtube', 'aaaaaaaaaaa'), 'card');
   h.downloads[0].reject(new Error('Network failed')); await h.flush();
   const failedId = h.test.queue()[0].queueId;
   const failedRow = () => h.elements.get('youtube-download-queue').children.find(row => row.dataset.queueId === failedId);
-  findButton(failedRow(), 'Retry').click();
+  await enqueue(h, selection('youtube', 'aaaaaaaaaaa'), 'card');
   assert.equal(h.downloads.length, 2);
-  findButton(failedRow(), 'Retry').click();
-  assert.equal(h.elements.get('youtube-status').textContent, 'Already in downloads.');
+  findButton(failedRow(), 'Retry').click(); await h.flush();
+  const texts = (node) => [node.textContent, ...(node.children ?? []).flatMap(texts)].join(' ');
+  assert.match(texts(failedRow()), /This clip is already in Downloads\./);
+  assert.equal(failedRow().dataset.state, 'failed');
   assert.deepEqual([h.downloads.length, h.test.queue().length], [2, 2]);
 });

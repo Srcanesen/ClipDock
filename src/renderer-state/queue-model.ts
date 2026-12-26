@@ -53,6 +53,8 @@ export interface QueueItem {
   cardId?: string;
   fileName?: string;
   fileDeleted?: boolean;
+  fileMissing?: boolean;
+  finishedOrder?: number;
   sentToResolve?: boolean;
   subtitle?: MediaCard;
   warning?: string;
@@ -117,6 +119,7 @@ export interface QueueAdapter {
   cancel(item: Readonly<QueueItem>): Promise<boolean>;
   transfer(cardId: string, bin: TargetBin, action: 'import' | TimelinePlacement): Promise<{ ok: boolean; message: string }>;
   deleteFile(cardId: string): Promise<{ deleted: boolean; message: string }>;
+  revealCard?(cardId: string, kind: 'file' | 'subtitle'): Promise<{ ok: boolean; message: string }>;
 }
 export type QueueChange = { item?: Readonly<QueueItem>; progress?: boolean; settled?: boolean; action?: boolean };
 function placementForIntent(intent: DownloadIntent): TimelinePlacement { return intent === 'playhead' ? 'playhead' : 'end'; }
@@ -131,6 +134,7 @@ export class DownloadQueue {
   private queue: QueueItem[] = [];
   private sessionItems: QueueItem[] = [];
   private active: string | null = null;
+  private finishedSequence = 0;
   private listeners = new Set<(change: QueueChange) => void>();
   constructor(private adapter: QueueAdapter) {}
   get items(): readonly Readonly<QueueItem>[] { return this.queue; }
@@ -141,6 +145,9 @@ export class DownloadQueue {
     return () => { this.listeners.delete(listener); };
   }
   private changed(change: QueueChange = {}): void { for (const listener of this.listeners) listener(change); }
+  private markFinished(item: QueueItem): void {
+    if (item.finishedOrder === undefined && ['completed', 'failed', 'cancelled'].includes(item.status)) item.finishedOrder = ++this.finishedSequence;
+  }
 
   add(input: QueueInput, mode: QueueInsertionMode = 'tail'): { added: number; duplicate?: string } {
     const candidates: QueueItem[] = [];
@@ -209,8 +216,22 @@ export class DownloadQueue {
     const item = this.queue.find((item) => item.queueId === id);
     if (!item || (again ? item.status !== 'completed' : !['failed', 'cancelled'].includes(item.status))) return { added: 0 };
     const duplicate = this.duplicate(item, !again);
-    if (duplicate) return { added: 0, duplicate: duplicate.queueId };
-    const repeated: QueueItem = { ...item, queueId: this.adapter.newId(), jobId: this.adapter.newId(), status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: 'Queued.', cardId: undefined, fileName: undefined, fileDeleted: undefined, sentToResolve: undefined, subtitle: undefined, warning: undefined, deliveredQuality: undefined, transferError: undefined, actionError: undefined, stopping: false, deleting: false, handingOff: false };
+    if (duplicate) {
+      if (!again) {
+        item.actionError = 'This clip is already in Downloads.';
+        this.changed({ item, action: true });
+      }
+      return { added: 0, duplicate: duplicate.queueId };
+    }
+    if (!again) {
+      // Retry replaces the failed row in place; the new jobId fences off every
+      // write from the attempt it replaces.
+      Object.assign(item, { jobId: this.adapter.newId(), status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: 'Queued.', cardId: undefined, fileName: undefined, fileDeleted: undefined, fileMissing: undefined, finishedOrder: undefined, sentToResolve: undefined, subtitle: undefined, warning: undefined, deliveredQuality: undefined, transferError: undefined, actionError: undefined, stopping: false, deleting: false, handingOff: false });
+      if (this.active === item.queueId) this.active = null;
+      this.changed(); this.pump();
+      return { added: 1 };
+    }
+    const repeated: QueueItem = { ...item, queueId: this.adapter.newId(), jobId: this.adapter.newId(), status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: 'Queued.', cardId: undefined, fileName: undefined, fileDeleted: undefined, fileMissing: undefined, finishedOrder: undefined, sentToResolve: undefined, subtitle: undefined, warning: undefined, deliveredQuality: undefined, transferError: undefined, actionError: undefined, stopping: false, deleting: false, handingOff: false };
     this.queue.push(repeated); this.sessionItems.push(repeated);
     this.changed(); this.pump();
     return { added: 1 };
@@ -218,13 +239,14 @@ export class DownloadQueue {
   async stop(id: string): Promise<void> {
     const item = this.queue.find((item) => item.queueId === id);
     if (!item || id !== this.active || !['downloading', 'preparing'].includes(item.status) || item.stopping) return;
+    const jobId = item.jobId;
     item.stopping = true; this.changed();
     // A Stop failure describes the running download only; once it has settled the outcome stands.
-    const running = (): boolean => ['downloading', 'preparing'].includes(item.status);
+    const running = (): boolean => item.jobId === jobId && ['downloading', 'preparing'].includes(item.status);
     try {
       if (!await this.adapter.cancel(item) && running()) item.actionError = item.message = 'Could not stop this download. Try again.';
     } catch (error) { if (running()) item.actionError = item.message = (error as Error).message; }
-    finally { item.stopping = false; this.changed(); }
+    finally { if (item.jobId === jobId) item.stopping = false; this.changed(); }
   }
   noteDragged(cardIds: readonly string[]): void {
     const ids = new Set(cardIds);
@@ -232,7 +254,7 @@ export class DownloadQueue {
   }
   async transfer(id: string, action: 'import' | TimelinePlacement, reason?: string | null): Promise<void> {
     const item = this.queue.find((item) => item.queueId === id);
-    if (!item || item.fileDeleted || !item.cardId || item.handingOff || item.deleting) return;
+    if (!item || item.fileDeleted || item.fileMissing || !item.cardId || item.handingOff || item.deleting) return;
     if (reason) { item.message = item.transferError = reason; this.changed(); return; }
     item.handingOff = true; item.actionError = undefined; this.changed();
     await this.handoff(item, action, false);
@@ -251,15 +273,36 @@ export class DownloadQueue {
   }
   async deleteFile(id: string): Promise<void> {
     const item = this.queue.find((item) => item.queueId === id);
-    if (!item || item.fileDeleted || item.status !== 'completed' || !item.cardId || id === this.active || item.deleting || item.handingOff) return;
+    if (!item || item.fileDeleted || item.fileMissing || item.status !== 'completed' || !item.cardId || id === this.active || item.deleting || item.handingOff) return;
     item.deleting = true; this.changed();
     try {
       const result = await this.adapter.deleteFile(item.cardId);
-      item.message = result?.message || 'File was not deleted safely. It remains in the queue.';
-      item.actionError = result?.deleted === true ? undefined : item.message;
-      if (result?.deleted === true) this.remove(id);
+      if (result?.deleted === true) {
+        item.message = result.message || 'File deleted.';
+        item.actionError = undefined;
+        this.remove(id);
+      } else if (result && /no longer available|missing from disk|media changed or was replaced/i.test(result.message)) {
+        item.fileMissing = true;
+        item.message = 'This file is missing from disk. Remove from list, or download it again.';
+        item.actionError = undefined;
+      } else {
+        item.message = result?.message || 'File was not deleted safely. It remains in the queue.';
+        item.actionError = item.message;
+      }
     } catch (error) { item.actionError = item.message = (error as Error).message; }
     finally { item.deleting = false; this.changed({ item, action: true }); }
+  }
+  async revealCard(id: string, kind: 'file' | 'subtitle'): Promise<void> {
+    const item = this.queue.find((item) => item.queueId === id);
+    if (!item || item.fileDeleted || item.fileMissing || item.status !== 'completed' || item.deleting || item.handingOff) return;
+    const cardId = kind === 'subtitle' ? item.subtitle?.cardId : item.cardId;
+    if (!cardId || !this.adapter.revealCard) return;
+    try {
+      const result = await this.adapter.revealCard(cardId, kind);
+      item.actionError = result.ok ? undefined : result.message;
+      item.message = result.message;
+    } catch (error) { item.actionError = item.message = (error as Error).message; }
+    this.changed({ item, action: true });
   }
   invalidateCards(cardIds: readonly string[] = []): void {
     if (!cardIds.length) return;
@@ -275,6 +318,7 @@ export class DownloadQueue {
     else if (event.state === 'processing') item.status = 'preparing';
     else if (event.state === 'cancelled') item.status = 'cancelled';
     else if (event.state === 'failed') item.status = 'failed';
+    if (item.status === 'cancelled' || item.status === 'failed') this.markFinished(item);
     if (event.state === 'completed') {
       if (provider !== 'youtube') { item.cardId = event.cardId; item.fileName = event.fileName; }
       item.subtitle = event.subtitle; item.warning = event.warning;
@@ -295,24 +339,29 @@ export class DownloadQueue {
     void this.run(item);
   }
   private async run(item: QueueItem): Promise<void> {
+    const jobId = item.jobId;
+    const current = (): boolean => item.jobId === jobId;
     try {
       const result = await this.adapter.download(item);
-      if (item.status === 'cancelled') return;
+      if (!current() || item.status === 'cancelled') return;
       Object.assign(item, { cardId: result.cardId, fileName: result.fileName, subtitle: result.subtitle, warning: result.warning, deliveredQuality: result.quality, percent: 100 });
-      if (item.intent === 'download') { item.status = 'completed'; item.message = 'Download complete.'; }
+      if (item.intent === 'download') { item.status = 'completed'; item.message = 'Download complete.'; this.markFinished(item); }
       else {
         item.status = 'transferring'; item.speedBytesPerSecond = null; item.etaSeconds = null;
         item.message = item.intent === 'import' ? 'Adding to Media Pool…' : item.intent === 'playhead' ? 'Adding at playhead…' : 'Adding to timeline end…';
         this.changed({ item });
         this.active = null; this.pump();
         await this.handoff(item, item.intent, true);
-        item.status = 'completed';
+        if (!current()) return;
+        item.status = 'completed'; this.markFinished(item);
       }
-    } catch (error) { if (item.status !== 'cancelled') { item.status = 'failed'; item.message = (error as Error).message; } }
+    } catch (error) { if (current() && item.status !== 'cancelled') { item.status = 'failed'; item.message = (error as Error).message; this.markFinished(item); } }
     finally {
-      item.actionError = undefined; // a Stop failure ends with the download it tried to stop
-      if (this.active === item.queueId) this.active = null;
-      this.changed({ item, settled: true });
+      if (current()) {
+        item.actionError = undefined; // a Stop failure ends with the download it tried to stop
+        if (this.active === item.queueId) this.active = null;
+        this.changed({ item, settled: true });
+      }
       this.pump();
     }
   }

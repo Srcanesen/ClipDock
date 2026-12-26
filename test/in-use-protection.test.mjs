@@ -271,8 +271,8 @@ test('single History and queue confirmations append the exact offline warning; b
   const confirms = []; h.window.confirm = text => { confirms.push(text); return false; };
   find(h.elements.get('history-list').children[0], 'Delete').click(); await h.flush();
   assert.equal(confirms[0], 'Remove sent.mp4 from history? A ClipDock-managed file is deleted only when it is safe and no other record uses it.' + offline);
-  h.test.deleteQueueFile({ queueId: 'finished', status: 'completed', cardId: 'card-sent', sentToResolve: true }); await h.flush();
-  assert.equal(confirms[1], 'Only a safe ClipDock-managed file will be deleted from your computer. This action cannot be undone. Continue?' + offline);
+  h.test.deleteQueueFile({ queueId: 'finished', status: 'completed', cardId: 'card-sent', fileName: 'sent.mp4', sentToResolve: true }); await h.flush();
+  assert.equal(confirms[1], 'Delete “sent.mp4” from your computer? This can\'t be undone. It was sent to Resolve; that clip will go offline there.');
   const all = h.elements.get('history-select-all'); all.checked = true; all.listeners.change();
   h.elements.get('history-delete-selected-btn').click();
   assert.ok(h.elements.get('history-delete-summary').textContent.endsWith(' 1 of these was sent to DaVinci Resolve. Deleting its file takes that clip offline there.'));

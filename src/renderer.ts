@@ -228,7 +228,40 @@ const downloadQueue = new DownloadQueue({
     return isStock(item.provider) ? stockApi(item.provider).cancel(item.jobId) : item.provider === 'social' ? api.cancelSocial(item.jobId) : item.provider === 'pinterest' ? api.cancelPinterest(item.jobId) : api.cancelYoutube(item.jobId);
   },
   transfer: (id, bin, action) => action === 'import' ? window.clipdockAPI.importToMediaPool(id, bin) : window.clipdockAPI.addToTimeline(id, bin, action),
-  deleteFile: (id) => window.clipdockAPI.queueDelete(id),
+  deleteFile: async (id) => {
+    const result = await window.clipdockAPI.queueDelete(id);
+    if (!result.deleted && typeof window.clipdockAPI.historyList === 'function') {
+      try {
+        const records = await window.clipdockAPI.historyList(id);
+        if (records.length && records.every((record) => record.available === false)) {
+          return { deleted: false, message: 'This file is missing from disk. Remove from list, or download it again.' };
+        }
+      } catch { /* keep the main-process message */ }
+    }
+    return result;
+  },
+  revealCard: async (cardId, kind) => {
+    let records: HistoryRecord[] = [];
+    try { records = await window.clipdockAPI.historyList(cardId); } catch { records = []; }
+    const record = kind === 'subtitle'
+      ? records.find((entry) => entry.subtitle?.available !== false) ?? records[0]
+      : records.find((entry) => entry.available !== false) ?? records[0];
+    if (!record) {
+      if (kind === 'subtitle') return { ok: false, message: "Couldn't find this subtitle file in History." };
+      try {
+        const opened = typeof window.clipdockAPI.openWorkspace === 'function' ? await window.clipdockAPI.openWorkspace() : false;
+        return opened
+          ? { ok: true, message: 'No History entry for this file. Opened the download folder.' }
+          : { ok: false, message: "No History entry for this file. Couldn't open the download folder." };
+      } catch {
+        return { ok: false, message: "No History entry for this file. Couldn't open the download folder." };
+      }
+    }
+    const ok = kind === 'subtitle' ? await window.clipdockAPI.historyRevealSubtitle(record.id) : await window.clipdockAPI.historyReveal(record.id);
+    return ok
+      ? { ok: true, message: kind === 'subtitle' ? 'Subtitle shown in folder.' : 'Shown in folder.' }
+      : { ok: false, message: kind === 'subtitle' ? "Couldn't show subtitle file." : "Couldn't show file." };
+  },
 });
 const queue = downloadQueue.items;
 downloadQueue.subscribe(({ item, progress, settled, action }) => {
@@ -248,6 +281,10 @@ let selectedQueueLoadBusy = false;
 // Queue selection is cardId-only and session-only. Main still revalidates every
 // selected card at drag time; this set only controls the visible renderer rows.
 const selectedQueueCardIds = new Set<string>();
+let queueOrderFreeze: string[] | null = null;
+let queuePointerInside = false;
+let queueFocusInside = false;
+let queueRendering = false;
 const announcedQueueStates = new WeakMap<QueueItem, QueueState>();
 let searchButtons: HTMLElement[] = [];
 let pinBusy = false;
@@ -280,6 +317,7 @@ function refreshHistoryHostState(): void { for (const refresh of historyHostRefr
 let historyMenuTrigger: HTMLButtonElement | null = null;
 const historySelectionViews = new Map<string, { row: HTMLElement; checkbox: HTMLInputElement }>();
 const historyPreparationViews = new Map<string, { badge: HTMLElement; label: HTMLElement; icon: SVGUseElement; control: HTMLButtonElement; fileName: string }>();
+const historyFeedbackViews = new Map<string, HTMLElement>();
 const historySession = new HistorySession({
   list: () => window.clipdockAPI.historyList(),
   thumbnail: (id) => window.clipdockAPI.historyThumbnail?.(id) ?? Promise.resolve(null),
@@ -318,6 +356,8 @@ historySession.subscribe((event) => {
     updateHistorySelection();
   } else if (event.kind === 'preparation') {
     paintHistoryPreparation(event.id);
+  } else if (event.kind === 'feedback') {
+    paintHistoryFeedback(event.id);
   } else if (event.kind === 'action-message') {
     showActionResult(event.message, event.ok);
   }
@@ -484,7 +524,7 @@ function setSurface(next: Surface, focus = true): void {
   topSettings?.setAttribute('aria-expanded', String(next === 'settings'));
   if (focus) focusSurface(next);
   if (next === 'settings') { void refreshDownloadFolder(); }
-  if (next === 'library') { void refreshHistory(); renderCompletedDownloads(); }
+  if (next === 'library') { void refreshHistory(); }
   renderQueueCounts();
 }
 function openSurfaceFromNav(next: Surface): void {
@@ -1905,7 +1945,7 @@ function loadSocial(url = (document.getElementById('social-url') as HTMLInputEle
 }
 
 function queueStateChip(item: QueueItem): HTMLElement | null {
-  const [kind, label] = item.fileDeleted ? ['fail', 'File deleted'] : item.status === 'downloading' ? ['dl', 'Downloading'] : item.status === 'preparing' ? ['cv', 'Preparing'] : item.status === 'transferring' ? ['cv', 'Handing off'] : item.status === 'queued' ? ['q', 'Queued'] : item.status === 'failed' ? ['fail', 'Failed'] : item.status === 'cancelled' ? ['fail', 'Cancelled'] : item.transferError ? ['fail', 'Handoff failed'] : ['ok', 'Ready'];
+  const [kind, label] = item.fileDeleted ? ['fail', 'File deleted'] : item.fileMissing ? ['miss', 'Missing'] : item.status === 'downloading' ? ['dl', 'Downloading'] : item.status === 'preparing' ? ['cv', 'Preparing'] : item.status === 'transferring' ? ['cv', 'Handing off'] : item.status === 'queued' ? ['q', 'Queued'] : item.status === 'failed' ? ['fail', 'Failed'] : item.status === 'cancelled' ? ['fail', 'Cancelled'] : item.transferError ? ['fail', 'Handoff failed'] : ['ok', 'Ready'];
   const chip = document.createElement('span'); chip.className = `st ${kind}`; chip.textContent = label; chip.setAttribute('aria-hidden', 'true');
   return chip;
 }
@@ -1948,6 +1988,7 @@ function announceQueueStatus(item: QueueItem): void {
 }
 function queueStatusText(item: QueueItem): string {
   if (item.fileDeleted) return 'File deleted. Download again to use this item.';
+  if (item.fileMissing) return 'This file is missing from disk. Remove from list, or download it again.';
   if (item.status === 'downloading') {
     const details = [item.percent === null ? null : `${item.percent.toFixed(1)}%`, formatSpeed(item.speedBytesPerSecond), formatEta(item.etaSeconds)].filter(Boolean);
     const phase = item.message && /download/i.test(item.message) ? item.message : 'Downloading…';
@@ -1955,15 +1996,15 @@ function queueStatusText(item: QueueItem): string {
   }
   if (item.status === 'preparing') return 'Preparing file…';
   if (item.status === 'completed') return item.transferError ? `Downloaded · handoff failed: ${item.transferError}` : item.actionError || item.message || (item.intent === 'download' ? 'Download complete.' : 'Handoff complete.');
-  if (item.status === 'failed') return `Failed: ${item.message}`;
-  if (item.status === 'cancelled') return 'Cancelled.';
+  if (item.status === 'failed') return item.actionError ? `Failed: ${item.message} ${item.actionError}` : `Failed: ${item.message}`;
+  if (item.status === 'cancelled') return item.actionError ? `Cancelled. ${item.actionError}` : 'Cancelled.';
   if (item.status === 'transferring') return item.message || (item.intent === 'import' ? 'Adding to Media Pool…' : 'Adding to timeline…');
   return item.message || 'Queued.';
 }
 function button(label: string, action: () => void): HTMLButtonElement { const value = document.createElement('button'); value.type = 'button'; value.textContent = label; value.addEventListener('click', action); return value; }
 function focusQueueItem(queueId: string): void { renderQueue(); const row = Array.from($('youtube-download-queue').children).find((child) => (child as HTMLElement).dataset.queueId === queueId) as HTMLElement | undefined; if (row) { row.classList.add('duplicate-highlight'); row.setAttribute('tabindex', '-1'); row.focus(); } }
 function isSelectableQueueItem(item: QueueItem): boolean {
-  return !item.fileDeleted && item.status === 'completed' && typeof item.cardId === 'string' && item.cardId.trim().length > 0 && !item.deleting;
+  return !item.fileDeleted && !item.fileMissing && item.status === 'completed' && typeof item.cardId === 'string' && item.cardId.trim().length > 0 && !item.deleting;
 }
 function pruneQueueSelection(): void {
   const available = new Set(queue.filter(isSelectableQueueItem).map((item) => item.cardId as string));
@@ -1989,8 +2030,11 @@ async function fallbackTransfer(item: QueueItem, action: 'import' | TimelinePlac
   await downloadQueue.transfer(item.queueId, action, hostActionReason(action === 'import' ? 'import' : 'timeline'));
 }
 function removeFromQueue(queueId: string): void { downloadQueue.remove(queueId); }
+function hasUnrecordedHistory(item: QueueItem): boolean {
+  return item.status === 'completed' && !!item.warning?.includes('Download history could not be updated.');
+}
 function isFinishedQueueItem(item: QueueItem): boolean {
-  return ['completed', 'failed', 'cancelled'].includes(item.status) && !item.handingOff && !item.deleting && item.queueId !== downloadQueue.activeId;
+  return ['completed', 'failed', 'cancelled'].includes(item.status) && !item.handingOff && !item.deleting && item.queueId !== downloadQueue.activeId && !hasUnrecordedHistory(item);
 }
 function clearFinishedDownloads(): void {
   for (const item of queue.filter(isFinishedQueueItem)) removeFromQueue(item.queueId);
@@ -1999,19 +2043,19 @@ function stopQueueItem(item: QueueItem): void { void downloadQueue.stop(item.que
 const resolveOfflineWarning = ' This file was sent to DaVinci Resolve. Deleting it takes the clip offline there.';
 const queueDeleteConfirmations = new Set<string>();
 async function deleteQueueFile(item: QueueItem): Promise<void> {
-  if (item.fileDeleted || item.status !== 'completed' || !item.cardId || item.queueId === downloadQueue.activeId || item.deleting || item.handingOff || queueDeleteConfirmations.has(item.queueId)) return;
+  if (item.fileDeleted || item.fileMissing || item.status !== 'completed' || !item.cardId || item.queueId === downloadQueue.activeId || item.deleting || item.handingOff || queueDeleteConfirmations.has(item.queueId)) return;
   queueDeleteConfirmations.add(item.queueId);
   try {
     const records = item.sentToResolve ? [] : await window.clipdockAPI.historyList(item.cardId);
     const sent = item.sentToResolve || records.some(record => record.sentToResolve);
-    if (!window.confirm('Only a safe ClipDock-managed file will be deleted from your computer. This action cannot be undone. Continue?' + (sent ? resolveOfflineWarning : ''))) return;
+    if (!window.confirm(`Delete “${item.fileName ?? 'this file'}” from your computer? This can't be undone.${sent ? ' It was sent to Resolve; that clip will go offline there.' : ''}`)) return;
     void downloadQueue.deleteFile(item.queueId);
   } catch (error) { showActionResult((error as Error).message, false); }
   finally { queueDeleteConfirmations.delete(item.queueId); }
 }
 function repeatQueueItem(item: QueueItem, again = false): void {
   const result = downloadQueue.repeat(item.queueId, again);
-  if (result.duplicate) { showYoutubeStatus(again ? 'Already queued.' : 'Already in downloads.'); focusQueueItem(result.duplicate); }
+  if (result.duplicate) focusQueueItem(result.duplicate);
 }
 function retry(item: QueueItem): void { repeatQueueItem(item); }
 function downloadAgain(item: QueueItem): void { repeatQueueItem(item, true); }
@@ -2020,28 +2064,73 @@ function startCardDrag(event: DragEvent, cardIds: string | string[]): void {
   window.clipdockAPI.startNativeDrag(cardIds);
   downloadQueue.noteDragged(typeof cardIds === 'string' ? [cardIds] : cardIds);
 }
-function renderCompletedDownloads(): void {
-  const container = document.getElementById('completed-downloads');
+function orderedQueueItems(items: readonly QueueItem[]): QueueItem[] {
+  const activeId = downloadQueue.activeId;
+  const inProgress = (item: QueueItem): boolean => item.status === 'downloading' || item.status === 'preparing' || item.status === 'transferring';
+  const running = items.filter(inProgress);
+  running.sort((a, b) => (a.queueId === activeId ? 0 : 1) - (b.queueId === activeId ? 0 : 1));
+  const waiting = items.filter((item) => item.status === 'queued');
+  const finished = items
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => !inProgress(item) && item.status !== 'queued')
+    .sort((a, b) => {
+      if (a.item.finishedOrder !== undefined || b.item.finishedOrder !== undefined) return (b.item.finishedOrder ?? -1) - (a.item.finishedOrder ?? -1);
+      return b.index - a.index;
+    })
+    .map(({ item }) => item);
+  const sorted = [...running, ...waiting, ...finished];
+  if (!queueOrderFreeze) return sorted;
+  const frozen = queueOrderFreeze;
+  const byId = new Map(sorted.map((item) => [item.queueId, item]));
+  const kept = frozen.map((id) => byId.get(id)).filter((item): item is QueueItem => item !== undefined);
+  const rest = sorted.filter((item) => !frozen.includes(item.queueId));
+  return [...kept, ...rest];
+}
+function captureQueueOrder(): void {
+  if (queueOrderFreeze) return;
+  const container = document.getElementById('youtube-download-queue');
   if (!container) return;
-  container.replaceChildren();
-  const completed = downloadQueue.completedItems;
-  setOptionalText('completed-download-count', `${completed.length} completed`);
-  setOptionalText('completed-downloads-status', completed.length ? 'Session downloads stay available here until ClipDock closes.' : 'Completed downloads from this session will appear here.');
-  for (const item of [...completed].reverse()) {
-    const row = document.createElement('article'); row.className = 'library-download-row'; row.dataset.queueId = item.queueId; row.setAttribute('aria-label', `${item.title}. ${item.fileName ? `File ${item.fileName}. ` : ''}Completed.`);
-    const img = document.createElement('img'); img.src = item.thumbnailDataUrl ?? IMAGE_PLACEHOLDER; img.alt = item.title;
-    const details = document.createElement('div'); details.className = 'library-download-details';
-    const title = document.createElement('strong'); title.textContent = item.title;
-    const meta = document.createElement('span'); meta.textContent = `${providerLabel(item.provider, item.platform ?? null)} · ${item.fileName ?? 'File ready'} · Completed`;
-    details.append(title, meta);
-    const view = button('View in Queue', () => { setSurface('queue'); queueMicrotask(() => focusQueueItem(item.queueId)); }); view.className = 'library-download-action';
-    row.append(img, details); if (queue.some(entry => entry.queueId === item.queueId)) row.append(view); container.append(row);
-  }
+  const ids = (Array.from(container.children) as HTMLElement[]).map((row) => row.dataset.queueId ?? '').filter(Boolean);
+  if (ids.length) queueOrderFreeze = ids;
+}
+function releaseQueueOrder(relatedTarget?: EventTarget | null): void {
+  const container = document.getElementById('youtube-download-queue');
+  if (!container || queueRendering) return;
+  if (relatedTarget && isWithin(relatedTarget as Node, container)) { queueFocusInside = true; return; }
+  const active = document.activeElement as Node | null;
+  if (active && isWithin(active, container)) { queueFocusInside = true; return; }
+  if (queuePointerInside) return;
+  queueFocusInside = false;
+  if (!queueOrderFreeze) return;
+  queueOrderFreeze = null;
+  if (queue.length) renderQueue();
+}
+function wireQueueStability(): void {
+  const container = document.getElementById('youtube-download-queue');
+  if (!container) return;
+  container.addEventListener('pointerenter', () => { queuePointerInside = true; captureQueueOrder(); });
+  container.addEventListener('pointerleave', () => {
+    if (queueRendering || container.matches?.(':hover')) return;
+    queuePointerInside = false;
+    if (!queueFocusInside) releaseQueueOrder();
+  });
+  container.addEventListener('focusin', () => { queueFocusInside = true; captureQueueOrder(); });
+  container.addEventListener('focusout', (event) => { queueFocusInside = false; releaseQueueOrder((event as FocusEvent).relatedTarget); });
+}
+function renderQueueSelectionSummary(): void {
+  const summary = document.getElementById('queue-selection-status');
+  if (!summary) return;
+  const count = selectedQueueCardIds.size;
+  const text = count === 0 ? '' : count === 1 ? '1 selected · Select more finished clips to drag them together.' : `${count} selected · Drag them together to Resolve.`;
+  summary.textContent = text;
+  summary.classList.toggle('hidden', count === 0);
+  summary.hidden = count === 0;
 }
 function renderQueue(): void {
   pruneQueueSelection();
+  queueRendering = true;
   const container = $('youtube-download-queue'); const restoreFocus = captureListFocus(container, 'queueId'); container.replaceChildren(); queueProgressViews.clear();
-  for (const item of [...queue].reverse()) {
+  for (const item of orderedQueueItems(queue)) {
     const source = providerLabel(item.provider, item.platform ?? null);
     const file = item.fileName ? ` File: ${item.fileName}.` : '';
     const row = document.createElement('article'); row.className = `download-card operation-row state-${item.status}`; row.dataset.queueId = item.queueId; row.dataset.state = item.status; row.dataset.provider = item.provider; row.dataset.operation = item.intent; row.dataset.source = source; row.setAttribute('aria-label', `Source: ${item.title}. Operation: ${intentLabel(item.intent)}. Status: ${queueStatusText(item)}.${file}`);
@@ -2070,14 +2159,26 @@ function renderQueue(): void {
     const meta = document.createElement('p'); meta.className = 'hint operation-meta'; meta.dataset.field = 'operation'; const sourceLabel = item.provider === 'social' ? socialPlatformLabel(item.platform ?? null) : item.provider === 'pinterest' ? `${item.pinterestItem?.kind === 'image' ? 'Image' : 'Video'} · ${item.pinterestItem?.kind === 'image' ? 'Original' : profileLabel(item.profile)}` : isStock(item.provider) ? `${item.pexelsAsset?.kind === 'photo' ? 'Photo' : profileLabel(item.profile)} · ${item.quality}` : item.options.mediaMode === 'audio' ? item.options.audioFormat === 'm4a' ? 'AAC (M4A)' : item.options.audioFormat.toUpperCase() : `${profileLabel(item.profile)} · ${item.deliveredQuality ?? item.quality}`;
     const rangeLabel = selectionRowLabel(item.options.selection);
     meta.textContent = `${rangeLabel ? `${rangeLabel} · ` : ''}${sourceLabel} · ${intentLabel(item.intent)} · Source: ${source}${item.channel ? ` · Creator: ${item.channel}` : ''}`;
-    const status = document.createElement('p'); status.className = item.transferError || item.actionError ? 'message err queue-state operation-status' : 'message queue-state operation-status'; status.dataset.state = item.status; status.dataset.field = 'status'; if (item.transferError || item.actionError || item.status === 'failed') status.tabIndex = 0; status.textContent = queueStatusText(item);
+    const actionNote = item.status === 'completed' && !item.transferError && !item.actionError && (/^No History entry|^Shown in folder\.|^Subtitle shown in folder\./.test(item.message ?? ''));
+    const status = document.createElement('p'); status.className = item.fileMissing ? 'message queue-state operation-status missing' : item.transferError || item.actionError ? 'message err queue-state operation-status' : actionNote ? 'message queue-state operation-status note' : 'message queue-state operation-status'; status.dataset.state = item.status; status.dataset.field = 'status'; if (item.transferError || item.actionError || item.fileMissing || item.status === 'failed') status.tabIndex = 0; status.textContent = queueStatusText(item);
     const statusLine = document.createElement('div'); statusLine.className = 'status-line';
     const chip = queueStateChip(item); if (chip) statusLine.append(chip);
     statusLine.append(status); details.append(title, meta, statusLine);
     queueProgressViews.set(item.queueId, {row, status, progress: null});
     if (item.status === 'downloading') { const track = document.createElement('span'); track.className = 'queue-progress'; track.classList.add('operation-progress'); track.setAttribute('aria-label', `Download progress for ${item.title}`); track.dataset.field = 'progress'; const progress = document.createElement('progress'); queueProgressViews.set(item.queueId, {row, status, progress}); progress.max = 100; progress.value = item.percent ?? 0; progress.setAttribute('aria-label', `Download progress for ${item.title}`); track.append(progress, document.createElement('i')); details.append(track); }
     if (item.fileName) { const fileField = document.createElement('p'); fileField.className = 'hint operation-file'; fileField.dataset.field = 'file'; fileField.textContent = `File: ${item.fileName}`; details.append(fileField); }
-    if (item.subtitle) { const subtitle = button(`SRT: ${item.subtitle.fileName}`, () => undefined); subtitle.className = 'subtitle-artifact operation-artifact'; subtitle.dataset.field = 'subtitle-artifact'; subtitle.dataset.cardId = item.subtitle.cardId; subtitle.setAttribute('aria-label', `Subtitle artifact: ${item.subtitle.fileName}`); subtitle.draggable = !item.fileDeleted && !dragReason; subtitle.disabled = !!item.fileDeleted; if (dragReason) { subtitle.title = dragReason; subtitle.setAttribute('aria-label', `SRT: ${item.subtitle.fileName}. ${dragReason}`); } if (subtitle.draggable) subtitle.addEventListener('dragstart', (event) => { if (!item.fileDeleted) startCardDrag(event, item.subtitle!.cardId); else event.preventDefault(); }); details.append(subtitle); }
+    if (item.subtitle) {
+      const unavailable = !!item.fileDeleted || !!item.fileMissing;
+      const subtitle = button(`Subtitle file: ${item.subtitle.fileName}`, () => { if (!unavailable) void downloadQueue.revealCard(item.queueId, 'subtitle'); });
+      subtitle.className = 'subtitle-artifact operation-artifact'; subtitle.dataset.field = 'subtitle-artifact'; subtitle.dataset.cardId = item.subtitle.cardId;
+      const artifactHint = `${dragReason ? `${dragReason} ` : ''}Drag into Resolve, or click to show in folder`;
+      subtitle.title = artifactHint;
+      subtitle.setAttribute('aria-label', `Subtitle file: ${item.subtitle.fileName}. ${artifactHint}`);
+      subtitle.draggable = !unavailable && !dragReason;
+      subtitle.disabled = unavailable;
+      if (subtitle.draggable) subtitle.addEventListener('dragstart', (event) => { if (!unavailable) startCardDrag(event, item.subtitle!.cardId); else event.preventDefault(); });
+      details.append(subtitle);
+    }
     if (item.warning) { const warning = document.createElement('p'); warning.className = 'warning operation-warning'; warning.dataset.field = 'warning'; warning.textContent = item.warning; details.append(warning); }
     if (item.status === 'completed' && isStock(item.provider) && item.pexelsAsset) { const stock = item.provider; const credit = button(`${item.pexelsAsset.kind === 'photo' ? 'Photo' : 'Video'} by ${item.pexelsAsset.creator ?? 'creator'} on ${stockLabel(stock)}`, () => { void stockApi(stock).open(item.pexelsAsset!.sourceUrl); }); credit.className = 'link-button pexels-credit operation-attribution'; credit.dataset.field = 'attribution'; details.append(credit); }
     const actions = document.createElement('div'); actions.className = 'dock-actions operation-actions'; actions.setAttribute('role', 'group'); actions.setAttribute('aria-label', `Actions for ${item.title}`);
@@ -2091,8 +2192,10 @@ function renderQueue(): void {
     }
     else if (item.status === 'completed' && item.cardId) {
       // Reuse the existing card for explicit host handoff. Re-downloading stays separate.
-      const importReason = item.fileDeleted ? 'File deleted.' : hostActionReason('import');
-      const timelineReason = item.fileDeleted ? 'File deleted.' : hostActionReason('timeline');
+      const missingFile = !!item.fileMissing;
+      const fileUnavailableReason = item.fileDeleted ? 'File deleted.' : missingFile ? 'This file is missing from disk.' : null;
+      const importReason = fileUnavailableReason ?? hostActionReason('import');
+      const timelineReason = fileUnavailableReason ?? hostActionReason('timeline');
       const importLabel = 'Add to Media Pool';
       const importAction = button(importLabel, () => { void fallbackTransfer(item, 'import'); });
       const timelineAction = button('Add to timeline', () => { void fallbackTransfer(item, item.placement); });
@@ -2103,19 +2206,27 @@ function renderQueue(): void {
       const again = button('Download again', () => downloadAgain(item));
       const remove = button('Remove from queue', () => removeFromQueue(item.queueId));
       const deleteFile = button('Delete file', () => deleteQueueFile(item));
-      deleteFile.disabled = !!item.fileDeleted || !!item.deleting || !!item.handingOff;
+      deleteFile.disabled = !!item.fileDeleted || !!item.fileMissing || !!item.deleting || !!item.handingOff;
       if (canResolveDrag) { const dragHint = document.createElement('span'); dragHint.className = 'handoff-drag-hint operation-drag-hint'; dragHint.textContent = dragHintText; actions.append(dragHint); }
       for (const quiet of [again, remove, deleteFile]) quiet.className = 'ghost';
       importAction.dataset.icon = 'pool'; timelineAction.dataset.icon = 'tl'; again.dataset.icon = 'dl'; remove.dataset.icon = 'x'; deleteFile.dataset.icon = 'trash';
+      if (!item.fileDeleted && !item.fileMissing) {
+        const showFile = button('Show in folder', () => { if (!item.fileDeleted && !item.fileMissing) void downloadQueue.revealCard(item.queueId, 'file'); });
+        showFile.dataset.icon = 'folder';
+        showFile.title = 'Show in folder';
+        showFile.disabled = !!item.deleting || !!item.handingOff;
+        actions.append(showFile);
+      }
       actions.append(importAction, timelineAction, again, remove, deleteFile);
       const handoffReason = importReason ?? timelineReason;
-      if (handoffReason) { const reason = document.createElement('p'); reason.className = 'hint handoff-reason operation-handoff'; reason.textContent = handoffReason; actions.append(reason); }
+      if (handoffReason && !missingFile) { const reason = document.createElement('p'); reason.className = 'hint handoff-reason operation-handoff'; reason.textContent = handoffReason; actions.append(reason); }
     }
     row.append(img);
     if (canResolveDrag) { const drag = document.createElement('span'); drag.className = 'drag'; drag.setAttribute('aria-hidden', 'true'); drag.textContent = dragHintText.startsWith('Drag ') && dragHintText.includes('selected') ? `Drag ${dragHintText.split(' ')[1]}` : 'Drag'; row.append(drag); }
     row.append(details, actions); announceQueueStatus(item); container.append(row);
   }
-  restoreFocus(); renderQueueCounts(); renderCompletedDownloads(); updateControls(); renderSelectionToolbar();
+  restoreFocus(); renderQueueSelectionSummary(); renderQueueCounts(); updateControls(); renderSelectionToolbar();
+  queueRendering = false;
 }
 function enqueueStagedSelection(stage: StagedSelection, metadata: QueueMetadata, mode: QueueInsertionMode = 'tail'): number {
   const choices = 'heights' in metadata ? sourceQualityChoices(stage.provider, metadata.heights) : undefined;
@@ -2263,14 +2374,15 @@ async function useHistoryRecord(recordOrId: HistoryRecord | string, placement?: 
   const record = resolveHistoryRecord(recordOrId);
   if (!record) return;
   const reason = hostActionReason(placement ? 'timeline' : 'import');
-  if (reason) { showActionResult(reason, false); return; }
+  if (reason) { showActionResult(reason, false); historySession.noteFeedback(record.id, reason, false); return; }
   const card = await historySession.reuse(record.id);
-  if (!card) { showActionResult(`${record.fileName} is missing. Relink it first.`); return; }
+  if (!card) { const message = `${record.fileName} is missing. Relink it first.`; showActionResult(message); historySession.noteFeedback(record.id, message, false); return; }
   const bin = outputSession.defaults.targetBin;
   const result = placement
     ? await window.clipdockAPI.addToTimeline(card.cardId, bin, placement)
     : await window.clipdockAPI.importToMediaPool(card.cardId, bin);
   showActionResult(result.message, result.ok);
+  historySession.noteFeedback(record.id, result.message, result.ok);
 }
 function paintHistoryPreparation(id: string): void {
   const view = historyPreparationViews.get(id);
@@ -2284,8 +2396,8 @@ function paintHistoryPreparation(id: string): void {
   view.control.disabled = run?.cancelling === true;
 }
 async function historyAction(recordOrId: HistoryRecord | string, action: string): Promise<void> {
+  const record = resolveHistoryRecord(recordOrId);
   try {
-    const record = resolveHistoryRecord(recordOrId);
     if (!record) return;
     if (action === 'reuse') await useHistoryRecord(record.id);
     else if (action === 'playhead' || action === 'end') await useHistoryRecord(record.id, action);
@@ -2300,7 +2412,9 @@ async function historyAction(recordOrId: HistoryRecord | string, action: string)
       await historySession.performAction(record.id, action);
     }
   } catch (err) {
-    showActionResult((err as Error).message);
+    const message = (err as Error).message;
+    showActionResult(message);
+    if (record) historySession.noteFeedback(record.id, message, false);
   } finally {
     closeHistoryActions();
     await refreshHistory();
@@ -2399,9 +2513,22 @@ async function deleteSelectedHistory(): Promise<void> {
 }
 function renderHistoryStatus(): void {
   const status = document.getElementById('history-status'); if (!status) return;
-  const { status: view } = historySession.view;
+  const { status: view, total, deleteBusy } = historySession.view;
   status.textContent = view.text;
   status.classList.toggle('err', view.error);
+  const clear = document.getElementById('history-clear-btn') as HTMLButtonElement | null;
+  if (clear) clear.disabled = view.loading || total === 0 || deleteBusy;
+}
+function paintHistoryFeedback(id: string): void {
+  const element = historyFeedbackViews.get(id);
+  if (!element) return;
+  const feedback = historySession.getFeedback(id);
+  element.textContent = feedback?.message ?? '';
+  element.hidden = !feedback;
+  element.classList.toggle('hidden', !feedback);
+  element.classList.toggle('ok', !!feedback?.ok);
+  element.classList.toggle('err', !!feedback && !feedback.ok);
+  if (feedback) element.parentElement?.removeAttribute('aria-hidden');
 }
 const HISTORY_EMPTY_COPY = {
   none: ['Nothing downloaded yet.', 'Downloads you finish will appear here.'],
@@ -2461,7 +2588,7 @@ async function renderHistory(): Promise<void> {
   const view = historySession.view;
   closeHistoryActions();
   const restoreFocus = captureListFocus(list, 'recordId');
-  list.replaceChildren(); historyHostRefreshers = []; historySelectionViews.clear(); historyPreparationViews.clear(); renderHistoryChips();
+  list.replaceChildren(); historyHostRefreshers = []; historySelectionViews.clear(); historyPreparationViews.clear(); historyFeedbackViews.clear(); renderHistoryChips();
   renderHistoryStatus();
   if (showMore) showMore.classList.toggle('hidden', !view.hasMore);
   renderHistoryEmptyState();
@@ -2540,7 +2667,9 @@ function appendHistoryRowFace(row: HTMLElement, record: HistoryRecord, more: HTM
     const note = document.createElement('span'); note.className = 'miss-note'; note.textContent = 'Moved or deleted outside ClipDock.';
     status.append(chip, note);
   }
-  info.append(title, file, status);
+  const feedback = document.createElement('p'); feedback.className = 'history-feedback hidden'; feedback.dataset.field = 'action-feedback'; feedback.setAttribute('role', 'status'); feedback.hidden = true;
+  info.append(title, file, status, feedback);
+  historyFeedbackViews.set(recordId, feedback); paintHistoryFeedback(recordId);
   const acts = document.createElement('div'); acts.className = 'acts';
   const quick = (label: string, action: string, className: string): HTMLButtonElement => {
     const control = button(label, () => { void historyAction(recordId, action); }); control.className = className;
@@ -2746,5 +2875,5 @@ window.addEventListener('DOMContentLoaded', () => {
   applyRememberedPreferences();
   setSurface('search', false);
   renderCommonOutputControls();
-  renderSearchResults(); renderProfile(); if (document.getElementById('history-list')) { wireHistoryControls(); } renderMediaMode(); renderPlacementWarning(); renderQueue(); if (document.getElementById('workspace-status')) void refreshWorkspace(); refresh(); showFirstUseAcknowledgement();
+  renderSearchResults(); renderProfile(); if (document.getElementById('history-list')) { wireHistoryControls(); } wireQueueStability(); renderMediaMode(); renderPlacementWarning(); renderQueue(); if (document.getElementById('workspace-status')) void refreshWorkspace(); refresh(); showFirstUseAcknowledgement();
 });

@@ -133,7 +133,7 @@ test('fixed navigation and staged selections preserve common snapshots and queue
   assert.equal(h.elements.get('surface-nav-queue').getAttribute('aria-current'), 'page');
   assert.equal(h.elements.get('surface-nav-search').getAttribute('aria-current'), null);
   h.elements.get('surface-nav-library').click();
-  assert.equal(h.elements.get('completed-downloads').children.length, 2);
+  assert.equal(h.elements.get('history-list').children.length, 0, 'History does not duplicate completed Downloads rows');
   h.elements.get('settings-btn').focus();
   h.elements.get('settings-btn').click();
   await h.flush();

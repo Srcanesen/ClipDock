@@ -332,7 +332,7 @@ test('queue accessibility and live transitions', async (t) => {
     expect('queue live region announces the downloading transition', elements.get('youtube-queue-status').textContent, 'Downloading: <Queue title>');
     elements.get('youtube-intent').value = 'playhead'; elements.get('youtube-intent').listeners.change(); elements.get('download-youtube-btn').click();
     expect('queue live region announces a queued item (stays queued)', elements.get('youtube-queue-status').textContent, 'Queued: <Queue title>');
-    expect('newest-first display: fresh queued item is the first DOM row', [queueRows()[0].dataset.state, queueRows()[1].dataset.state], ['queued', 'downloading']);
+    expect('active-first display: running row is first and the fresh queued item follows', [queueRows()[0].dataset.state, queueRows()[1].dataset.state], ['downloading', 'queued']);
     const firstJob = pending.keys().next().value;
     const activeRow = queueRows().find((row) => row.className.includes('state-downloading'));
     expect('download progress carries a useful accessible label', activeRow?.children[1].children[3].getAttribute('aria-label'), 'Download progress for <Queue title>');
@@ -389,10 +389,10 @@ test('FIFO queue, immutable snapshots, handoff, cancellation and deletion', asyn
     elements.get('youtube-profile').value = 'editing'; elements.get('youtube-profile').listeners.change(); elements.get('youtube-target-bin').value = 'active'; elements.get('youtube-target-bin').listeners.change(); elements.get('youtube-intent').value = 'end'; elements.get('youtube-intent').listeners.change(); elements.get('download-youtube-btn').click();
     elements.get('youtube-target-bin').value = 'clipdock'; elements.get('youtube-target-bin').listeners.change(); elements.get('download-youtube-btn').click();
     expect('queue starts only the first of four FIFO jobs', [downloadCalls.length, peak, rows().length], [1, 1, 4]);
-    expect('newest-first display: last enqueued row first, active download last', [rows()[0].dataset.state, rows().at(-1).dataset.state], ['queued', 'downloading']);
+    expect('active-first display: active download first, waiting rows follow in run order', [rows()[0].dataset.state, rows().at(-1).dataset.state], ['downloading', 'queued']);
     elements.get('download-youtube-btn').click();
     expect('queue prevents exact active/queued duplicate and focuses it', [rows().length, elements.get('youtube-status').textContent, activeElement?.classList.contains('duplicate-highlight')], [4, 'Already in downloads.', true]);
-    clickNamed(rows()[0], 'Remove from queue')?.click(); expect('queued Remove uses no IPC and removes row', [rows().length, cancelCalls.length], [3, 0]);
+    clickNamed(rows().at(-1), 'Remove from queue')?.click(); expect('queued Remove uses no IPC and removes row', [rows().length, cancelCalls.length], [3, 0]);
     elements.get('download-youtube-btn').click(); expect('removed queued snapshot may be enqueued again', rows().length, 4);
     queueRenderExecutions = 0;
     for (let tick = 1; tick <= 100; tick += 1) youtubeListener({ jobId: downloadCalls[0].jobId, state: 'downloading', percent: tick === 100 ? 42.5 : tick / 2, message: `Downloading ${tick}`, speedBytesPerSecond: tick === 100 ? 1500000 : 1000000, etaSeconds: tick === 100 ? 65 : 100 - tick });
@@ -418,10 +418,12 @@ test('FIFO queue, immutable snapshots, handoff, cancellation and deletion', asyn
     expect('failed job cannot deadlock queue; next FIFO job starts', [downloadCalls.length, !!rows().find((row) => row.className.includes('state-failed'))], [4, true]);
     clickNamed(rows().find((row) => row.className.includes('state-downloading')), 'Stop')?.click(); await flush();
     expect('active Stop uses its jobId and preserves cancelled row', [cancelCalls.length, !!rows().find((row) => row.className.includes('state-cancelled'))], [1, true]);
-    clickNamed(rows().find((row) => row.className.includes('state-failed')), 'Retry')?.click(); await flush(); expect('failed Retry creates a new jobId and requeues snapshot', [downloadCalls.length, downloadCalls[4].jobId !== downloadCalls[2].jobId], [5, true]);
-    expect('retry creates a new top row (newest-first)', [rows()[0].dataset.state, rows().at(-1).dataset.state], ['downloading', 'completed']);
+    const failedRow = rows().find((row) => row.className.includes('state-failed'));
+    const failedQueueId = failedRow.dataset.queueId;
+    clickNamed(failedRow, 'Retry')?.click(); await flush(); expect('failed Retry replaces the failed row with a new jobId and requeues snapshot', [downloadCalls.length, downloadCalls[4].jobId !== downloadCalls[2].jobId, rows().find((row) => row.dataset.queueId === failedQueueId)?.dataset.state, rows().length], [5, true, 'downloading', 4]);
     pending.get(downloadCalls[4].jobId).resolve({ cardId: 'card-3', fileName: 'three.mp4' }); await flush();
-    clickNamed(rows()[0], 'Add to timeline')?.click(); await flush();
+    const card3Row = rows().find((row) => row.className.includes('state-completed') && texts(row).some((text) => text.includes('three.mp4')));
+    clickNamed(card3Row, 'Add to timeline')?.click(); await flush();
     expect('completed card uses snapshotted timeline-end preference', transferCalls.at(-1), ['timeline', 'card-3', 'active', 'end']);
     const completed = rows().filter((row) => row.className.includes('state-completed'));
     for (const row of completed) row.listeners.dragstart?.({ preventDefault() {} });
@@ -446,7 +448,7 @@ test('FIFO queue, immutable snapshots, handoff, cancellation and deletion', asyn
 
     const deletable = rows()[0]; const deleteQueueId = deletable.dataset.queueId; const deleteCardId = 'card-transfer'; const deleteButton = clickNamed(deletable, 'Delete file');
     deleteButton?.click(); deleteButton?.click();
-    expect('Delete file confirms the irreversible ClipDock-managed-only warning and sends one cardId', [queueDeleteCalls, confirmCalls, confirmMessage], [[deleteCardId], 1, 'Only a safe ClipDock-managed file will be deleted from your computer. This action cannot be undone. Continue? This file was sent to DaVinci Resolve. Deleting it takes the clip offline there.']); deleteResolve?.(); await flush();
+    expect('Delete file names the file and sends one cardId', [queueDeleteCalls, confirmCalls, confirmMessage], [[deleteCardId], 1, 'Delete “transfer.mp4” from your computer? This can\'t be undone. It was sent to Resolve; that clip will go offline there.']); deleteResolve?.(); await flush();
     expect('failed Delete file keeps the row and reports an actionable status', [rows().some((row) => row.dataset.queueId === deleteQueueId), elements.get('youtube-queue-status').textContent], [true, deleteOutcome.message]);
     deleteOutcome = { deleted: true, message: 'File deleted.' }; const retryDelete = rows().find((row) => row.dataset.queueId === deleteQueueId); clickNamed(retryDelete, 'Delete file')?.click(); deleteResolve?.(); await flush();
     expect('successful Delete file removes the row only after truthful deleted result', [queueDeleteCalls, rows().some((row) => row.dataset.queueId === deleteQueueId), elements.get('youtube-queue-status').textContent], [[deleteCardId, deleteCardId], false, 'File deleted.']);
