@@ -101,6 +101,7 @@ export const DIST_REQUIRED_FILES = [
   'history-thumbnails.js',
   'settings.js',
   'pexels-credential.js',
+  'process-owner.cjs',
   'package.json',
 ];
 

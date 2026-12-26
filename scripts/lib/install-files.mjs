@@ -1,7 +1,7 @@
 import {cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, statSync, lstatSync, openSync, fsyncSync, closeSync, linkSync} from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {execFileSync} from 'node:child_process';
+import {pidLiveness, windowsProcessStartTime} from './process-owner.cjs';
 
 const realFs = {cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, statSync, lstatSync, openSync, fsyncSync, closeSync, linkSync};
 
@@ -115,39 +115,17 @@ function restoreRecoveryError(destination, backupDir, restoreError, originalErro
 
 let ownWindowsStartTime;
 
-/** @returns {{state: 'exited'} | {state: 'unknown'} | {state: 'started', startTime: string}} */
-function windowsProcessStartTime(pid) {
-  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const command = `[Diagnostics.Process]::GetProcessById(${pid}).StartTime.ToFileTimeUtc().ToString([Globalization.CultureInfo]::InvariantCulture)`;
-  try {
-    const result = execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', command], {
-      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 5000,
-    }).trim();
-    if (/^[1-9]\d*$/.test(result)) return {state: 'started', startTime: result};
-  } catch { /* Check whether the process exited during the query. */ }
-  return pid === process.pid || isPidLive(pid) ? {state: 'unknown'} : {state: 'exited'};
-}
-
-function isPidLive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    if (error.code === 'ESRCH') return false;
-    throw error;
-  }
-}
-
 function hasComparableWindowsStartTime({windowsStartTime}) {
   return process.platform === 'win32' && typeof windowsStartTime === 'string' && /^[1-9]\d*$/.test(windowsStartTime);
 }
 
 function isTransactionOwnerLive(record) {
   const {pid, windowsStartTime} = record;
-  if (!isPidLive(pid)) return false;
+  const liveness = pidLiveness(pid);
+  if (liveness !== 'live') return liveness === 'unknown';
   if (!hasComparableWindowsStartTime(record)) return true;
   if (pid === process.pid) return ownWindowsStartTime === undefined || ownWindowsStartTime === windowsStartTime;
-  const current = windowsProcessStartTime(pid);
+  const current = windowsProcessStartTime(pid, 5000);
   return current.state === 'unknown' || (current.state === 'started' && current.startTime === windowsStartTime);
 }
 
@@ -174,7 +152,7 @@ function acquireTransaction(destination, fs) {
     }
   };
   if (process.platform === 'win32' && ownWindowsStartTime === undefined) {
-    const current = windowsProcessStartTime(process.pid);
+    const current = windowsProcessStartTime(process.pid, 5000);
     if (current.state === 'started') ownWindowsStartTime = current.startTime;
   }
   const identity = {pid: process.pid, windowsStartTime: ownWindowsStartTime};

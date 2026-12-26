@@ -56,6 +56,8 @@ try {
     }
   }
 
+  cpSync(path.join(root, 'scripts', 'lib', 'process-owner.cjs'), path.join(dist, 'process-owner.cjs'));
+
   // Static assets land in dist/ verbatim (manifest.xml, index.html, css/, fonts/, icons/, plugin package.json).
   for (const entry of ['manifest.xml', 'index.html', 'css', 'fonts', 'icons', 'package.json']) {
     cpSync(path.join(staticDir, entry), path.join(dist, entry), { recursive: true });
