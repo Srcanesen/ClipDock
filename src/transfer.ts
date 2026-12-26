@@ -237,7 +237,6 @@ interface TargetContext {
   binLabel: string;
   restore: () => Promise<void>;
   check: DestinationCheck;
-  /** One identity pass for repeated calls; a switch mid-pass is caught by the next call. */
   markerCheck: DestinationCheck;
 }
 
@@ -258,13 +257,15 @@ async function openTargetContext(mediaPool: unknown, targetBin: TargetBin, check
     /* best-effort */
   }
   const previousId = await destinationIdentity(previous);
-  const folderCheck = (ids: unknown[], recheck: boolean): DestinationCheck => async () => {
-    const changed = await checkDestination();
-    if (changed) return changed;
+  const folderCheck = (ids: unknown[], checkBeforeFolder: boolean): DestinationCheck => async () => {
+    if (checkBeforeFolder) {
+      const changed = await checkDestination();
+      if (changed) return changed;
+    }
     try {
       if (!ids.includes(await destinationIdentity(await (mediaPool as MediaPoolLike).GetCurrentFolder()))) return destinationChanged();
-      // Folder lookup can itself wait on Resolve after the project check.
-      return recheck ? await checkDestination() : null;
+      // Resolve can switch projects or timelines while the folder lookup waits.
+      return await checkDestination();
     } catch { return destinationChanged(); }
   };
   const checkFolder = (...ids: unknown[]): DestinationCheck => folderCheck(ids, true);
@@ -331,7 +332,11 @@ async function applyAutomation(project: unknown, timeline: unknown, clip: unknow
   if (!automation) return null;
   let warning: AutomationWarning = null;
   const colorName = automation.provider === 'pexels' ? 'Teal' : automation.provider === 'pixabay' ? 'Green' : automation.provider === 'social' ? 'Blue' : automation.selection ? 'Yellow' : 'Orange';
-  try { const color = (clip as ClipLike).SetClipColor; if (typeof color !== 'function' || await color.call(clip, colorName) === false) warning = 'unavailable'; } catch { warning = 'unavailable'; }
+  try {
+    const color = (clip as ClipLike).SetClipColor;
+    const result = typeof color === 'function' ? await color.call(clip, colorName) : null;
+    if (result === false || result === null) warning = 'unavailable';
+  } catch { warning = 'unavailable'; }
   if (automation.provider !== 'youtube' || automation.chapters.length === 0) return await check() ? 'destination-changed' : warning;
   // AddMarker takes Resolve's marker palette, which lacks clip colours such as Orange.
   const markerColor = automation.selection ? 'Yellow' : 'Sand';
@@ -346,7 +351,8 @@ async function applyAutomation(project: unknown, timeline: unknown, clip: unknow
     for (const chapter of automation.chapters.slice(0, 100)) {
       if (automation.selection && (chapter.start < automation.selection.start || chapter.start >= automation.selection.end)) continue;
       if (await markerCheck()) return 'destination-changed';
-      if (await addMarker.call(timeline, recordFrame - timelineStart + Math.round((chapter.start - offset) * fps), markerColor, chapter.title, `${automation.source} · original ${chapter.start.toFixed(3)}s`, 1) === false) warning = 'unavailable';
+      const result = await addMarker.call(timeline, recordFrame - timelineStart + Math.round((chapter.start - offset) * fps), markerColor, chapter.title, `${automation.source} · original ${chapter.start.toFixed(3)}s`, 1);
+      if (result === false || result === null) warning = 'unavailable';
     }
   } catch { warning = 'unavailable'; }
   return await check() ? 'destination-changed' : warning;

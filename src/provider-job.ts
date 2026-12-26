@@ -3,6 +3,22 @@ import { ManagedRoot } from './managed-root';
 import { AnchoredDir, captureFile, createDirectory, openExclusive, prepareDirectory, removeOwned, removePrivateDir, verifyFile, type OwnedFile } from './safe-fs';
 import { basename, dirname, isAbsolute, relative, sep } from 'node:path';
 
+export function downloadFileSystemMessage(error: unknown): string | undefined {
+  const {code, syscall} = (error ?? {}) as NodeJS.ErrnoException;
+  if (syscall?.startsWith('spawn')) return undefined;
+  switch (code) {
+    case 'EACCES':
+    case 'EPERM':
+    case 'EROFS':
+      return 'Could not write the downloaded media. Check the download folder permissions and try again.';
+    case 'ENOSPC':
+    case 'EDQUOT':
+      return 'There is not enough disk space to finish the download.';
+    case 'ENOENT':
+      return 'The download folder changed or became unavailable. Choose the download folder again to restore access.';
+  }
+}
+
 export class ProviderJobCancelledError extends Error {
   // A containing download keeps its IPC rejection text while preserving the
   // cancelled phase's existing terminal notification (for example preparation).

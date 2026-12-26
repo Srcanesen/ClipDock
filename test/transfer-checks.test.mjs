@@ -108,7 +108,7 @@ test('bin import, duplicates, restoration, timeline and playhead frames', async 
                 ...(o.noStartTimecode ? {} : { GetStartTimecode: async () => { o.calls.push('GetStartTimecode()'); if (o.startTimecodeThrows) throw new Error('start tc boom'); return o.startTimecode ?? '00:00:00:00'; } }),
                 ...(o.noCurrentTimecode ? {} : { GetCurrentTimecode: async () => { o.calls.push('GetCurrentTimecode()'); if (o.currentTimecodeThrows) throw new Error('current tc boom'); return o.currentTimecode ?? '00:00:01:00'; } }),
                 ...(o.endFrame === undefined ? {} : { GetEndFrame: async () => { o.calls.push('GetEndFrame()'); return o.endFrame; } }),
-                ...(o.markers === undefined ? {} : { AddMarker: async (...args) => { o.calls.push('AddMarker()'); o.markerArgs.push(args); return true; } }),
+                ...(o.markers === undefined ? {} : { AddMarker: async (...args) => { o.calls.push('AddMarker()'); o.markerArgs.push(args); return o.markers; } }),
               };
             },
             ...(o.noFrameRateApi ? {} : { GetSetting: async (setting) => { o.calls.push(`GetSetting(${setting})`); if (o.frameRateThrows) throw new Error('rate boom'); return setting === 'timelineFrameRate' ? (o.frameRate ?? '24') : null; } }),
@@ -360,6 +360,17 @@ test('bin import, duplicates, restoration, timeline and playhead frames', async 
     await createTransfer(fullVideo, 'x').addToTimeline('/tmp/markers.mov', 'active', 'end', { ...automation, selection: null });
     expect('transfer: full-video YouTube chapters use Resolve marker colours', [colors, fullVideo.state.markerArgs.map((args) => RESOLVE_MARKER_COLORS.includes(args[1]))], [['Orange'], [true, true]]);
   }
+  for (const mutation of ['SetClipColor', 'AddMarker']) await t.test(`transfer: null from ${mutation} warns after a successful append`, async () => {
+    const filePath = '/tmp/markers.mov';
+    const clip = { GetClipProperty: () => filePath, SetClipColor: () => mutation === 'SetClipColor' ? null : true };
+    const wi = makeTransferWI({ clips: [clip], markers: mutation === 'AddMarker' ? null : true });
+    const result = await createTransfer(wi, 'x').addToTimeline(filePath, 'active', 'end', {
+      provider: 'youtube', source: 'source', selection: null, chapters: [{ start: 0, end: 1, title: 'Chapter' }],
+    });
+    assert.deepEqual(result, {
+      ok: true, kind: 'timeline-appended', message: 'Added to the active timeline. ClipDock color/markers unavailable.',
+    });
+  });
   {
     const cases = [
       { label: 'missing OpenPage', noOpenPage: true },

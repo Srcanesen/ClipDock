@@ -5,7 +5,7 @@ import { closeSync, existsSync, lstatSync, readFileSync, readdirSync, realpathSy
 import { basename, dirname, extname, isAbsolute, join, win32 } from 'node:path';
 import { contains as pathContains } from './path-boundary';
 import { absoluteForPlatform, discoverBinary, installCandidates, LruCache, probeVersion, requireBinary, spawnBounded, fetchBounded, cleanJobDirectory, downloadProgress, SharedProviderOperation, type VersionProbe } from './provider-platform';
-import { ProviderJobRunner, ProviderJobCancelledError, ProviderJobRejectedError, ProviderSession, missingFfmpegMessage, requireFfprobe, type ProviderJobContext } from './provider-job';
+import { ProviderJobRunner, ProviderJobCancelledError, ProviderJobRejectedError, ProviderSession, downloadFileSystemMessage, missingFfmpegMessage, requireFfprobe, type ProviderJobContext } from './provider-job';
 import { homedir, tmpdir } from 'node:os';
 import { discoverFfprobe } from './media-prep';
 import { VIDEO_EXTENSIONS } from './media-extensions';
@@ -826,7 +826,7 @@ export class YtdlpWorker {
       return { filePath, fileName: basename(filePath), subtitlePath, subtitleFileName: subtitlePath ? basename(subtitlePath) : undefined, warning };
     }, 'Download cancelled.', error => {
       const message = (error as Error).message;
-      const userMessage = message.startsWith('Downloaded ') || message.startsWith('ffprobe ') || message.includes('timed out') ? message : DOWNLOAD_FAILURE_MESSAGES.has(message) ? message : downloadFailureMessage(failureDetail || message);
+      const userMessage = downloadFileSystemMessage(error) ?? (message.startsWith('Downloaded ') || message.startsWith('ffprobe ') || message.includes('timed out') ? message : DOWNLOAD_FAILURE_MESSAGES.has(message) ? message : downloadFailureMessage(failureDetail || message));
       this.log(`download error: ${message}`);
       return new Error(userMessage);
     });

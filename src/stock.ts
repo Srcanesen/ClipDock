@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { Readable, Transform } from 'node:stream';
 import { finished, pipeline } from 'node:stream/promises';
-import { ProviderJobRunner, abortable, abortableFetch, cancelBody } from './provider-job';
+import { ProviderJobRunner, abortable, abortableFetch, cancelBody, downloadFileSystemMessage } from './provider-job';
 import { isValidPexelsKey as isValidStockKey } from './pexels-credential';
 import { LruCache } from './provider-platform';
 import { ManagedRoot } from './managed-root';
@@ -167,7 +167,7 @@ export class StockClient {
     catch (error) {
       // Only a pruned (absent) entry may be recreated, through the captured parent.
       try { lstatSync(this.#root); } catch (missing) {
-        if ((missing as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        if ((missing as NodeJS.ErrnoException).code !== 'ENOENT') throw missing;
         this.#directory = createDirectory(this.#parent, basename(this.#root));
         return this.#directory;
       }
@@ -368,9 +368,12 @@ export class StockClient {
     if (typeof jobId !== 'string' || !safeHostUrl(file.url, this.#source.mediaHosts)) throw new Error(`Invalid ${label} download request.`);
     const max = file.mime === 'video/mp4' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
     const ext = file.mime === 'video/mp4' ? '.mp4' : file.mime === 'image/png' ? '.png' : '.jpg';
-    let directory: AnchoredDir;
-    try { directory = this.#outputDirectory(); } catch { throw new Error(`${label} media download failed.`); }
-    const final = directory.child(`${this.#source.prefix}-${randomUUID()}${ext}`);
+    const downloadError = (error: unknown): Error => new Error(downloadFileSystemMessage(error) ?? `${label} media download failed.`);
+    let directory: AnchoredDir, final: string;
+    try {
+      directory = this.#outputDirectory();
+      final = directory.child(`${this.#source.prefix}-${randomUUID()}${ext}`);
+    } catch (error) { throw downloadError(error); }
     const temp = `${final}.part`;
     if (!inRoot(this.#root, final)) throw new Error(`Unsafe ${label} output path.`);
 
@@ -445,7 +448,7 @@ export class StockClient {
     }, {invalidMessage: `Invalid ${label} download request.`, notifyFailure: error => error.message === `${label} media download timed out.`, mapError: error => {
       const message = error.message;
       if (message.startsWith(`${label} `) || message === `Unsafe ${label} output path.`) return error;
-      return new Error(`${label} media download failed.`);
+      return downloadError(error);
     }});
   }
 

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
 import {EventEmitter} from 'node:events';
-import {appendFileSync, existsSync, mkdtempSync, readdirSync, renameSync, mkdirSync, rmSync, truncateSync, writeFileSync} from 'node:fs';
+import fs, {appendFileSync, existsSync, mkdtempSync, readdirSync, renameSync, mkdirSync, rmSync, truncateSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {dirname, join} from 'node:path';
+import {basename, dirname, join} from 'node:path';
 import {test} from 'node:test';
 import {GalleryDlWorker} from '../dist/gallerydl.js';
 import {YtdlpWorker} from '../dist/ytdlp.js';
@@ -164,6 +164,67 @@ test('stock cancels an accepted response when output-file admission fails', asyn
     assert.deepEqual(readdirSync(directory), []);
     await client.dispose(); assert.equal(cancelled, 1);
   }
+});
+
+const writePermission = 'Could not write the downloaded media. Check the download folder permissions and try again.';
+const diskFull = 'There is not enough disk space to finish the download.';
+const folderUnavailable = 'The download folder changed or became unavailable. Choose the download folder again to restore access.';
+const stockClients = [[PexelsClient, 'Pexels', 'videos.pexels.com'], [PixabayClient, 'Pixabay', 'cdn.pixabay.com']];
+
+test('stock download errors identify filesystem failures without exposing paths or credentials', async t => {
+  for (const [Client, label, host] of stockClients) {
+    for (const [code, message] of [
+      ['EACCES', writePermission], ['EPERM', writePermission], ['EROFS', writePermission],
+      ['ENOSPC', diskFull], ['EDQUOT', diskFull], ['ENOENT', folderUnavailable],
+    ]) await t.test(`${label} ${code}`, async t => {
+      const directory = root(t);
+      const key = 'stock-credential-fixture';
+      const url = `https://${host}/clip.mp4?key=${key}`;
+      const client = new Client(directory, async () => new Response('bytes', {headers: {'content-type': 'video/mp4'}}));
+      t.after(() => client.dispose());
+      assert.equal(client.restoreKey(key, false, 'Connected.'), true);
+      const open = fs.openSync;
+      t.mock.method(fs, 'openSync', (path, ...args) => {
+        if (typeof path === 'string' && path.endsWith('.mp4.part')) {
+          throw Object.assign(new Error(`${code}: ${path} (${url})`), {code, path, syscall: 'open'});
+        }
+        return open(path, ...args);
+      });
+      await assert.rejects(client.download('diskfail', {url, mime: 'video/mp4'}, () => {}), {message});
+      assert.deepEqual(readdirSync(directory), []);
+    });
+  }
+});
+
+test('stock download request failures preserve network and HTTP messages', async t => {
+  for (const [Client, label, host] of stockClients) {
+    for (const value of ['ENOTFOUND', 'ECONNRESET', 404, 429]) await t.test(`${label} ${value}`, async t => {
+      const client = new Client(root(t), async () => {
+        if (typeof value === 'string') throw Object.assign(new Error(value), {code: value});
+        return new Response(null, {status: value});
+      });
+      t.after(() => client.dispose());
+      const status = typeof value === 'number' ? ` (${value})` : '';
+      await assert.rejects(client.download('requestfail', {url: `https://${host}/clip.mp4`, mime: 'video/mp4'}, () => {}), {
+        message: `${label} media request failed${status}.`,
+      });
+    });
+  }
+});
+
+test('external downloads report filesystem errors from private output directory creation', async t => {
+  for (const kind of ['gallery', 'ytdlp']) await t.test(kind, async t => {
+    const e = engine(t, kind);
+    const mkdir = fs.mkdirSync;
+    t.mock.method(fs, 'mkdirSync', (path, ...args) => {
+      if (typeof path === 'string' && basename(path).startsWith('download-')) {
+        throw Object.assign(new Error(`EACCES: ${path}`), {code: 'EACCES', path, syscall: 'mkdir'});
+      }
+      return mkdir(path, ...args);
+    });
+    await assert.rejects(e.start('directory-denied'), {message: writePermission});
+    assert.equal(e.child, undefined);
+  });
 });
 
 test('gallery extraction warnings reject each search without caching an empty result', async t => {

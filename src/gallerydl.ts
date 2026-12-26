@@ -10,7 +10,7 @@ import { closeSync, existsSync, lstatSync, openSync, readSync, readdirSync, real
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { contains as pathContains } from './path-boundary';
 import { discoverBinary, installCandidates, LruCache, requireBinary, spawnBounded, cleanJobDirectory, downloadProgress } from './provider-platform';
-import { ProviderJobRunner, ProviderSession, abortableFetch, cancelBody, type ProviderJobContext } from './provider-job';
+import { ProviderJobRunner, ProviderSession, abortableFetch, cancelBody, downloadFileSystemMessage, type ProviderJobContext } from './provider-job';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { PIN_ID, pinterestPinHost, validatePinterestSearchQuery, validatePinterestShortUrl, validatePinterestUrl, type ValidPinterestUrl } from './ytdlp-url';
@@ -882,6 +882,8 @@ export class GalleryDlWorker {
       context.publish(jobDir);
       return {filePath: safe.path, fileName: basename(safe.path), kind: safe.kind};
     }, error => {
+      const filesystemMessage = downloadFileSystemMessage(error);
+      if (filesystemMessage) return new Error(filesystemMessage);
       const message = error instanceof Error ? error.message : '';
       const userMessage = message === PINTEREST_SNAPSHOT_ERROR || message === PINTEREST_OPAQUE_VIDEO_ERROR || message === PINTEREST_YTDLP_ERROR || message.startsWith('The download folder path') || message.startsWith('gallery-dl 1.28.0') ? message : message.includes('limit') || message.includes('safety') || message.includes('signature') || message.includes('output') || message.includes('exactly one') ? message : mapError(message || PINTEREST_DOWNLOAD_ERROR, true);
       return new Error(userMessage);
