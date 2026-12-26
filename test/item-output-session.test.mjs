@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { ItemOutputSession, resolveSourceSelection } = require('../dist/renderer-state/item-output-session.js');
 
-const defaults = { profile: 'original', quality: 'best', mediaMode: 'video', audioFormat: 'mp3', intent: 'download', targetBin: 'active', subtitles: false, subtitleLanguage: 'en', selection: null };
+const defaults = { profile: 'original', quality: 'best', mediaMode: 'video', audioFormat: 'mp3', intent: 'import', targetBin: 'active', subtitles: false, subtitleLanguage: 'en', selection: null };
 const selection = (provider = 'youtube', kind = 'video') => ({ provider, resultId: 'a', source: 'source-a', title: 'A', channel: null, thumbnailDataUrl: 'data:image/png;base64,AA==', ...(provider === 'pexels' ? { pexelsKind: kind } : {}) });
 const identity = (key) => ({ key, resultId: 'a', thumbnailDataUrl: 'data:image/png;base64,AA==' });
 const plan = { source: 'a', mode: 'manual', start: '10', end: '20', indices: [], ranges: [] };
@@ -289,18 +289,20 @@ test('gate: selecting and editing a staged result cannot replace the detached dr
   assert.deepEqual(session.output('youtube:a'), { ...defaults, intent: 'playhead' });
 });
 
-for (const source of ['a', 'b']) {
-  test(`gate: detached range intent ${source === 'a' ? 'survives reloading its video' : 'clears for another video'} while output edits survive`, () => {
-    const session = new ItemOutputSession();
-    session.edit('inspector', { profile: 'editing', selection: { start: 10, end: 20, label: 'Custom range' }, selectionPlan: plan });
-    session.select(null);
-    session.select({ source });
-    assert.equal(session.selected, null);
-    assert.deepEqual(session.output(), source === 'a'
-      ? { ...defaults, profile: 'editing', selection: { start: 10, end: 20, label: 'Custom range' }, selectionPlan: plan }
-      : { ...defaults, profile: 'editing' });
-  });
-}
+test('gate: pasted link edits follow the original video when it is loaded again', () => {
+  const session = new ItemOutputSession();
+  const output = { ...defaults, profile: 'editing', selection: { start: 10, end: 20, label: 'Custom range' }, selectionPlan: plan };
+  session.select({ source: 'a' });
+  session.edit('inspector', { profile: output.profile, selection: output.selection, selectionPlan: output.selectionPlan });
+  session.select(null);
+  session.select({ source: 'a' });
+  assert.equal(session.selected, null);
+  assert.deepEqual(session.output(), output);
+  session.select({ source: 'b' });
+  assert.deepEqual(session.output(), defaults);
+  session.select({ source: 'a' });
+  assert.deepEqual(session.output(), output);
+});
 
 test('returning to a provider calls setSource without overwriting a foreign detached selectionPlan', () => {
   const session = new ItemOutputSession();
@@ -386,7 +388,6 @@ test('foreign draft range plan paints as full clip without overwriting its own s
   assert.deepEqual(session.range.plan, { source: 'b', mode: 'full', start: '', end: '', indices: [], ranges: [] });
   assert.deepEqual(session.output().selectionPlan, { source: 'a', mode: 'manual', start: '10', end: '20', indices: [], ranges: [] });
 
-  session.select({ source: 'a' });
   session.setSource({ id: 'a', duration: 200, chapters: [] });
   assert.equal(session.range.inText, '0:10');
   assert.equal(session.range.outText, '0:20');

@@ -220,9 +220,9 @@ test('ResolveQuit is subscribed; quit renders a bridge-error snapshot and disabl
   assert.equal(h.document.body.dataset.phase, 'bridge-error');
   assert.equal(h.el('bridge-state').textContent, 'Not connected');
   assert.equal(h.el('project-name').textContent, 'No project open');
-  assert.equal(h.hostActionReason('import'), 'Host connection unavailable. Click Refresh to retry.');
-  assert.equal(h.hostActionReason('timeline'), 'Host connection unavailable. Click Refresh to retry.');
-  assert.equal(h.hostActionReason('drag'), 'Host connection unavailable. Click Refresh to retry.');
+  assert.equal(h.hostActionReason('import'), "ClipDock can't reach Resolve. Keep Resolve open, then click Retry.");
+  assert.equal(h.hostActionReason('timeline'), "ClipDock can't reach Resolve. Keep Resolve open, then click Retry.");
+  assert.equal(h.hostActionReason('drag'), "ClipDock can't reach Resolve. Keep Resolve open, then click Retry.");
 });
 
 test('an older in-flight status response cannot restore Connected after ResolveQuit', async () => {

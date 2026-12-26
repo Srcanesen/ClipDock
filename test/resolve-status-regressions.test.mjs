@@ -37,7 +37,7 @@ for (const [object, method] of [['workflow', 'GetResolve'], ['resolve', 'GetProj
     assert.equal(status.bridge.connected, false);
     assert.match(status.message, /API timeout/);
     assert.equal(status.message, status.bridge.error);
-    assert.match(status.refreshHint, /bridge/);
+    assert.equal(status.refreshHint, "ClipDock can't reach Resolve. Keep Resolve open, then click Retry.");
   });
 }
 

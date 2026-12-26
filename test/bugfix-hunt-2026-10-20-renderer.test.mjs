@@ -37,6 +37,7 @@ async function open(h, index = 0) {
 }
 async function completedDownload(h) {
   await search(h); await open(h);
+  h.elements.get('youtube-intent').value = 'download'; fire(h.elements.get('youtube-intent'), 'change');
   fire(h.elements.get('download-youtube-btn'), 'click'); await h.flush();
   h.downloads[0].resolve({ cardId: 'card-1', fileName: 'A.mp4' }); await h.flush();
 }

@@ -23,7 +23,7 @@ test('status phases, root errors and trimmed project names', async (t) => {
   expect('init failed carries error + retry hint',
     [buildStatus(facts({ initError: 'boom' })).bridge.error,
      buildStatus(facts({ initError: 'boom' })).refreshHint],
-    ['boom', 'Click Refresh to re-initialize the bridge.']);
+    ['boom', "ClipDock can't reach Resolve. Keep Resolve open, then click Retry."]);
   expect('GetResolve null -> bridge-error',
     buildStatus(facts({ initialized: true, resolveError: 'no resolve' })).phase, 'bridge-error');
   expect('connected, no project -> no-project',

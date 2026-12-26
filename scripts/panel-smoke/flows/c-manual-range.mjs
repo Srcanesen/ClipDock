@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { assertMedia, assertRangeSamples, expectEqual, mediaFiles, searchAndOpen, startPanel, typeRange } from './helpers.mjs';
+import { assertMedia, assertRangeSamples, expectEqual, mediaFiles, searchAndOpen, setIntent, startPanel, typeRange } from './helpers.mjs';
 
 const SOURCE_SPEC = { r: 30, b: 200, duration: 12 };
 
@@ -35,6 +35,7 @@ export default {
     });
 
     await ctx.step('clicking Download only queues and completes one clip', async () => {
+      await setIntent(ctx, 'download');
       await driver.click('#download-youtube-btn');
       await driver.click('#surface-nav-queue');
       await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 1 && cards[0].dataset.state === 'completed'; })()`, { equals: true, timeoutMs: 20000, label: 'custom range download completed' });

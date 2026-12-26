@@ -62,10 +62,10 @@ export default {
       expectEqual('two completed cards', 2, cards.length);
       for (const card of cards) {
         expectEqual('card state', 'completed', card.state);
-        expectEqual('card status', 'Download complete.', card.status);
+        expectEqual('card status', 'Imported 1 clip to the Media Pool.', card.status);
       }
       return {
-        expected: { count: 2, state: 'completed', status: 'Download complete.' },
+        expected: { count: 2, state: 'completed', status: 'Imported 1 clip to the Media Pool.' },
         actual: cards,
         screenshot: await ctx.screenshot('04-chapter-downloads-ready.png'),
       };

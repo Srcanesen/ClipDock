@@ -172,7 +172,7 @@ export function createStatusProvider(
       if (statusInFlight === pending) { statusInFlight = null; finishCurrent = null; }
       resolve(status);
     };
-    const timer = setTimeout(() => finish(unavailable('Resolve status collection timed out. Click Refresh to retry.')), STATUS_TIMEOUT_MS);
+    const timer = setTimeout(() => finish(unavailable('Resolve status collection timed out. Keep Resolve open, then click Retry.')), STATUS_TIMEOUT_MS);
     finishCurrent = finish;
     void getStatusFacts(controller.signal).then(facts => finish(buildStatus(facts)));
     return pending;

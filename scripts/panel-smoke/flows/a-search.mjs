@@ -69,10 +69,10 @@ export default {
       expectEqual('verified marker', 'Verified metadata · YouTube', verified);
       expectEqual('chapters', ['Opening', 'Middle', 'Ending'], chapters);
       expectEqual('quality chips', ['1080p', '720p', '360p'], qualityChips);
-      expectEqual('action label', 'Download only', action);
+      expectEqual('action label', 'Add to Media Pool', action);
       expectEqual('status after metadata', 'Choose a quality and download.', await driver.text('#youtube-status'));
       return {
-        expected: { title: 'Dock Test Clip 11', channel: 'ClipDock Fixtures', duration: '0:12', chapters: ['Opening', 'Middle', 'Ending'], action: 'Download only' },
+        expected: { title: 'Dock Test Clip 11', channel: 'ClipDock Fixtures', duration: '0:12', chapters: ['Opening', 'Middle', 'Ending'], action: 'Add to Media Pool' },
         actual: { title, channel, duration, inspectorTitle, verified, chapters, qualityChips, action },
         screenshot: await ctx.screenshot('04-result-details.png'),
       };

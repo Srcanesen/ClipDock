@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { deleteHistoryRow, expectEqual, expectTrue, findFile, mediaFiles, searchAndOpen, startPanel, typeRange, waitPanelReady } from './helpers.mjs';
+import { deleteHistoryRow, expectEqual, expectTrue, findFile, mediaFiles, searchAndOpen, setIntent, startPanel, typeRange, waitPanelReady } from './helpers.mjs';
 
 export default {
   id: 'J',
@@ -13,6 +13,7 @@ export default {
       const driver = ctx.driver;
       await searchAndOpen(ctx, 'dock test', 'ytdock00010', 'Dock Test Clip 10');
       await typeRange(ctx, '0', '2');
+      await setIntent(ctx, 'download');
       await driver.click('#download-youtube-btn');
       await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 1 && cards[0].dataset.state === 'completed'; })()`, { equals: true, timeoutMs: 20000, label: 'download completed before restart' });
       const files = mediaFiles(ctx.downloadFolder);

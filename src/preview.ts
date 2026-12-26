@@ -145,7 +145,7 @@ const NO_PROJECT: StatusSnapshot = {
   project: { name: null, loaded: false },
   timeline: { name: null, loaded: false },
   message: 'DaVinci Resolve is connected, but no project is currently open.',
-  refreshHint: 'Open a project in Resolve, then click Refresh.',
+  refreshHint: 'Open a project in Resolve, then click Retry.',
 };
 
 const NO_TIMELINE: StatusSnapshot = {
@@ -154,7 +154,7 @@ const NO_TIMELINE: StatusSnapshot = {
   project: { name: PROJECT_NAME, loaded: true },
   timeline: { name: null, loaded: false },
   message: `Project "${PROJECT_NAME}" is open, but it has no active timeline.`,
-  refreshHint: 'Open or create a timeline in Resolve, then click Refresh.',
+  refreshHint: 'Open or create a timeline in Resolve, then click Retry.',
 };
 
 const BRIDGE_ERROR: StatusSnapshot = {
@@ -163,7 +163,7 @@ const BRIDGE_ERROR: StatusSnapshot = {
   project: { name: null, loaded: false },
   timeline: { name: null, loaded: false },
   message: 'Preview fixture: simulated bridge failure.',
-  refreshHint: 'Click Refresh to re-initialize the bridge.',
+  refreshHint: "ClipDock can't reach Resolve. Keep Resolve open, then click Retry.",
 };
 
 const FIXTURES: Record<string, StatusSnapshot> = {

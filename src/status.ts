@@ -49,16 +49,17 @@ export function buildStatus(f: BridgeFacts): StatusSnapshot {
 
   if (!connected) {
     phase = 'bridge-error';
-    message = bridgeError ?? 'The Resolve JavaScript bridge could not be reached.';
-    refreshHint = 'Click Refresh to re-initialize the bridge.';
+    const unreachable = "ClipDock can't reach Resolve. Keep Resolve open, then click Retry.";
+    message = bridgeError ?? unreachable;
+    refreshHint = bridgeError ? unreachable : null;
   } else if (!projectName) {
     phase = 'no-project';
     message = 'DaVinci Resolve is connected, but no project is currently open.';
-    refreshHint = 'Open a project in Resolve, then click Refresh.';
+    refreshHint = 'Open a project in Resolve, then click Retry.';
   } else if (!timelineName) {
     phase = 'no-timeline';
     message = `Project "${projectName}" is open, but it has no active timeline.`;
-    refreshHint = 'Open or create a timeline in Resolve, then click Refresh.';
+    refreshHint = 'Open or create a timeline in Resolve, then click Retry.';
   } else {
     phase = 'ready';
     message = `Connected to project "${projectName}" — timeline "${timelineName}".`;

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { assertMedia, expectEqual, expectTrue, mediaFiles, searchAndOpen, sleep, startPanel } from './helpers.mjs';
+import { assertMedia, expectEqual, expectTrue, mediaFiles, searchAndOpen, setIntent, sleep, startPanel } from './helpers.mjs';
 
 export default {
   id: 'D',
@@ -11,6 +11,7 @@ export default {
 
     await ctx.step('queue one Download only clip and sample the card while it runs', async () => {
       await searchAndOpen(ctx, 'dock test', 'ytdock00003', 'Dock Test Clip 03');
+      await setIntent(ctx, 'download');
       const mode = await driver.text('#download-youtube-btn');
       expectEqual('action label', 'Download only', mode);
       await driver.eval(`(() => {

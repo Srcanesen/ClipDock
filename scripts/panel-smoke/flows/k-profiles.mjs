@@ -27,9 +27,9 @@ export default {
       await driver.click('#surface-nav-queue');
       const metas = await driver.eval(`Array.from(document.querySelectorAll('#youtube-download-queue .download-card [data-field="operation"]')).map((el) => el.textContent)`);
       expectEqual('queue card output summaries', [
-        'Edit-ready · 360p · Download only · Source: YouTube · Creator: ClipDock Fixtures',
-        'Fast · 360p · Download only · Source: YouTube · Creator: ClipDock Fixtures',
-        'Best quality · 360p · Download only · Source: YouTube · Creator: ClipDock Fixtures',
+        'Edit-ready · 360p · Add to Media Pool · Source: YouTube · Creator: ClipDock Fixtures',
+        'Fast · 360p · Add to Media Pool · Source: YouTube · Creator: ClipDock Fixtures',
+        'Best quality · 360p · Add to Media Pool · Source: YouTube · Creator: ClipDock Fixtures',
       ], metas);
       return { expected: { metas }, actual: { metas }, screenshot: await ctx.screenshot('02-three-profiles-ready.png') };
     });

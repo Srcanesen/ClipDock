@@ -63,7 +63,7 @@ export default {
       expectEqual('percent never went backwards', null, backwards);
       expectEqual('card never showed an error', 0, errorSamples.length);
       expectEqual('final card state', 'completed', final.state);
-      expectEqual('final card status', 'Download complete.', final.status);
+      expectEqual('final card status', 'Imported 1 clip to the Media Pool.', final.status);
       const files = mediaFiles(ctx.downloadFolder);
       expectEqual('downloaded file count', 1, files.length);
       expectEqual('downloaded file name', 'M3U8 Recovered Clip [ytm3u8ok001].mp4', path.basename(files[0]));

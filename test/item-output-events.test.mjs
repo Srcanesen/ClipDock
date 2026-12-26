@@ -87,19 +87,19 @@ test('identity-display: pasting the selected card URL repaints detached controls
   await openFirstResult(h);
   change(h, 'youtube-profile', 'fast');
   change(h, 'youtube-target-bin', 'clipdock');
-  change(h, 'youtube-intent', 'import');
+  change(h, 'youtube-intent', 'end');
   const controls = () => ['profile', 'target-bin', 'intent'].map((field) => h.elements.get(`youtube-${field}`).value);
-  assert.deepEqual(controls(), ['fast', 'clipdock', 'import']);
+  assert.deepEqual(controls(), ['fast', 'clipdock', 'end']);
   change(h, 'youtube-url', urlA, 'input');
   const displayed = controls();
   await assertDownload(h);
   const item = h.test.queue()[0];
   assert.deepEqual(displayed, [item.profile, item.targetBin, item.intent]);
-  assert.deepEqual(displayed, ['original', 'active', 'download']);
-  assert.equal(h.elements.get('download-youtube-btn').textContent, 'Download only');
+  assert.deepEqual(displayed, ['original', 'active', 'import']);
+  assert.equal(h.elements.get('download-youtube-btn').textContent, 'Add to Media Pool');
   change(h, 'youtube-profile', 'editing');
   await openFirstResult(h);
-  assert.deepEqual(controls(), ['fast', 'clipdock', 'import'], 'detached edits must not change the keyed card');
+  assert.deepEqual(controls(), ['fast', 'clipdock', 'end'], 'detached edits must not change the keyed card');
 });
 
 test('identity-range: pasting another card URL paints the full clip and keeps the detached range for its own source', async () => {
@@ -172,7 +172,7 @@ async function provider(h, name) {
   h.elements.get(`provider-${name}`).click();
   await h.flush();
 }
-const expected = { profile: 'original', quality: '1080p', mediaMode: 'video', audioFormat: 'mp3', subtitles: false, subtitleLanguage: 'en', selection: null, targetBin: 'active', intent: 'download' };
+const expected = { profile: 'original', quality: '1080p', mediaMode: 'video', audioFormat: 'mp3', subtitles: false, subtitleLanguage: 'en', selection: null, targetBin: 'active', intent: 'import' };
 const range = { start: 10, end: 20, label: 'Custom range' };
 const cases = [
   ['a', async (h) => { await load(h); change(h, 'youtube-target-bin', 'clipdock'); await provider(h, 'social'); change(h, 'common-quality', '720p'); await provider(h, 'youtube'); }, { quality: '720p', targetBin: 'clipdock' }],
@@ -183,7 +183,7 @@ const cases = [
   ['r2', async (h) => { await load(h); await provider(h, 'social'); change(h, 'common-profile', 'editing'); change(h, 'common-target-bin', 'clipdock'); await provider(h, 'youtube'); }, { profile: 'editing', targetBin: 'clipdock' }],
   ['r2partial', async (h) => { await load(h); change(h, 'youtube-target-bin', 'clipdock'); await provider(h, 'social'); change(h, 'common-profile', 'editing'); change(h, 'common-audio-format', 'wav'); await provider(h, 'youtube'); }, { profile: 'editing', targetBin: 'clipdock', audioFormat: 'wav' }],
   ['rangeSame', async (h) => { await load(h); change(h, 'range-in', '10', 'input'); change(h, 'range-out', '20', 'input'); change(h, 'youtube-profile', 'editing'); await load(h); }, { profile: 'editing', selection: range }],
-  ['rangeNew', async (h) => { await load(h); change(h, 'range-in', '10', 'input'); change(h, 'range-out', '20', 'input'); change(h, 'youtube-profile', 'editing'); await load(h, urlB); }, { profile: 'editing' }],
+  ['rangeNew', async (h) => { await load(h); change(h, 'range-in', '10', 'input'); change(h, 'range-out', '20', 'input'); change(h, 'youtube-profile', 'editing'); await load(h, urlB); }, {}],
 ];
 
 async function assertDownload(h, patch = {}, url = urlA) {
@@ -205,6 +205,63 @@ for (const [name, sequence, patch] of cases) {
     const h = await boot();
     await sequence(h);
     await assertDownload(h, patch, name === 'rangeNew' ? urlB : urlA);
+  });
+}
+
+for (const [name, fields, picked, defaults] of [
+  ['action', ['youtube-intent'], ['download'], ['import']],
+  ['quality', ['youtube-quality'], ['720p'], ['1080p']],
+  ['bin', ['youtube-target-bin'], ['clipdock'], ['active']],
+  ['audio only', ['youtube-media-mode'], ['audio'], ['video']],
+  ['trim', ['range-in', 'range-out'], ['10', '20'], ['', '']],
+]) {
+  test(`pasted YouTube links keep ${name} on the clip it was set for`, async () => {
+    const h = await boot();
+    const read = () => fields.map((id) => h.elements.get(id).value);
+    await load(h);
+    fields.forEach((id, index) => change(h, id, picked[index], name === 'trim' ? 'input' : 'change'));
+    const a = name === 'trim' ? ['0:10', '0:20'] : picked;
+    assert.deepEqual(read(), a);
+    await load(h, urlB);
+    assert.deepEqual(read(), defaults);
+    await load(h);
+    assert.deepEqual(read(), a);
+    await load(h, urlB);
+    await assertDownload(h, {}, urlB);
+  });
+}
+
+for (const name of ['social', 'pinterest']) {
+  test(`pasted ${name} links keep their own action, bin and source options`, async () => {
+    const h = await boot();
+    const social = name === 'social';
+    h.api.loadSocial = async (url) => ({
+      id: new URL(url).pathname.split('/')[2], source: url, platform: 'instagram',
+      title: 'Social clip', duration: 60, channel: null, thumbnailDataUrl: null,
+      heights: [1080, 720], formatSummary: [],
+    });
+    const link = (id) => social ? `https://www.instagram.com/reel/${id}/` : pinUrl(id);
+    const loadLink = async (id) => {
+      change(h, `${name}-url`, link(id), 'input');
+      h.elements.get(`load-${name}-btn`).click();
+      await h.flush();
+      assert.equal(h.elements.get('youtube-title').textContent, social ? 'Social clip' : 'Pin');
+    };
+    const setting = social ? 'youtube-quality' : 'youtube-profile';
+    const read = () => ['youtube-intent', 'youtube-target-bin', setting].map((id) => h.elements.get(id).value);
+    const a = ['download', 'clipdock', social ? '720p' : 'editing'];
+    await provider(h, name);
+    await loadLink('111');
+    const defaults = ['import', 'active', social ? '1080p' : 'original'];
+    assert.deepEqual(read(), defaults);
+    change(h, 'youtube-intent', a[0]);
+    change(h, 'youtube-target-bin', a[1]);
+    change(h, setting, a[2]);
+    assert.deepEqual(read(), a);
+    await loadLink('222');
+    assert.deepEqual(read(), defaults);
+    await loadLink('111');
+    assert.deepEqual(read(), a);
   });
 }
 

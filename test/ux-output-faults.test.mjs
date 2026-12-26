@@ -42,7 +42,7 @@ test('M02: keyed quality edit stays on that clip instead of becoming a provider 
 });
 
 test('M02: one clip quality edit leaves other cards, card actions, bulk enqueue and later clips on the common value', async () => {
-  const h = createHarness();
+  const h = createHarness({ preferencesInit: { 'clipdock.handoff-intent': 'download' } });
   h.api.loadYoutube = async (url) => {
     const id = new URL(url).searchParams.get('v');
     return { id, title: id, duration: 60, channel: null, thumbnailDataUrl: null, heights: id === 'aaaaaaaaaaa' ? [360, 720, 1080, 2160] : [720, 1080], formatSummary: [], chapters: [] };

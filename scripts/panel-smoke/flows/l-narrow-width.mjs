@@ -44,7 +44,7 @@ export default {
       await driver.waitFor(`document.querySelector('#inspector-pane')?.getAttribute('aria-hidden') === 'false' && document.querySelector('#youtube-title')?.textContent === 'Dock Test Clip 01' && document.querySelector('#inspector-loading')?.classList.contains('hidden') === true`, { equals: true, timeoutMs: 15000, label: 'details open at narrow width' });
       await scrollIntoView(driver, '#download-youtube-btn');
       const before = await driver.eval(`document.querySelector('#download-youtube-btn')?.textContent?.trim()`);
-      expectEqual('download action label', 'Download only', before);
+      expectEqual('download action label', 'Add to Media Pool', before);
       await driver.click('#download-youtube-btn');
       await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 1 && cards[0].dataset.state === 'completed'; })()`, { equals: true, timeoutMs: 20000, label: 'download completed at narrow width' });
       const files = mediaFiles(ctx.downloadFolder);

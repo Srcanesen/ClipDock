@@ -327,6 +327,7 @@ test('queue accessibility and live transitions', async (t) => {
     windowListeners.DOMContentLoaded();
     elements.get('load-youtube-btn').click(); await flush();
     loadResolvers[0].resolve(metadata); await flush();
+    elements.get('youtube-intent').value = 'download'; elements.get('youtube-intent').listeners.change();
     elements.get('download-youtube-btn').click();
     expect('queue image carries the video title as alt text', queueRows()[0].children[0].alt, '<Queue title>');
     expect('queue live region announces the downloading transition', elements.get('youtube-queue-status').textContent, 'Downloading: <Queue title>');
@@ -379,6 +380,7 @@ test('FIFO queue, immutable snapshots, handoff, cancellation and deletion', asyn
     let uuid = 0; runInNewContext(renderer, { window: fakeWindow, document, crypto: { randomUUID: () => `queue-id-${++uuid}` }, Date, Math, Number, console, setTimeout, clearTimeout, queueMicrotask });
     const flush = async () => { await new Promise((resolve) => setTimeout(resolve, 0)); await new Promise((resolve) => setTimeout(resolve, 0)); };
     windowListeners.DOMContentLoaded(); elements.get('load-youtube-btn').click(); await flush();
+    elements.get('youtube-intent').value = 'download'; elements.get('youtube-intent').listeners.change();
     const rows = () => elements.get('youtube-download-queue').children;
     const buttons = (node) => { const found = []; const visit = (child) => { if (child.tagName === 'BUTTON') found.push(child); child.children.forEach(visit); }; visit(node); return found; };
     const texts = (node) => { const found = []; const visit = (child) => { if (child.textContent) found.push(child.textContent); child.children.forEach(visit); }; visit(node); return found; };

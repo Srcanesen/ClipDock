@@ -2,6 +2,7 @@ import {
   clampRangeHandle,
   cloneOutputDefaults,
   cloneOutputOverrides,
+  commonDefaults,
   createCommonDefaults,
   filterSubtitleCues,
   formatTimecode,
@@ -97,6 +98,10 @@ function validateOutput(raw: RawItemOutput, provider: Provider): OutputOverrides
 function providerForKey(key: string): Provider {
   return key.startsWith('pexels:') ? 'pexels' : key.startsWith('pixabay:') ? 'pixabay' : key.startsWith('social:') ? 'social' : key.startsWith('pinterest:') ? 'pinterest' : 'youtube';
 }
+function hasSnapshotOverrides(saved: SavedOutput): boolean {
+  return Object.keys(saved.overrides).some((field) => field !== 'intent' || saved.overrides.intent !== saved.snapshot.intent);
+}
+
 function copyStage(stage: StagedSelection): StagedSelection {
   return { ...stage, snapshot: cloneOutputDefaults(stage.snapshot), overrides: cloneOutputOverrides(stage.overrides) };
 }
@@ -107,21 +112,46 @@ function copyStage(stage: StagedSelection): StagedSelection {
  */
 export class ItemOutputSession {
   private common = createCommonDefaults();
+  private commonIntentExplicit = false;
+  private importAvailable = true;
   private stages = new Map<string, StagedSelection>();
   private cards = new Map<string, SavedOutput>();
   private identity: SelectedResult | null = null;
-  // Detached inspector edits follow current defaults, independently of any card.
+  // Pasted links have their own drafts and continue to follow untouched defaults.
   private draft: OutputOverrides = {};
+  private linkSource: string | null = null;
+  private linkDrafts = new Map<string, OutputOverrides>();
   private provider: Provider = 'youtube';
   private kind: PexelsKind = 'video';
-  private sources = new Map<string, { selected: SelectedResult | null; draft: OutputOverrides }>();
+  private sources = new Map<string, { selected: SelectedResult | null; draft: OutputOverrides; linkSource: string | null }>();
   private activeSource: { id: string; duration: number | null; chapters: readonly Readonly<YoutubeChapter>[] } | null = null;
   private editingRangeText: { in: string; out: string } | null = null;
   private cueGuard = createGenerationGuard();
   private cues: readonly Readonly<SubtitleCue>[] = Object.freeze([]);
   private cueFilter = '';
 
-  get defaults(): OutputDefaults { return cloneOutputDefaults(this.common); }
+  private defaultIntent(available: boolean): OutputDefaults['intent'] {
+    if (this.commonIntentExplicit) return this.common.intent;
+    return !available && this.common.intent === commonDefaults.intent ? 'download' : this.common.intent;
+  }
+  setImportAvailable(available: boolean): void {
+    if (this.importAvailable === available) return;
+    const before = this.defaultIntent(this.importAvailable);
+    this.importAvailable = available;
+    const after = this.defaultIntent(available);
+    if (before === after) return;
+    const follow = (state: { snapshot: OutputDefaults; overrides: OutputOverrides }): void => {
+      if (!('intent' in state.overrides) && state.snapshot.intent === before) state.snapshot.intent = after;
+    };
+    for (const stage of this.stages.values()) follow(stage);
+    for (const card of this.cards.values()) follow(card);
+  }
+  private get effectiveDefaults(): OutputDefaults {
+    const value = cloneOutputDefaults(this.common);
+    value.intent = this.defaultIntent(this.importAvailable);
+    return value;
+  }
+  get defaults(): OutputDefaults { return this.effectiveDefaults; }
   get selected(): SelectedResult | null { return this.identity ? { ...this.identity } : null; }
   get staged(): ReadonlyMap<string, StagedSelection> { return new Map([...this.stages].map(([key, stage]) => [key, copyStage(stage)])); }
   get stagedCount(): number { return this.stages.size; }
@@ -216,21 +246,21 @@ export class ItemOutputSession {
   select(next: Selection): OutputDefaults {
     this.editingRangeText = null;
     if (next && 'source' in next) {
-      if (!this.identity && this.draft.selectionPlan?.source !== next.source) {
-        delete this.draft.selection; delete this.draft.selectionPlan;
-      }
+      if (!this.identity) this.linkSource = next.source;
     } else if (next && 'clear' in next) {
       for (const key of this.sources.keys()) if (key === next.clear || key.startsWith(`${next.clear}:`)) this.sources.delete(key);
-      if (this.provider === next.clear) { this.identity = null; this.draft = {}; this.setSource(null); }
+      if (this.provider === next.clear) { this.identity = null; this.draft = {}; this.linkSource = null; this.setSource(null); }
     } else if (next && 'provider' in next) {
-      this.sources.set(this.sourceKey(), { selected: this.selected, draft: cloneOutputOverrides(this.draft) });
+      this.sources.set(this.sourceKey(), { selected: this.selected, draft: cloneOutputOverrides(this.draft), linkSource: this.linkSource });
       this.provider = next.provider; this.kind = next.kind ?? 'video';
       const saved = this.sources.get(this.sourceKey());
       this.identity = saved?.selected ? { ...saved.selected } : null;
       this.draft = cloneOutputOverrides(saved?.draft ?? {});
+      this.linkSource = saved?.linkSource ?? null;
       this.setSource(null);
     } else {
       this.identity = next ? { ...next } : null;
+      this.linkSource = null;
     }
     return this.output();
   }
@@ -390,22 +420,25 @@ export class ItemOutputSession {
     const patch = validateOutput(raw, provider);
     if (target === 'defaults') {
       this.common = cloneOutputDefaults({ ...this.common, ...patch });
+      if (patch.intent !== undefined) this.commonIntentExplicit = true;
       return cloneOutputOverrides(patch);
     }
     const stage = key ? this.stages.get(key) : undefined;
     const saved = stage ?? (key ? this.cards.get(key) : undefined);
-    const base = saved && (stage || Object.keys(saved.overrides).length) ? saved.snapshot : this.common;
-    const overrides = cloneOutputOverrides(key ? saved?.overrides ?? {} : this.draft);
+    const base = saved && (stage || hasSnapshotOverrides(saved)) ? saved.snapshot : this.effectiveDefaults;
+    const overrides = cloneOutputOverrides(key ? saved?.overrides ?? {} : this.inspectorDraft);
     // Only validated, explicitly edited fields participate. Never diff presentation.
     for (const field of Object.keys(patch) as Array<keyof OutputDefaults>) {
-      if (JSON.stringify(patch[field]) === JSON.stringify(base[field])) delete overrides[field];
+      // An action picked explicitly must survive changes to the connection default.
+      if (field !== 'intent' && JSON.stringify(patch[field]) === JSON.stringify(base[field])) delete overrides[field];
       else Object.assign(overrides, { [field]: patch[field] });
     }
     if (key) {
       const state = { snapshot: cloneOutputDefaults(base), overrides };
       if (stage) stage.overrides = overrides;
       else if (Object.keys(patch).length) this.cards.set(key, state);
-    } else this.draft = overrides;
+    } else if (this.linkKey !== null) this.linkDrafts.set(this.linkKey, overrides);
+    else this.draft = overrides;
     return cloneOutputOverrides(patch);
   }
 
@@ -419,12 +452,22 @@ export class ItemOutputSession {
     if (this.range.plan.mode === 'cues') this.clearRange();
   }
 
-  overrides(key?: string): OutputOverrides { return cloneOutputOverrides(key ? (this.stages.get(key) ?? this.cards.get(key))?.overrides ?? {} : this.draft); }
+  pickedIntent(key: string): OutputDefaults['intent'] | undefined {
+    return (this.stages.get(key) ?? this.cards.get(key))?.overrides.intent;
+  }
+
+  overrides(key?: string): OutputOverrides {
+    const overrides = cloneOutputOverrides(key ? (this.stages.get(key) ?? this.cards.get(key))?.overrides ?? {} : this.inspectorDraft);
+    if (overrides.intent === this.effectiveDefaults.intent) delete overrides.intent;
+    return overrides;
+  }
 
   stage(key: string, selection: ResultSelection, keep = true): StagedSelection {
     if (!this.stages.has(key)) {
       const snapshot = this.defaults;
       const stage = { ...selection, key, snapshot, overrides: outputOverridesFrom(this.requested(key), snapshot) };
+      const intent = this.pickedIntent(key);
+      if (intent !== undefined) stage.overrides.intent = intent;
       if (!keep) return copyStage(stage);
       this.stages.set(key, stage);
     }
@@ -435,7 +478,9 @@ export class ItemOutputSession {
     for (const [id, stage] of this.stages) {
       if (key !== undefined && id !== key) continue;
       const snapshot = this.defaults;
-      this.cards.set(id, { snapshot, overrides: outputOverridesFrom({ ...stage.snapshot, ...stage.overrides }, snapshot) });
+      const overrides = outputOverridesFrom({ ...stage.snapshot, ...stage.overrides }, snapshot);
+      if (stage.overrides.intent !== undefined) overrides.intent = stage.overrides.intent;
+      this.cards.set(id, { snapshot, overrides });
       this.stages.delete(id);
     }
   }
@@ -444,8 +489,17 @@ export class ItemOutputSession {
   // capabilities and fallbacks belong exclusively to output(), never here.
   private requested(key?: string): OutputDefaults {
     const saved = key ? this.stages.get(key) ?? this.cards.get(key) : undefined;
-    return cloneOutputDefaults(saved && (this.stages.has(key!) || Object.keys(saved.overrides).length)
-      ? { ...saved.snapshot, ...saved.overrides } : key ? this.common : { ...this.common, ...this.draft });
+    const base = saved && (this.stages.has(key!) || hasSnapshotOverrides(saved)) ? saved.snapshot : this.effectiveDefaults;
+    return cloneOutputDefaults({ ...base, ...(key ? saved?.overrides : this.inspectorDraft) });
+  }
+
+  private get linkKey(): string | null {
+    return this.linkSource === null ? null : `${this.sourceKey()}:${this.linkSource}`;
+  }
+
+  private get inspectorDraft(): OutputOverrides {
+    const key = this.linkKey;
+    return key === null ? this.draft : this.linkDrafts.get(key) ?? {};
   }
 
   private sourceKey(): string { return isStock(this.provider) ? `${this.provider}:${this.kind}` : this.provider; }

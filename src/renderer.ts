@@ -182,8 +182,8 @@ searchSession.subscribe((event) => {
     }
     setInspectorLoading(true); updateControls(); showYoutubeStatus(event.statusText);
   } else if (event.kind === 'metadata-loaded') {
+    bindLoadedLink();
     if (event.provider === 'youtube') {
-      if (view.youtube) outputSession.select({ source: view.youtube.id });
       outputSession.setSource(view.youtube); setInspectorLoading(false); renderMetadata(); showYoutubeStatus(event.statusText);
     } else if (event.provider === 'social') {
       renderSocialPlatform(view.socialPlatform); setInspectorLoading(false); renderSocialMetadata(); showYoutubeStatus(event.statusText);
@@ -276,6 +276,7 @@ downloadQueue.subscribe(({ item, progress, settled, action }) => {
   if (settled && !downloadQueue.activeId && !queue.some((entry) => entry.status === 'queued') && document.getElementById('workspace-status')) void refreshWorkspace();
 });
 const outputSession = new ItemOutputSession();
+outputSession.setImportAvailable(false);
 const cardOptionsOpen = new Map<string, boolean>();
 let selectedQueueLoadBusy = false;
 // Queue selection is cardId-only and session-only. Main still revalidates every
@@ -297,6 +298,7 @@ const previewSession = new PreviewSession<HTMLElement>();
 const statusSession = new StatusRefreshSession();
 let statusRefreshTimer: number | null = null;
 let hostStatus: StatusSnapshot | null = null;
+let bannerRetryBusy = false;
 const ACTION_RESULT_MS = 9_000;
 let actionResultUntil = 0;
 let workspaceResultUntil = 0;
@@ -667,13 +669,39 @@ function formatEta(value: number | null): string | null {
 }
 function newId(): string { return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`; }
 
-function hostActionReason(action: 'import' | 'timeline' | 'drag'): string | null {
-  if (!hostStatus) return 'Checking host connection.';
-  if (hostStatus.phase === 'ready') return null;
-  if (hostStatus.phase === 'bridge-error') return 'Host connection unavailable. Click Refresh to retry.';
-  if (!hostStatus.project.loaded) return 'Open a project to use host handoff.';
-  if (action === 'timeline' && !hostStatus.timeline.loaded) return 'Open a timeline to use this handoff.';
+const RESOLVE_UNREACHABLE = "ClipDock can't reach Resolve. Keep Resolve open, then click Retry.";
+function hostCanImport(): boolean { return !!hostStatus && hostStatus.bridge?.connected === true && hostStatus.project.loaded; }
+function intentUnavailableReason(intent: DownloadIntent): string | null {
+  if (intent === 'download') return null;
+  if (!hostStatus) return 'Checking Resolve connection.';
+  if (hostStatus.phase === 'bridge-error' || hostStatus.bridge?.connected !== true) return RESOLVE_UNREACHABLE;
+  if (!hostStatus.project.loaded) return 'No project is open. Open a project in Resolve, then download.';
+  if (intent !== 'import' && !hostStatus.timeline.loaded) return 'No timeline is open. Open or create a timeline in Resolve, then download.';
   return null;
+}
+function hostActionReason(action: 'import' | 'timeline' | 'drag'): string | null {
+  if (!hostStatus) return 'Checking Resolve connection.';
+  if (hostStatus.phase === 'ready') return null;
+  if (hostStatus.phase === 'bridge-error' || hostStatus.bridge?.connected !== true) return RESOLVE_UNREACHABLE;
+  if (!hostStatus.project.loaded) return 'No project is open. Open a project in Resolve, then try again.';
+  if (action === 'timeline' && !hostStatus.timeline.loaded) return 'No timeline is open. Open or create a timeline in Resolve, then try again.';
+  return null;
+}
+function setBannerRetryBusy(busy: boolean): void {
+  const button = document.getElementById('host-banner-retry') as HTMLButtonElement | null;
+  if (button) { button.disabled = busy; button.textContent = busy ? 'Trying…' : 'Retry'; }
+  document.getElementById('host-banner')?.setAttribute('aria-busy', String(busy));
+}
+function setBannerFeedback(text: string): void {
+  const status = document.getElementById('host-banner-status');
+  if (status) status.textContent = text;
+}
+function retryHostFromBanner(): void {
+  if (bannerRetryBusy) return;
+  bannerRetryBusy = true;
+  setBannerRetryBusy(true);
+  setBannerFeedback('');
+  refresh();
 }
 const HOST_STATUS_TIMEOUT_MS = 10_000;
 function refresh(): void {
@@ -683,12 +711,20 @@ function refresh(): void {
   const release = (): void => {
     const trailing = statusSession.release(); button.disabled = false;
     if (statusRefreshTimer !== null) { window.clearTimeout(statusRefreshTimer); statusRefreshTimer = null; }
-    if (trailing) refresh();
+    if (trailing) { refresh(); return; }
+    if (bannerRetryBusy) {
+      bannerRetryBusy = false;
+      setBannerRetryBusy(false);
+      if (hostStatus?.bridge?.connected !== true) setBannerFeedback('Still not connected.');
+    }
   };
   window.clipdockAPI.getStatus().then((s) => {
     if (!statusSession.accepts(flight)) return;
     const hostChanged = JSON.stringify(hostStatus) !== JSON.stringify(s);
     hostStatus = s;
+    outputSession.setImportAvailable(hostCanImport());
+    if (bannerRetryBusy) setBannerFeedback(s.bridge.connected ? '' : 'Still not connected.');
+    if (s.phase !== 'bridge-error') setBannerFeedback('');
     document.body.dataset.phase = s.phase;
     setText('bridge-state', s.bridge.connected ? 'Connected' : 'Not connected', s.bridge.connected);
     setText('module-version', s.bridge.moduleVersion ?? '-'); setText('resolve-version', s.bridge.resolveVersion ?? '-');
@@ -696,8 +732,8 @@ function refresh(): void {
     { const bridgeDot = document.getElementById('bridge-state'); if (bridgeDot) { const stateText = s.bridge.connected ? 'Connected' : 'Not connected'; bridgeDot.setAttribute('aria-label', stateText); bridgeDot.setAttribute('title', stateText); } const pill = document.querySelector('.bridge-pill') as HTMLElement | null; if (pill) { const projectText = s.project.loaded ? (s.project.name?.trim() || 'Untitled project') : 'No project open'; const timelineText = s.timeline.loaded ? (s.timeline.name?.trim() || 'Untitled timeline/comp') : (s.project.loaded ? 'No active timeline/comp' : 'No timeline'); const pillText = `${projectText} - ${timelineText}`; pill.setAttribute('aria-label', pillText); pill.setAttribute('title', pillText); } }
     if (Date.now() >= actionResultUntil) setText('message', s.message);
     setText('refresh-hint', s.refreshHint ?? ''); setText('last-updated', `Updated ${new Date().toLocaleTimeString()}`);
-    if (hostChanged) { if (queue.length) renderQueue(); else updateControls(); refreshHistoryHostState(); }
-  }).catch((err) => { if (statusSession.accepts(flight)) setText('message', `Renderer call failed: ${(err as Error).message}`); }).finally(() => {
+    if (hostChanged) { if (queue.length) renderQueue(); else updateControls(); renderPlacementWarning(); renderCommonOutputControls(); refreshHistoryHostState(); }
+  }).catch((err) => { if (statusSession.accepts(flight)) { setText('message', `Renderer call failed: ${(err as Error).message}`); if (bannerRetryBusy) setBannerFeedback('Still not connected.'); } }).finally(() => {
     if (!statusSession.holds(flight)) return;
     release();
   });
@@ -1322,7 +1358,9 @@ function appendResultCardControls(row: HTMLElement, key: string, title: string, 
     const audioControl = createResultOptionSelect('Audio format', 'audioFormat', effective.audioFormat, [['wav', 'WAV'], ['mp3', 'MP3'], ['m4a', 'AAC (M4A)']], effective.mediaMode !== 'audio', (value) => updateResultOption(key, 'audioFormat', value, row, photo));
     const audioField = audioControl.parentElement; if (audioField) { audioField.classList.toggle('hidden', effective.mediaMode !== 'audio'); options.append(audioField); }
   }
-  options.append(createResultOptionSelect('After download', 'intent', effective.intent, [['download', 'Download only'], ['import', 'Add to Media Pool'], ['end', 'Timeline end'], ['playhead', 'At playhead']], false, (value) => updateResultOption(key, 'intent', value, row, photo)));
+  const intentControl = createResultOptionSelect('After download', 'intent', '', [['', ''], ['download', 'Download only'], ['import', 'Add to Media Pool'], ['end', 'Timeline end'], ['playhead', 'At playhead']], false, (value) => updateResultOption(key, 'intent', value, row, photo));
+  syncCardIntentControl(intentControl, key, effective.intent);
+  options.append(intentControl);
   options.append(createResultOptionSelect('Target bin', 'targetBin', effective.targetBin, [['active', 'Active bin'], ['clipdock', 'ClipDock bin']], false, (value) => updateResultOption(key, 'targetBin', value, row, photo)));
   const advanced = button('Open advanced options', openInspector); advanced.className = 'result-advanced-action advanced'; advanced.dataset.cardControl = 'true'; advanced.dataset.cardAction = 'advanced'; advanced.setAttribute('aria-label', `Open advanced options for ${title}`); options.append(advanced);
   options.setAttribute('aria-busy', String(busy)); controls.append(options); row.append(controls);
@@ -1348,6 +1386,15 @@ function updateInlineCardStates(): void {
     if (playButton) { const active = previewSession.isManualFor(key); row.classList.toggle('is-playing', active); playButton.disabled = !active && (playButton.dataset.previewAvailable !== 'true' || view.searchBusy || view.metadataBusy || busy); playButton.textContent = playButton.dataset.previewAvailable === 'true' ? active ? 'Stop preview' : 'Play' : 'Preview unavailable'; playButton.setAttribute('aria-pressed', String(active)); playButton.setAttribute('aria-label', playButton.dataset.previewAvailable === 'true' ? `${active ? 'Stop preview' : 'Play'} ${row.dataset.resultTitle ?? ''}` : playButton.getAttribute('aria-label') ?? 'Preview unavailable'); }
   }
 }
+function syncCardIntentControl(control: HTMLSelectElement, key: string, intent: DownloadIntent): void {
+  const inherited = outputSession.pickedIntent(key) === undefined;
+  // A native select only fires change when its selected value changes.
+  const defaultOption = control.children[0] as HTMLOptionElement;
+  defaultOption.disabled = true;
+  defaultOption.hidden = !inherited;
+  defaultOption.textContent = `${intentLabel(intent)} (default)`;
+  control.value = inherited ? '' : intent;
+}
 function refreshInlineResultCards(): void {
   const list = document.getElementById('youtube-search-results');
   if (!list) return;
@@ -1359,7 +1406,8 @@ function refreshInlineResultCards(): void {
     updateResultOutput(row, key, photo);
     for (const field of ['profile', 'quality', 'intent', 'targetBin', 'mediaMode', 'audioFormat']) {
       const control = findResultDescendant(row, (element) => element.dataset.field === field) as HTMLSelectElement | null;
-      if (control) {
+      if (control && field === 'intent') syncCardIntentControl(control, key, effective.intent);
+      else if (control) {
         const value = effective[field as keyof OutputDefaults] as string;
         if (field === 'quality' && !Array.from(control.options ?? control.children).some((option) => option.value === value)) { const option = document.createElement('option'); option.value = value; option.textContent = cardQualityLabel(value); control.append(option); }
         control.value = value;
@@ -1520,8 +1568,17 @@ function searchPinterest(page: number, query = ($('youtube-search-input') as HTM
 function searchPexels(page: number, query = ($('youtube-search-input') as HTMLInputElement).value): Promise<void> {
   return searchSession.search(page, query, searchSession.view.provider === 'pixabay' ? 'pixabay' : 'pexels');
 }
+function bindLoadedLink(): void {
+  const view = searchSession.view;
+  const source = view.provider === 'youtube' ? view.youtube?.id
+    : view.provider === 'social' ? view.social?.source
+    : view.provider === 'pinterest' ? view.pinterest?.pinId : undefined;
+  if (source !== undefined && !view.linkEdited) outputSession.select({ source });
+}
+
 function clearResultSelection(): void {
   outputSession.select(null);
+  bindLoadedLink();
   applyDetailOutput();
   renderSearchResults();
 }
@@ -1659,10 +1716,11 @@ function loadPexels(id: number): Promise<void> {
 }
 function renderPlacementWarning(): void {
   const warning = document.getElementById('timeline-placement-warning');
-  const intent = document.getElementById('youtube-intent') as HTMLSelectElement | null;
   const multiPin = isMultiItemPinterest();
-  warning?.classList.toggle('hidden', multiPin || intent?.value !== 'playhead');
   const value = multiPin ? 'download' : outputSession.output().intent;
+  const select = document.getElementById('youtube-intent') as HTMLSelectElement | null;
+  if (select) select.value = value;
+  warning?.classList.toggle('hidden', value !== 'playhead');
   const action = document.getElementById('download-youtube-btn');
   if (action) { action.textContent = intentLabel(value); action.dataset.intent = value; }
   const note = document.getElementById('multi-item-pin-note');
@@ -1679,6 +1737,10 @@ function renderPlacementWarning(): void {
   }
   const downloadOnly = document.getElementById('download-only-btn') as HTMLButtonElement | null;
   if (downloadOnly) { downloadOnly.classList.toggle('hidden', value === 'download'); downloadOnly.disabled = (document.getElementById('download-youtube-btn') as HTMLButtonElement | null)?.disabled ?? true; }
+  const reason = intentUnavailableReason(value);
+  document.getElementById('host-warn')?.classList.toggle('show', !!reason);
+  const hostWarnText = document.getElementById('host-warn-text');
+  if (hostWarnText) hostWarnText.textContent = reason ?? '';
 }
 function intentMenuItems(): HTMLElement[] { return (Array.from(document.getElementById('intent-menu')?.children ?? []) as HTMLElement[]).filter((item) => !!item.dataset?.intent && !(item as HTMLButtonElement).disabled); }
 function setIntentMenuOpen(open: boolean, focusItem = false): void {
@@ -1937,7 +1999,6 @@ function wireMetadataPrefetch(row: HTMLElement, keyOrUrl: string): void {
 }
 
 function loadYoutube(url = ($('youtube-url') as HTMLInputElement).value, posterDataUrl: string | null = null): Promise<void> {
-  if (!outputSession.selected) outputSession.select(null);
   return searchSession.loadYoutube(url, posterDataUrl);
 }
 function loadSocial(url = (document.getElementById('social-url') as HTMLInputElement | null)?.value ?? ''): Promise<void> {
@@ -2722,14 +2783,16 @@ window.addEventListener('DOMContentLoaded', () => {
       project: { loaded: false, name: null },
       timeline: { loaded: false, name: null },
       message: 'Resolve is closed. Waiting to reconnect…',
-      refreshHint: 'Reconnect when Resolve restarts.',
+      refreshHint: RESOLVE_UNREACHABLE,
     };
     document.body.dataset.phase = 'bridge-error';
+    outputSession.setImportAvailable(false);
     setText('bridge-state', 'Not connected', false);
     setText('module-version', '-'); setText('resolve-version', '-');
     setText('project-name', 'No project open', false); setText('timeline-name', 'No timeline', false);
     setText('message', hostStatus.message); setText('refresh-hint', hostStatus.refreshHint ?? '');
     updateControls();
+    renderPlacementWarning(); renderCommonOutputControls();
     if (queue.length) renderQueue();
     refreshHistoryHostState();
     scheduleHostRefresh();
@@ -2816,7 +2879,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (!mode) return; mode.value = toggle.checked ? 'audio' : 'video'; commitInspectorEdit(readOutputControl('youtube', 'mediaMode')); updateControls();
   });
   document.getElementById('download-only-btn')?.addEventListener('click', () => enqueue('download'));
-  document.getElementById('host-banner-retry')?.addEventListener('click', () => refresh());
+  document.getElementById('host-banner-retry')?.addEventListener('click', retryHostFromBanner);
   for (const id of ['range-in', 'range-out']) {
     const control = document.getElementById(id);
     control?.addEventListener('input', selectManualRange);

@@ -1,11 +1,12 @@
 import { readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { deleteHistoryRow, expectEqual, expectTrue, findFile, mediaFiles, searchAndOpen, startPanel, typeRange } from './helpers.mjs';
+import { deleteHistoryRow, expectEqual, expectTrue, findFile, mediaFiles, searchAndOpen, setIntent, startPanel, typeRange } from './helpers.mjs';
 
 async function downloadRange(ctx, id, title, expectedCards) {
   const { driver } = ctx;
   await searchAndOpen(ctx, 'dock test', id, title);
   await typeRange(ctx, '0', '2');
+  await setIntent(ctx, 'download');
   await driver.click('#download-youtube-btn');
   await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === ${expectedCards} && cards.every((card) => card.dataset.state === 'completed'); })()`, { equals: true, timeoutMs: 20000, label: `${title} downloaded` });
 }

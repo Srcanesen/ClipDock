@@ -35,8 +35,6 @@ export default {
 
     await ctx.step('adding the same file to the Media Pool again reuses the existing clip', async () => {
       await driver.click('#surface-nav-queue');
-      await driver.clickByText('#youtube-download-queue .download-card', 'Add to Media Pool');
-      await driver.waitFor(`document.querySelector('#youtube-download-queue .download-card [data-field="status"]')?.textContent === 'Imported 1 clip to the Media Pool.'`, { equals: true, timeoutMs: 10000, label: 'first import finished' });
       const first = await driver.text('#youtube-download-queue .download-card [data-field="status"]');
       await driver.clickByText('#youtube-download-queue .download-card', 'Add to Media Pool');
       await driver.waitFor(`document.querySelector('#youtube-download-queue .download-card [data-field="status"]')?.textContent === 'Already imported to the Active bin — using the existing clip.'`, { equals: true, timeoutMs: 10000, label: 'duplicate import reused clip' });

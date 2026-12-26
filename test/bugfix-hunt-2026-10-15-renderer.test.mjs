@@ -119,7 +119,7 @@ test('bug 6: a clip quality stays on that clip while card, bulk and inspector st
   change(h, 'youtube-quality', '720p');
   assert.equal(field(rows(h)[0], 'quality').value, '720p');
   assert.equal(field(rows(h)[1], 'quality').value, 'best');
-  assert.equal(h.elements.get('common-output-summary').textContent, 'Best quality · Best available · Download only · Active bin');
+  assert.equal(h.elements.get('common-output-summary').textContent, 'Best quality · Best available · Add to Media Pool · Active bin');
   fire(action(rows(h)[1], 'enqueue'), 'click'); await h.flush();
   assert.equal(h.test.queue()[0].quality, '1080p');
   await open(h, 1);
@@ -219,6 +219,7 @@ test('bug 11: result actions and accessible names use English', async () => {
 
 test('bug 12: history deletion invalidates matching session downloads and handoff actions', async () => {
   const h = await boot(); await search(h); await open(h);
+  change(h, 'common-intent', 'download');
   const drags = [];
   h.api.startNativeDrag = (ids) => drags.push(ids);
   h.api.historyList = async () => [historyRecord];

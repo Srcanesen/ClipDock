@@ -371,7 +371,7 @@ test('inline result cards keep per-card options/disclosure across rerenders and 
   profile.value = 'editing';
   profile.listeners.change({ stopPropagation() {} });
   assert.equal(h.test.cardOutputOverrides(keyA).profile, 'editing');
-  assert.equal(findDescendant(rowA, (el) => el.dataset?.field === 'output-line').textContent, 'Best available · Edit-ready · Active bin');
+  assert.equal(findDescendant(rowA, (el) => el.dataset?.field === 'output-line').textContent, 'Best available · Edit-ready · Add to Media Pool · Active bin');
   assert.equal(findDescendant(rowA, (el) => el.dataset?.field === 'output-source').textContent, 'Override');
 
   // A rerender (staging another card re-renders every row) keeps this card's
@@ -383,7 +383,7 @@ test('inline result cards keep per-card options/disclosure across rerenders and 
   assert.equal(findDescendant(renderedA, (el) => el.dataset?.field === 'profile').value, 'editing');
   assert.equal(findDescendant(renderedA, (el) => el.dataset?.cardAction === 'options').getAttribute('aria-expanded'), 'true');
   assert.equal(findDescendant(renderedA, (el) => el.dataset?.field === 'options').hidden, false);
-  assert.equal(findDescendant(renderedA, (el) => el.dataset?.field === 'output-line').textContent, 'Best available · Edit-ready · Active bin');
+  assert.equal(findDescendant(renderedA, (el) => el.dataset?.field === 'output-line').textContent, 'Best available · Edit-ready · Add to Media Pool · Active bin');
   checkB.checked = false; checkB.listeners.change();
   const renderedA2 = list.children[0];
   assert.equal(findDescendant(renderedA2, (el) => el.dataset?.field === 'profile').value, 'editing', 'override survives staging/unstaging other cards');

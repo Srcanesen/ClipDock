@@ -62,6 +62,7 @@ for (const outcome of ['completed', 'failed', 'cancelled']) {
     h.api.onYoutubeEvent = callback => { event = callback; return () => {}; };
     await h.fireReady();
     const stage = selection('youtube', 'aaaaaaaaaaa');
+    h.test.stage(stage);
     await enqueue(h, stage, 'card');
     const jobId = h.downloads[0].jobId;
     event({ jobId, state: 'processing', percent: null, message: 'Preparing' });
@@ -82,6 +83,7 @@ for (const outcome of ['completed', 'failed', 'cancelled']) {
 test('a queue card shows the delivered resolution when it is lower than the requested one', async () => {
   const h = createHarness(); await h.fireReady();
   const stage = { ...selection('youtube', 'aaaaaaaaaaa'), overrides: { quality: '1080p' } };
+  h.test.stage(stage);
   h.api.loadYoutube = async () => ({ id: 'aaaaaaaaaaa', title: 'A', channel: null, duration: 60, heights: [1080, 720], thumbnailUrl: null, formatSummary: [], chapters: [] });
   await enqueue(h, stage, 'card');
   const operation = node => node.dataset?.field === 'operation' ? node.textContent : node.children?.map(operation).find(Boolean);

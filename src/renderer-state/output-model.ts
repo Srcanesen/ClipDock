@@ -51,7 +51,7 @@ export const commonDefaults: OutputDefaults = {
   quality: 'best',
   mediaMode: 'video',
   audioFormat: 'mp3',
-  intent: 'download',
+  intent: 'import',
   targetBin: 'active',
   subtitles: false,
   subtitleLanguage: 'en',
