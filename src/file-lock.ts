@@ -21,7 +21,6 @@ export type FileLockAdapter = {
   probeProcessStart(pid: number): ProcessStart;
 };
 
-// The build copies the canonical scripts/lib module beside file-lock.js.
 const processOwner: {
   pidLiveness(pid: number): PidLiveness;
   probeProcessStart(pid: number, timeout: number): ProcessStart;

@@ -21,11 +21,10 @@ function windowsProcessStartTime(pid, timeout, options = {}) {
       encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout, ...options,
     }).trim();
     if (/^[1-9]\d*$/.test(result)) return {state: 'started', startTime: result};
-  } catch { /* Check whether the process exited during the query. */ }
+  } catch {}
   return pid !== process.pid && pidLiveness(pid) === 'exited' ? {state: 'exited'} : {state: 'unknown'};
 }
 
-// A POSIX elapsed time gives a lower bound on the process start, in epoch ms.
 function probeProcessStart(pid, timeout, now = Date.now) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return {state: 'unknown'};
   const options = {killSignal: 'SIGKILL', shell: false};

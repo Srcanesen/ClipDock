@@ -7,7 +7,6 @@ import { prepareDirectory, removeOwned, replaceOwned, writeExclusive, type Ancho
 import { safeHistorySource, supportedHistoryMediaPath, type HistoryInput } from './history';
 import { validatePinterestUrl } from './ytdlp-url';
 
-// Identities are not validated here: a missing or malformed one only means recovery keeps the file.
 export type PendingArtifact =
   | { id: string; kind: 'download'; path: string; trustedRoot: string; record: HistoryInput; requestedProfile?: 'fast' | 'editing'; identity?: StoredIdentity; subtitleIdentity?: StoredIdentity }
   | { id: string; kind: 'retry'; historyId: string; sourcePath: string; outputPath: string; sourceIdentity?: StoredIdentity; outputIdentity?: StoredIdentity };

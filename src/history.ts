@@ -19,12 +19,11 @@ export type HistoryAutomation = { provider: HistoryProvider; source: string; sel
 /** Public, path-free subtitle companion metadata. */
 export type HistorySubtitle = { fileName: string; bytes: number; available: boolean };
 type ResolveUse = { at: number; via: 'import' | 'timeline' | 'drag' };
-/** Main-only: which files at the stored paths ClipDock owns. Absent means none can be proven. */
 type StoredIdentities = { identity?: StoredIdentity; subtitleIdentity?: StoredIdentity };
-type StoredRecord = StoredIdentities & { resolveUse?: ResolveUse; id: string; provider: HistoryProvider; source: string; project: string | null; filePath: string; managed: boolean; /** Main-only registration-time boundary; absent for old/external records. */ trustedRoot?: string; fileName: string; bytes: number; assetId: string | null; title: string; creator: string | null; profile: string; preparationFailed?: { profile: MediaProfile }; quality: string | null; mediaMode: string; selection: HistorySelection; automation: HistoryAutomation; createdAt: number; lastUsedAt: number; subtitlePath: string | null };
+type StoredRecord = StoredIdentities & { resolveUse?: ResolveUse; id: string; provider: HistoryProvider; source: string; project: string | null; filePath: string; managed: boolean; trustedRoot?: string; fileName: string; bytes: number; assetId: string | null; title: string; creator: string | null; profile: string; preparationFailed?: { profile: MediaProfile }; quality: string | null; mediaMode: string; selection: HistorySelection; automation: HistoryAutomation; createdAt: number; lastUsedAt: number; subtitlePath: string | null };
 type Store = { schemaVersion: 1; records: StoredRecord[] };
 export type HistoryRecord = Omit<StoredRecord, 'filePath' | 'managed' | 'trustedRoot' | 'subtitlePath' | 'resolveUse' | keyof StoredIdentities> & { sentToResolve: boolean; available: boolean; subtitle: HistorySubtitle | null };
-export type HistoryInput = Omit<StoredRecord, 'id' | 'project' | 'managed' | 'trustedRoot' | 'fileName' | 'bytes' | 'createdAt' | 'lastUsedAt' | 'subtitlePath' | 'resolveUse' | keyof StoredIdentities> & { /** Main-only companion input; the path is validated but never exposed publicly. */ subtitle?: { filePath: string } | null };
+export type HistoryInput = Omit<StoredRecord, 'id' | 'project' | 'managed' | 'trustedRoot' | 'fileName' | 'bytes' | 'createdAt' | 'lastUsedAt' | 'subtitlePath' | 'resolveUse' | keyof StoredIdentities> & { subtitle?: { filePath: string } | null };
 const MAX_RECORDS = 200;
 const preparationFailure = (value: unknown): { profile: MediaProfile } | undefined => {
   const profile = (value as { profile?: unknown } | null)?.profile;
@@ -86,7 +85,6 @@ export class DownloadHistory {
   private ownedFile(root: ManagedRoot | null, path: string | null): OwnedFile | null {
     try { return root && path ? captureFile(AnchoredDir.capture(root.verify(), root), path) : null; } catch { return null; }
   }
-  /** A pathname grants nothing: only a file matching its stored identity is owned. */
   private captureRecord(r: StoredRecord): void {
     if (this.identities.has(r.id)) return;
     const root = r.managed ? this.recordRoot(r) : null;
@@ -281,7 +279,6 @@ export class DownloadHistory {
   list(): HistoryRecord[] { return this.records.map((r) => this.public(r)); }
   get(id: unknown): HistoryRecord | null { const r = typeof id === 'string' ? this.records.find((x) => x.id === id) : null; return r ? this.public(r) : null; }
   add(input: HistoryInput): HistoryRecord { return this.transaction(() => this.addRecord(input)); }
-  /** Main-only: the files this record may delete, as proven in this session. */
   owned(id: string): { media: OwnedFile | null; subtitle: OwnedFile | null } | undefined {
     const record = this.records.find(record => record.id === id);
     if (record) this.captureRecord(record);
@@ -301,7 +298,6 @@ export class DownloadHistory {
       if (!this.hasPath(input.filePath)) this.addRecord(input, root, journalled);
     });
   }
-  /** `known` carries identities captured earlier; without it the files are ones ClipDock has just published. */
   private addRecord(input: HistoryInput, root = this.root(), known?: StoredIdentities): HistoryRecord {
     const filePath = regular(input.filePath); if (!filePath || !supportedHistoryMediaPath(filePath)) throw new Error('Downloaded file is no longer available.');
     const source = storedHistorySource(input.provider, input.source); if (!source) throw new Error('Invalid download source.');
@@ -316,7 +312,6 @@ export class DownloadHistory {
       record.identity = parseIdentity(known.identity); record.subtitleIdentity = parseIdentity(known.subtitleIdentity);
       this.captureRecord(record);
     } else {
-      // Just published: the capture itself owns the file, even where no identity can be stored.
       const owner = record.managed ? this.recordRoot(record) : null;
       const media = this.ownedFile(owner, record.filePath), subtitle = this.ownedFile(owner, record.subtitlePath);
       record.identity = media ? storedIdentity(media) : undefined;
@@ -347,7 +342,6 @@ export class DownloadHistory {
     this.captureRecord(r);
     r.filePath = safe; r.fileName = basename(safe); r.bytes = statSync(safe).size; r.managed = retained;
     if (!retained) { r.trustedRoot = undefined; this.externalProvenance.delete(r.id); }
-    // The user picked this file, so it takes over from whatever the record owned before.
     const media = retained ? this.ownedFile(this.recordRoot(r), safe) : null;
     r.identity = media ? storedIdentity(media) : undefined;
     if (!retained) r.subtitleIdentity = undefined;
@@ -373,7 +367,6 @@ export class DownloadHistory {
       try { removable = removable && !!owned && verifyFile(owned) === safe; } catch { removable = false; }
       if (r.resolveUse || (filePath !== r.filePath && !removable)) {
         delete r.preparationFailed; this.moveToFront(r);
-        // An unchanged path is the same artifact: it brings the record's proof, not a fresh capture.
         const added = this.addRecord({ ...r, filePath, profile: next.profile, preparationFailed: undefined }, root, filePath === r.filePath ? { identity: r.identity } : undefined);
         return { ...added, originalKept: true };
       }

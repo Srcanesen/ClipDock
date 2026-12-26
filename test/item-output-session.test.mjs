@@ -435,7 +435,6 @@ test('cue filtering, selection, replacement/failure clearing, and stale reply gu
     return new Promise((resolve, reject) => { resolveCues = { resolve, reject }; });
   });
 
-  // Load and filter cues
   const first = load();
   resolveCues.resolve([
     { start: 2, end: 4, text: 'Hello world' },
@@ -456,7 +455,6 @@ test('cue filtering, selection, replacement/failure clearing, and stale reply gu
   assert.equal(session.range.outText, '0:04');
   assert.equal(session.range.modeLabel, '1 subtitle line');
 
-  // Replacing cues clears committed cue selection
   const replace = load();
   resolveCues.resolve([{ start: 20, end: 25, text: 'Replaced cue' }]);
   assert.deepEqual(await replace, { stale: false });
@@ -465,7 +463,6 @@ test('cue filtering, selection, replacement/failure clearing, and stale reply gu
   assert.equal(session.range.inText, '');
   assert.deepEqual(session.overrides(), {});
 
-  // Failing cue load clears committed cue selection and reports error
   session.toggleCue(0, true);
   assert.deepEqual(session.range.selection, { start: 20, end: 25, label: 'Custom range' });
   const fail = load();
@@ -475,7 +472,6 @@ test('cue filtering, selection, replacement/failure clearing, and stale reply gu
   assert.equal(session.range.selection, null);
   assert.deepEqual(session.overrides(), {});
 
-  // Stale cue replies are dropped on language, common-language, source, and provider changes
   for (const mutation of ['inspector-lang', 'common-lang', 'source', 'provider']) {
     const s = new ItemOutputSession();
     s.setSource({ id: 'a', duration: 60, chapters: [] });

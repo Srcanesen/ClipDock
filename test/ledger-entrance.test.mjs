@@ -1,4 +1,3 @@
-// A downloaded file's life, driven only through DownloadLedger's interface.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
@@ -38,7 +37,6 @@ function fixture(t) {
 
 const downloaded = (f, filePath, extra = {}) => ({ phase: 'downloaded', path: filePath, record: metadata, profile: 'fast', root: () => f.root, ...extra });
 
-/** The completion order for a download whose conversion failed: journal, History, settle. */
 function failedDownload(f, ledger, extra = {}) {
   const media = f.file('clip.mkv', 'original bytes');
   ledger.journal('job', downloaded(f, media));
@@ -53,7 +51,6 @@ const convert = f => async request => {
   return { filePath, fileName: 'clip.resolve.mp4' };
 };
 
-/** A preparation that stays open until the test settles it. */
 function held(f) {
   let settle, reject, started;
   const running = new Promise(resolve => { started = resolve; });

@@ -1,7 +1,3 @@
-// ClipDock renderer History session: owns the library records, stale-response
-// guard, search/filter matching, visible batch size, selection set & Shift-range
-// anchor, bulk-delete planning/execution, preparation tracking, thumbnail cache
-// and status precedence. Pure and DOM-free; host calls reach it via HistoryAdapter.
 import { createGenerationGuard } from './search-session';
 import { profileLabel } from './item-output-session';
 import type { MediaCard, MediaProfile, Provider, YoutubeChapter, YoutubeSelection } from './queue-model';

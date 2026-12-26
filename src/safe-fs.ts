@@ -126,8 +126,6 @@ function verifiedFileStat(file: OwnedFile): BigIntStats {
 }
 export function verifyFile(file: OwnedFile): string { verifiedFileStat(file); return file.path; }
 
-/** What History and the crash journal keep to prove, after a restart, that a file is still
- * the one ClipDock owned. Decimal strings keep 64-bit values exact in JSON. */
 export type StoredIdentity = Readonly<{dev: string; ino: string; birth: string}>;
 const integer = (value: unknown): value is string => typeof value === 'string' && /^-?\d{1,20}$/.test(value);
 /** A file system that cannot prove an identity yields none: no birth time, a zero inode, or

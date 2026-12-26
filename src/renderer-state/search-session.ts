@@ -1,6 +1,3 @@
-// ClipDock renderer search session — owns search, provider, orientation,
-// link-draft, YouTube stream, metadata-load and stock-key connection state.
-// Pure and DOM-free; host calls reach it via SearchAdapter.
 import { isStock, type PexelsKind, type Provider, type ResultSelection, type StagedSelection, type StockProvider } from './output-model';
 import {
   resultKeyFor,
@@ -316,7 +313,7 @@ export function detectSocialPlatform(input: string): SocialPlatform | null {
     if (host !== 'facebook.com' && host !== 'www.facebook.com') return null;
     if (/^\/watch\/?$/.test(pathname) && !url.searchParams.has('list') && !url.searchParams.has('playlist') && url.searchParams.getAll('v').length === 1 && /^[0-9]{1,40}$/.test(url.searchParams.get('v') ?? '')) return 'facebook';
     if (/^\/reel\/[0-9]{1,40}\/?$/.test(pathname) || /^\/(?:videos|[A-Za-z0-9._-]{1,80}\/videos)\/[0-9]{1,40}\/?$/.test(pathname)) return 'facebook';
-  } catch { /* the main process remains authoritative */ }
+  } catch {}
   return null;
 }
 
@@ -785,7 +782,7 @@ export class SearchSession {
         if (!thumbnail || this.#metadataGuard.isStale(request) || this.#provider !== 'social' || record.social?.id !== metadata.id) return;
         record.social = { ...record.social, thumbnailDataUrl: thumbnail };
         this.#emit({ kind: 'social-thumbnail' });
-      }).catch(() => { /* The metadata remains useful without an image. */ });
+      }).catch(() => {});
       this.#socialPlatform = metadata.platform;
       this.#emit({ kind: 'metadata-loaded', provider: 'social', statusText: `Detected ${socialPlatformLabel(metadata.platform)}. Choose a quality and download.` });
     } catch (err) {
@@ -922,7 +919,7 @@ export class SearchSession {
     try {
       status = await this.#adapter.stockKeyStatus(source);
       this.#stockConnections[source].connected = status.connected;
-    } catch { /* Keep the last known state. */ }
+    } catch {}
     this.#stockConnections[source] = {
       status,
       connected: this.#stockConnections[source].connected,

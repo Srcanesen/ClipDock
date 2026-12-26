@@ -350,7 +350,6 @@ export interface CompletionPrepareRequest {
 }
 
 export interface ArtifactCompletionDependencies {
-  /** Ledger crash journal; it never throws into the media work. */
   journal?: (jobId: string, step: JournalStep) => void;
   artifactRoot?: () => ManagedRoot;
   /** Re-validate the final artifact exactly like the card registry does. */

@@ -370,7 +370,6 @@ for (const mode of ['finished', 'failed', 'cancelled']) {
   });
 }
 
-/** Run a real crash, then let the test tamper with the disk before the next start. */
 async function restartAfterCrash(t, mode, tamper) {
   const seen = {};
   const f = await mainFixture(t, { setup({ root, userData }) {
@@ -386,8 +385,6 @@ async function restartAfterCrash(t, mode, tamper) {
 const replaceFile = file => { fs.renameSync(file, `${file}.original`); fs.writeFileSync(file, 'UNRELATED USER FILE'); };
 const content = file => fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
 
-// Before the commit History still names the source, so the output is the leftover; after it, the source is.
-// A leftover goes only while it and the file History names are both the journalled ones.
 const unchanged = () => {};
 const replaced = key => seen => replaceFile(seen[key]);
 const missing = key => seen => fs.unlinkSync(seen[key]);

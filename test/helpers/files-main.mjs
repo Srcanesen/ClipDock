@@ -46,7 +46,6 @@ export async function mainFixture(t, options={}) {
   mocks['./engine-host']=hostModule.exports;
   const module={exports:{}};
   context.module=module;context.exports=module.exports;
-  // The ledger opens History itself, so substitute the class where the ledger looks it up.
   const historyModule=require('../../dist/history.js'), realHistory=historyModule.DownloadHistory;
   historyModule.DownloadHistory=mocks['./history'].DownloadHistory;
   try { vm.runInContext('(function(module,exports,require){'+(options.mainSource??fs.readFileSync('dist/main.js','utf8'))+'\n})(module,exports,require);',context); }
@@ -57,5 +56,4 @@ export async function mainFixture(t, options={}) {
 }
 export const historyInput=filePath=>({provider:'youtube',source:'https://www.youtube.com/watch?v=dQw4w9WgXcQ',filePath,assetId:null,title:'Clip',creator:null,profile:'original',quality:'best',mediaMode:'video',selection:null,automation:{provider:'youtube',source:'https://www.youtube.com/watch?v=dQw4w9WgXcQ',selection:null,chapters:[]}});
 export const download=f=>f.invoke('downloadYoutube','https://www.youtube.com/watch?v=dQw4w9WgXcQ','best','original','job',{mediaMode:'video',audioFormat:'wav',subtitles:false,subtitleLanguage:'en'});
-/** What the app stores to prove a file is still its own; undefined for a file that is not there. */
 export const identityOf=file=>{const info=fs.lstatSync(file,{bigint:true,throwIfNoEntry:false});return info&&{dev:String(info.dev),ino:String(info.ino),birth:String(info.birthtimeNs)};};

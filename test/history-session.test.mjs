@@ -143,11 +143,9 @@ test('selection supports Shift ranges, forward/backward toggles, and prunes hidd
   assert.equal(session.toggleSelection('r5', true, true), true);
   assert.deepEqual(selectedIds(session), ['r2', 'r3', 'r4', 'r5']);
 
-  // Shift-deselect back to r3 clears r3..r5 and leaves r2 selected.
   assert.equal(session.toggleSelection('r3', false, true), true);
   assert.deepEqual(selectedIds(session), ['r2']);
 
-  // Selecting past the first batch and resetting filters prunes rows outside the visible batch.
   session.showMore();
   session.toggleSelection('r24', true, false);
   assert.deepEqual(selectedIds(session), ['r2', 'r24']);
@@ -155,13 +153,11 @@ test('selection supports Shift ranges, forward/backward toggles, and prunes hidd
   assert.equal(session.view.visible.length, 20);
   assert.deepEqual(selectedIds(session), ['r2']);
 
-  // Refreshing after an external deletion prunes removed IDs inside refresh().
   rows = rows.filter(item => item.id !== 'r2');
   await session.refresh(false);
   assert.deepEqual(selectedIds(session), []);
   assert.equal(session.view.selectedCount, 0);
 
-  // Off-batch or unknown IDs cannot be toggled.
   assert.equal(session.toggleSelection('r25', true, false), false);
 });
 
@@ -274,7 +270,6 @@ test('thumbnail loading deduplicates concurrent requests, caches hits, and evict
   assert.equal(await session.loadThumbnail('a'), 'data:image/png;base64,AAA');
   assert.equal(thumbCalls, 1);
 
-  // In-flight request for 'b' ignored if 'b' is evicted by refresh before settling.
   const bReq = session.loadThumbnail('b');
   assert.equal(thumbCalls, 2);
   rows = [record('a'), record('c')];
@@ -283,18 +278,15 @@ test('thumbnail loading deduplicates concurrent requests, caches hits, and evict
   assert.equal(await bReq, null);
   assert.equal(session.getThumbnail('b'), null);
 
-  // Relink evicts cached thumbnail for 'a'.
   await session.performAction('a', 'relink');
   assert.equal(session.getThumbnail('a'), null);
 
-  // Single delete evicts cached thumbnail for 'c'.
   const cReq = session.loadThumbnail('c');
   requests[2].resolve('data:image/png;base64,CCC');
   assert.equal(await cReq, 'data:image/png;base64,CCC');
   await session.deleteSingle('c');
   assert.equal(session.getThumbnail('c'), null);
 
-  // clearAll evicts remaining cached thumbnails.
   const aAgain = session.loadThumbnail('a');
   requests[3].resolve('data:image/png;base64,AAA2');
   assert.equal(await aAgain, 'data:image/png;base64,AAA2');
@@ -360,17 +352,14 @@ test('status precedence prefers deleteResult over statusOverride over count copy
   await session.executeBulkDelete();
   assert.deepEqual(session.view.status, { text: '0 deleted, 1 failed: Locked.', error: true, loading: false });
 
-  // Periodic poll error keeps existing deleteResult visible.
   listError = new Error('Transient poll error');
   await session.refresh(true);
   assert.deepEqual(session.view.status, { text: '0 deleted, 1 failed: Locked.', error: true, loading: false });
 
-  // Explicit refresh clears deleteResult and exposes the new load error.
   listError = new Error('History unavailable');
   await session.refresh(false);
   assert.deepEqual(session.view.status, { text: 'History unavailable', error: true, loading: false });
 
-  // Post-bulk-delete refresh error wins over deleteResult.
   listError = null;
   await session.refresh(false);
   session.selectAllVisible(true);
@@ -390,13 +379,11 @@ test('periodic refresh stays in-place after drag+search and rebuilds if list ret
   const session = new HistorySession(makeAdapter({ list: async () => rows }));
   await session.refresh(false);
 
-  // Case A: drag updates sentToResolve, search rebuilds rows from newer data, then poll confirms it.
   session.markSentToResolve('b');
   session.setFilters({ query: ' ' });
   rows = [record('a'), record('b', { sentToResolve: true })];
   assert.deepEqual(await session.refresh(true), { stale: false, rebuild: false });
 
-  // Case B (reverse): filter paints newer data (markSentToResolve), then list returns to earlier state -> must rebuild.
   session.markSentToResolve('a');
   session.setFilters({ query: '' });
   rows = [record('a', { sentToResolve: false }), record('b', { sentToResolve: true })];

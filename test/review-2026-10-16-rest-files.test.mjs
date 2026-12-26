@@ -177,7 +177,6 @@ test('history admits remounted files only after an explicit root selection', t =
   const {base, dir} = fixture(t), media = path.join(dir, 'clip.mp4'); fs.writeFileSync(media, 'original');
   const history = new DownloadHistory(path.join(base, 'history.json'), dir), record = history.add(input(media));
   fs.renameSync(dir, `${dir}-original`); fs.mkdirSync(dir);
-  // A true remount: the published file itself appears under a new folder identity. The old folder keeps a stand-in.
   fs.renameSync(path.join(`${dir}-original`, 'clip.mp4'), media); fs.writeFileSync(media, 'remounted');
   fs.writeFileSync(path.join(`${dir}-original`, 'clip.mp4'), 'original');
   assert.equal(history.delete(record.id, [], false, true).deleted, false);

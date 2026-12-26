@@ -202,7 +202,6 @@ test('SearchSession: YouTube stream equal final page avoids rebuild, different f
   }));
   session.subscribe((event) => events.push(event));
 
-  // Equal final page -> rebuildResults: false
   const p1 = session.submitSearch('stream-eq');
   const itemA = ytItem('aaaaaaaaaaa', 'First');
   session.receiveYoutubeSearchPage({
@@ -216,7 +215,6 @@ test('SearchSession: YouTube stream equal final page avoids rebuild, different f
   assert.equal(events.some(e => e.kind === 'search-state' && e.rebuildResults), false);
   assert.equal(session.view.youtubePage?.totalResults, 12);
 
-  // Different final page -> rebuildResults: true
   const p2 = session.submitSearch('stream-diff');
   session.receiveYoutubeSearchPage({
     generation: pending[1].generation,
@@ -228,7 +226,6 @@ test('SearchSession: YouTube stream equal final page avoids rebuild, different f
   assert.equal(events.some(e => e.kind === 'search-state' && e.rebuildResults && e.clearSelection), true);
   assert.equal(session.view.youtubePage?.results[0].id, 'bbbbbbbbbbb');
 
-  // Typing during stream cancels and suppresses late replies
   const p3 = session.submitSearch('stream-cancel');
   session.receiveYoutubeSearchPage({
     generation: pending[2].generation,
@@ -265,7 +262,6 @@ test('SearchSession: stale search results, out-of-order replies, and provider-sw
   assert.equal(session.view.youtubePage?.results[0].id, 'fresh000002');
   assert.equal(session.result('youtube:fresh000002')?.id, 'fresh000002');
 
-  // Switch provider while Pinterest search is pending; late Pinterest error cannot touch state
   session.setProvider('pinterest');
   const p3 = session.submitSearch('pin-old');
   session.setProvider('youtube');
@@ -308,11 +304,9 @@ test('SearchSession: metadata busy and status text keep owner across card and in
   assert.equal(session.view.metadataBusy, true);
   assert.equal(session.view.busyCardKeys.has(stage.key), true);
 
-  // Starting an inspector load supersedes the card load
   const inspectorRun = session.loadYoutube('https://www.youtube.com/watch?v=bbbbbbbbbbb');
   assert.equal(session.view.metadataBusy, true);
 
-  // Older card load fails late -> must not clear metadataBusy or emit status-message
   events.length = 0;
   loads[0].reject(new Error('Old failure'));
   await cardRun;
@@ -390,13 +384,11 @@ test('SearchSession: provider 429/network failures set error state rather than e
   await session.submitSearch('forest');
   assert.equal(session.view.stockPage !== null, true);
 
-  // Failed disconnect keeps connected state and results
   await session.disconnectStock('pexels');
   assert.equal(session.view.stockConnections.pexels.connected, true);
   assert.equal(session.view.stockConnections.pexels.error, 'Could not disconnect Pexels. The saved credential was not removed.');
   assert.equal(session.view.stockPage !== null, true);
 
-  // Successful disconnect clears Pexels state
   const session2 = new SearchSession(makeAdapter({
     searchStock: async (_s, kind, query, page) => ({ query, page, pageSize: 10, results: [stockItem(1, kind)], hasPrevious: false, hasNext: false, totalResults: 1 }),
   }));

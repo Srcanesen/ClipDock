@@ -134,9 +134,6 @@ async function refreshHistoryProject(): Promise<void> {
   catch { currentProjectName = null; currentProjectReadAt = null; }
 }
 
-// One shared completion-service dependency bundle: the card registry, ledger,
-// project refresh, file validation, and media-prep runner are common to
-// every provider; only the provider event channel differs per handler.
 const completionDeps: Omit<ArtifactCompletionDependencies, 'emitCompleted'> = {
   journal: (jobId, step) => ledger.journal(jobId, step), artifactRoot: () => engineHost.operationRoot(),
   // Provider artifacts must remain under the root their active job used.
@@ -186,7 +183,7 @@ const engineHost = createEngineHost({
   disposeCredential: async () => { await Promise.all([stockCredentials.pexels.dispose?.(), stockCredentials.pixabay.dispose?.()]); },
 });
 
-// History can consult the root while loading legacy records; the host above captured it.
+// History can consult the root while loading legacy records; engineHost above must exist first.
 const ledger = DownloadLedger.open({
   historyFile: path.join(app.getPath('userData'), 'download-history.json'),
   journalFile: path.join(app.getPath('userData'), 'pending-artifacts.json'),

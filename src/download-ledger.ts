@@ -13,11 +13,9 @@ import type { HistoryDeleteResult, MediaProfile } from './shared';
 export type Card = Readonly<{ path: string; profile?: string; automation?: TimelineAutomation; historyId?: string; trustedRoot?: ManagedRoot; passive?: boolean; subtitlePath?: string; ownerPath?: string; ownedMedia?: OwnedFile; ownedSubtitle?: OwnedFile }>;
 
 type MediaPrep = ReturnType<typeof createMediaPrep>;
-/** What the ledger needs from the host to convert a retained source again. */
 export type ConversionServices = {
   prepareMedia: (request: Parameters<MediaPrep['prepare']>[0] & { subtitlePath?: string }) => ReturnType<MediaPrep['prepare']>;
   cancelMediaPreparation: MediaPrep['cancel'];
-  /** Admits a retry as a host operation. */
   operation: <T>(work: () => Promise<T>) => Promise<T>;
 };
 export type LedgerOptions = ConversionServices & {
@@ -30,13 +28,11 @@ export type LedgerOptions = ConversionServices & {
   mediaInUse: () => boolean;
   mediaPathsInUse: () => ReadonlySet<string>;
 };
-/** One download's progress towards History, journalled so a crash cannot strand its file. */
 export type JournalStep =
   | { phase: 'downloaded'; path: string; subtitlePath?: string; record: Omit<HistoryInput, 'filePath'>; profile: MediaProfile; root: () => ManagedRoot }
   | { phase: 'prepared'; path: string; profile: 'fast' | 'editing' }
   | { phase: 'settled' };
 
-/** The single entrance to a downloaded file's life; History and the crash journal stay behind it. */
 export class DownloadLedger {
   private readonly cards = new Map<string, Card>();
   private readonly historyCards = new Map<string, string>();
@@ -47,7 +43,6 @@ export class DownloadLedger {
   private readonly operation: ConversionServices['operation'];
   private readonly conversions: ReturnType<typeof createHistoryPreparationHandlers>;
 
-  /** Production entry: the ledger opens its own stores. */
   static open(options: LedgerOptions): DownloadLedger {
     const pending = new PendingArtifacts(options.journalFile);
     const history = new DownloadHistory(options.historyFile, options.managedRoot, options.projectName, options.thumbnails, options.defaultFolder);
@@ -66,7 +61,7 @@ export class DownloadLedger {
     });
   }
 
-  /** Replays the crash journal. Call once, after the single-instance lock and before the panel can ask. */
+  /** Call once, after the single-instance lock and before the panel can ask. */
   recover(): void { if (this.pending) recoverPendingArtifacts(this.history, this.pending); }
 
   journal(jobId: string, step: JournalStep): void {
@@ -78,7 +73,6 @@ export class DownloadLedger {
       if (step.phase === 'prepared') {
         const entry = pending.list().find(entry => entry.id === id);
         if (entry?.kind === 'download') {
-          // An unchanged path keeps its proof; converted output was published just now.
           const identity = step.path === entry.path ? entry.identity : publishedIdentity(this.history.admitRoot(entry.trustedRoot), step.path);
           pending.put({ ...entry, path: step.path, identity, requestedProfile: undefined, record: { ...entry.record, profile: step.profile } });
         }
@@ -96,7 +90,6 @@ export class DownloadLedger {
     return this.operation(() => this.conversions.retryPreparation(id, emit));
   }
   cancelConversion(id: unknown): Promise<boolean> { return this.conversions.cancelPreparation(id); }
-  /** Running retries finish shutting down before the host's services are disposed. */
   shutdown(disposeServices: () => Promise<unknown>): Promise<unknown> {
     return this.conversions.shutdown().then(() => Promise.allSettled([disposeServices(), this.history.dispose()]));
   }
@@ -132,7 +125,6 @@ export class DownloadLedger {
       const ownedMedia = captureFile(dir, card.path);
       let ownedSubtitle: OwnedFile | undefined;
       try { if (card.subtitlePath) ownedSubtitle = captureFile(dir, card.subtitlePath); } catch { /* Unavailable companions grant no deletion authority. */ }
-      // A History entry's paths come from disk: only its record says which files are ClipDock's.
       const owned = record ? this.history.owned(record.id) : undefined;
       card = { ...card, ownedMedia: record ? owned?.media ?? undefined : ownedMedia, ownedSubtitle: record ? owned?.subtitle ?? undefined : ownedSubtitle };
     }
@@ -283,24 +275,20 @@ export class DownloadLedger {
   }
 }
 
-/** The identity of a file ClipDock has just published, for the journal. */
 function publishedIdentity(root: ManagedRoot | null, path: string | undefined): StoredIdentity | undefined {
   try { return root && path ? storedIdentity(captureFile(AnchoredDir.capture(root.verify(), root), path)) : undefined; } catch { return undefined; }
 }
 
-/** The file at a journalled path, only while it is still the one the journal identified. */
 function journalledFile(root: ManagedRoot, path: string, identity: StoredIdentity | undefined): OwnedFile | null {
   if (root.resolve(path) !== path) return null;
   const file = captureFile(AnchoredDir.capture(root.verify(), root), path);
   return matchesStored(file, identity) ? file : null;
 }
 
-/** Journal failures must never turn successful media work into a failure. */
 function journalAttempt(operation: () => void): void {
   try { operation(); } catch (error) { console.warn('ClipDock pending artifacts could not be updated.', error); }
 }
 
-/** Synchronous startup replay runs before History IPC or the panel is available. */
 export function recoverPendingArtifacts(history: DownloadHistory, pending: PendingArtifacts): void {
   for (const entry of pending.list()) {
     try {
@@ -322,7 +310,6 @@ export function recoverPendingArtifacts(history: DownloadHistory, pending: Pendi
         const hit = history.recoveryArtifact(entry.historyId);
         const root = hit?.trustedRoot;
         const source = [entry.sourcePath, entry.sourceIdentity] as const, output = [entry.outputPath, entry.outputIdentity] as const;
-        // The file History does not name is the leftover. It goes only while the one History names is intact.
         const [kept, leftover] = hit?.path === entry.outputPath ? [output, source] : hit?.path === entry.sourcePath ? [source, output] : [];
         if (root && kept && leftover && kept[0] !== leftover[0] && journalledFile(root, ...kept)) {
           const media = journalledFile(root, ...leftover);
@@ -334,7 +321,6 @@ export function recoverPendingArtifacts(history: DownloadHistory, pending: Pendi
   }
 }
 
-/** Retry a retained source using the same preparation worker and shutdown lifecycle as downloads. */
 export function createHistoryPreparationHandlers(deps: {
   history: DownloadHistory;
   pendingArtifacts?: PendingArtifacts;
@@ -372,17 +358,15 @@ export function createHistoryPreparationHandlers(deps: {
       let next: (HistoryRecord & { originalKept?: true }) | null;
       try { next = deps.history.replacePreparedArtifact(id, { filePath: prepared.filePath, profile: record.preparationFailed.profile }, deps.protectedPaths?.() ?? []); }
       catch (error) {
-        // A durable commit can precede a failing cache/public projection step.
         const original = deps.history.get(id);
         const committed = original && !original.preparationFailed ? deps.history.list().find(candidate => candidate.profile === record.preparationFailed!.profile && !candidate.preparationFailed && deps.history.resolve(candidate.id)?.path === prepared.filePath) : undefined;
         if (!committed) throw error;
         next = { ...committed, ...(committed.id !== id ? { originalKept: true as const } : {}) };
       }
       if (!next) throw new Error('History item could not be updated.');
-      // The saved record now owns the prepared output. Cleanup cannot roll back that commit.
       const converted = output; output = undefined;
-      try { deps.replaced(id, next.id); } catch { /* The next History listing retries the ledger binding. */ }
-      if (converted && !next.originalKept) { try { removeOwned(source); } catch { /* Preserve the source if safe cleanup is no longer possible. */ } }
+      try { deps.replaced(id, next.id); } catch {}
+      if (converted && !next.originalKept) { try { removeOwned(source); } catch {} }
       journalAttempt(() => deps.pendingArtifacts?.remove(run.jobId));
       return { cancelled: false, profile: record.preparationFailed.profile, ...(next.originalKept ? { originalKept: true } : {}) };
     } catch (error) {
@@ -403,7 +387,6 @@ export function createHistoryPreparationHandlers(deps: {
     if (shutdownPromise) return shutdownPromise;
     shuttingDown = true;
     const runs = [...active.values()];
-    // Mark every continuation cancelled before yielding or disposing the worker.
     const cancellations = [...active.keys()].map(id => cancelPreparation(id));
     shutdownPromise = Promise.allSettled(cancellations).then(async () => { await Promise.all(runs.map(run => run.done)); });
     return shutdownPromise;

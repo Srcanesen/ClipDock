@@ -80,7 +80,6 @@ for (const scenario of ['evicted record', 'failed history write']) {
   });
 }
 
-// Everything below registers in one History instance and deletes through a fresh one, as after a restart.
 function restartFixture(t) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'ledger-restart-')));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -247,7 +246,6 @@ test('bulk delete after a restart counts deleted and preserved entries correctly
   assert.deepEqual([f.media, second, third].map(file => fs.existsSync(file)), [false, true, true]);
 });
 
-// Choosing the download folder again rebuilds ownership in the running session.
 for (const origin of ['recorded', 'relinked']) {
   for (const state of ['replaced', 'remounted']) {
     test(`same session, ${origin} files ${state} before the folder is chosen again are ${state === 'replaced' ? 'kept' : 'deleted'}`, t => {

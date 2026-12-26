@@ -1,6 +1,3 @@
-// ClipDock renderer status session: host-status refresh flights.
-// Pure and DOM-free; the renderer keeps timers, DOM and IPC.
-
 export interface StatusFlight { readonly generation: number; readonly epoch: number }
 
 export class StatusRefreshSession {
