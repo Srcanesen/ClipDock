@@ -312,6 +312,7 @@ historySession.subscribe((event) => {
     }
     if (event.periodic) for (const id of historyPreparationViews.keys()) paintHistoryPreparation(id);
     renderHistoryStatus();
+    renderHistoryEmptyState();
   } else if (event.kind === 'selection') {
     renderHistoryStatus();
     updateHistorySelection();
@@ -440,7 +441,7 @@ function wireResizableRegions(): void {
   applySplits();
 }
 
-function setText(id: string, text: string, ok?: boolean): void { const el = $(id); el.textContent = text; if (ok !== undefined) { el.classList.toggle('ok', ok); el.classList.toggle('err', !ok); } }
+function setText(id: string, text: string, ok?: boolean): void { const el = $(id); el.textContent = text; if (ok !== undefined) { el.classList.toggle('ok', ok); el.classList.toggle('err', !ok); if (id === 'message') { if (ok) el.removeAttribute('tabindex'); else el.tabIndex = 0; } } }
 type PreferenceKey = 'source' | 'output-intent' | 'handoff-intent' | 'target-bin' | 'timeline-placement' | 'permitted-content-ack' | 'detail-width' | 'common-quality' | 'common-media-mode' | 'common-audio-format' | 'common-subtitles' | 'common-subtitle-language';
 function readPreference(key: PreferenceKey): string | null { try { return window.localStorage?.getItem(`clipdock.${key}`) ?? null; } catch { return null; } }
 function writePreference(key: PreferenceKey, value: string): void { try { window.localStorage?.setItem(`clipdock.${key}`, value); } catch { /* Preferences are optional and never block the workflow. */ } }
@@ -2022,7 +2023,7 @@ function renderQueue(): void {
     const details = document.createElement('div'); details.className = 'download-details operation-details';
     const title = document.createElement('p'); title.className = 'value operation-source'; title.dataset.field = 'source-title'; title.textContent = item.title;
     const meta = document.createElement('p'); meta.className = 'hint operation-meta'; meta.dataset.field = 'operation'; const sourceLabel = item.provider === 'social' ? socialPlatformLabel(item.platform ?? null) : item.provider === 'pinterest' ? `${item.pinterestItem?.kind === 'image' ? 'Image' : 'Video'} · ${item.pinterestItem?.kind === 'image' ? 'Original' : profileLabel(item.profile)}` : isStock(item.provider) ? `${item.pexelsAsset?.kind === 'photo' ? 'Photo' : profileLabel(item.profile)} · ${item.quality}` : item.options.mediaMode === 'audio' ? item.options.audioFormat === 'm4a' ? 'AAC (M4A)' : item.options.audioFormat.toUpperCase() : `${profileLabel(item.profile)} · ${item.quality}`; meta.textContent = `${sourceLabel} · ${intentLabel(item.intent)} · Source: ${source}${item.channel ? ` · Creator: ${item.channel}` : ''}`;
-    const status = document.createElement('p'); status.className = item.transferError || item.actionError ? 'message err queue-state operation-status' : 'message queue-state operation-status'; status.dataset.state = item.status; status.dataset.field = 'status'; status.textContent = queueStatusText(item);
+    const status = document.createElement('p'); status.className = item.transferError || item.actionError ? 'message err queue-state operation-status' : 'message queue-state operation-status'; status.dataset.state = item.status; status.dataset.field = 'status'; if (item.transferError || item.actionError || item.status === 'failed') status.tabIndex = 0; status.textContent = queueStatusText(item);
     const statusLine = document.createElement('div'); statusLine.className = 'status-line';
     const chip = queueStateChip(item); if (chip) statusLine.append(chip);
     statusLine.append(status); details.append(title, meta, statusLine);
@@ -2356,6 +2357,22 @@ function renderHistoryStatus(): void {
   status.textContent = view.text;
   status.classList.toggle('err', view.error);
 }
+const HISTORY_EMPTY_COPY = {
+  none: ['Nothing downloaded yet.', 'Downloads you finish will appear here.'],
+  noMatch: ['No clips match.', 'Clear the search or pick another filter.'],
+} as const;
+function renderHistoryEmptyState(): void {
+  const empty = document.getElementById('history-empty-state'); if (!empty) return;
+  const view = historySession.view;
+  const [title, hint] = view.total === 0 ? HISTORY_EMPTY_COPY.none : HISTORY_EMPTY_COPY.noMatch;
+  const titleEl = document.getElementById('history-empty-title');
+  const hintEl = document.getElementById('history-empty-hint');
+  if (titleEl) titleEl.textContent = title;
+  if (hintEl) hintEl.textContent = hint;
+  empty.classList.toggle('hidden', !view.showEmpty);
+  (empty as HTMLElement).hidden = !view.showEmpty;
+  empty.setAttribute('aria-hidden', String(!view.showEmpty));
+}
 function changeHistoryFilters(): void {
   historySession.setFilters(historyFilters());
 }
@@ -2395,18 +2412,13 @@ function renderHistoryChips(): void {
 async function renderHistory(): Promise<void> {
   const list = $('history-list');
   const showMore = document.getElementById('history-show-more') as HTMLButtonElement | null;
-  const historyEmpty = document.getElementById('history-empty-state');
   const view = historySession.view;
   closeHistoryActions();
   const restoreFocus = captureListFocus(list, 'recordId');
   list.replaceChildren(); historyHostRefreshers = []; historySelectionViews.clear(); historyPreparationViews.clear(); renderHistoryChips();
   renderHistoryStatus();
   if (showMore) showMore.classList.toggle('hidden', !view.hasMore);
-  if (historyEmpty) {
-    historyEmpty.classList.toggle('hidden', !view.showEmpty);
-    (historyEmpty as HTMLElement).hidden = !view.showEmpty;
-    historyEmpty.setAttribute('aria-hidden', String(!view.showEmpty));
-  }
+  renderHistoryEmptyState();
   for (const record of view.visible) {
     const recordId = record.id;
     const source = providerLabel(record.provider);

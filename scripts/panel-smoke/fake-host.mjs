@@ -99,7 +99,7 @@ class TimelineItem {
     this.duration = duration;
   }
   GetStart() { return this.start; }
-  GetEnd() { return this.start + this.duration - 1; }
+  GetEnd() { return this.start + this.duration; }
   GetDuration() { return this.duration; }
   GetMediaPoolItem() { return this.clip; }
 }
@@ -187,10 +187,10 @@ class MediaPool {
         start = Number.isFinite(Number(entry.recordFrame)) ? Number(entry.recordFrame) : null;
         const first = Number(entry.startFrame);
         const last = Number(entry.endFrame);
-        if (Number.isFinite(first) && Number.isFinite(last) && last >= first) duration = last - first + 1;
+        if (Number.isFinite(first) && Number.isFinite(last) && last > first) duration = last - first;
       }
       if (!(clip instanceof MediaPoolItem)) continue;
-      if (start === null) start = timeline.GetEndFrame() + (timeline.items.length ? 1 : 0);
+      if (start === null) start = timeline.GetEndFrame();
       if (duration === null) duration = clip.frames;
       const item = new TimelineItem(clip, start, duration);
       timeline.items.push(item);

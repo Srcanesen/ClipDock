@@ -99,10 +99,14 @@ function loadRenderer({ records = [], hostStatus = null, historyListImpl = null,
     innerHeight: 720,
     confirm: () => true,
   };
-  for (const id of ['message', 'history-list', 'history-status', 'history-show-more', 'history-search-input', 'history-provider-filter', 'history-availability-filter', 'history-refresh-btn', 'youtube-target-bin']) {
+  for (const id of ['message', 'history-list', 'history-status', 'history-empty-state', 'history-empty-title', 'history-empty-hint', 'history-show-more', 'history-search-input', 'history-provider-filter', 'history-availability-filter', 'history-refresh-btn', 'youtube-target-bin']) {
     const tag = id === 'history-status' ? 'p' : id === 'history-search-input' ? 'input' : id === 'history-provider-filter' || id === 'history-availability-filter' ? 'select' : id === 'history-show-more' || id === 'history-refresh-btn' ? 'button' : 'div';
     elements.set(id, makeElement(tag));
   }
+  elements.get('history-empty-state').className = 'library-empty-state history-empty-state hidden';
+  elements.get('history-empty-state').hidden = true;
+  elements.get('history-empty-title').textContent = 'No clips match.';
+  elements.get('history-empty-hint').textContent = 'Clear the search or pick another filter.';
   elements.get('history-provider-filter').value = 'all';
   elements.get('history-availability-filter').value = 'all';
   elements.get('youtube-target-bin').value = 'active';
@@ -236,6 +240,99 @@ test('aria-live status covers loading, empty, and no-match states', async () => 
   elements.get('history-search-input').value = '';
   elements.get('history-search-input').listeners.input();
   assert.equal(elements.get('history-status').textContent, 'Showing 1 of 1 download.');
+});
+
+test('empty History uses empty-history copy for start, filters and recovery; filtered no-match keeps today\'s copy', async () => {
+  let records = [];
+  const { context, elements, api } = loadRenderer({ records: [] });
+  const empty = elements.get('history-empty-state');
+  const title = elements.get('history-empty-title');
+  const hint = elements.get('history-empty-hint');
+  let finishList;
+  api.historyList = () => new Promise(resolve => { finishList = resolve; });
+  const loading = context.refreshHistory();
+  assert.equal(empty.hidden, true, 'empty state stays hidden during loading');
+  assert.equal(elements.get('history-list').getAttribute('data-loading'), 'true');
+  finishList([]);
+  await loading;
+  assert.equal(empty.hidden, false, 'empty state appears on first start');
+  assert.equal(title.textContent, 'Nothing downloaded yet.');
+  assert.equal(hint.textContent, 'Downloads you finish will appear here.');
+  assert.equal(elements.get('history-status').textContent, 'No downloads in history yet.');
+
+  elements.get('history-provider-filter').value = 'pexels';
+  elements.get('history-provider-filter').listeners.change();
+  assert.equal(empty.hidden, false, 'empty History with a filter still fits an empty History');
+  assert.equal(title.textContent, 'Nothing downloaded yet.');
+  assert.equal(elements.get('history-status').textContent, 'No downloads in history yet.');
+  elements.get('history-provider-filter').value = 'all';
+  elements.get('history-provider-filter').listeners.change();
+
+  api.historyList = async () => { throw new Error('History unavailable.'); };
+  await context.refreshHistory();
+  assert.equal(empty.hidden, true, 'failed load hides the empty state and shows the error status');
+  assert.equal(elements.get('history-status').textContent, 'History unavailable.');
+  api.historyList = async () => records;
+  await context.refreshHistory();
+  assert.equal(empty.hidden, false, 'a successful load restores the empty state');
+  assert.equal(title.textContent, 'Nothing downloaded yet.');
+
+  records = [historyRecord({ id: 'only', title: 'Only clip' })];
+  await context.refreshHistory();
+  elements.get('history-search-input').value = 'no such clip';
+  elements.get('history-search-input').listeners.input();
+  assert.equal(empty.hidden, false);
+  assert.equal(title.textContent, 'No clips match.');
+  assert.equal(hint.textContent, 'Clear the search or pick another filter.');
+  assert.equal(elements.get('history-status').textContent, 'No history entries match the current search or filters.');
+  elements.get('history-search-input').value = '';
+  elements.get('history-search-input').listeners.input();
+});
+
+test('empty History copy follows deleting the last record and Clear history', async () => {
+  let records = [historyRecord({ id: 'last', title: 'Last clip' })];
+  const { context, elements, api } = loadRenderer({ records: [], historyListImpl: async () => records, historyDeleteImpl: async () => { records = []; return { deleted: true, removed: true }; } });
+  const empty = elements.get('history-empty-state');
+  const title = elements.get('history-empty-title');
+  const hint = elements.get('history-empty-hint');
+  await context.refreshHistory();
+  assert.equal(title.textContent, 'No clips match.');
+  const record = records[0];
+  await context.historyAction(record, 'delete');
+  assert.equal(empty.hidden, false);
+  assert.equal(title.textContent, 'Nothing downloaded yet.');
+  assert.equal(hint.textContent, 'Downloads you finish will appear here.');
+  assert.equal(elements.get('history-status').textContent, 'No downloads in history yet.');
+
+  records = [historyRecord({ id: 'clear-me', title: 'Clear clip' })];
+  await context.refreshHistory();
+  api.historyClear = async () => { records = []; return 1; };
+  await context.clearHistory();
+  assert.equal(empty.hidden, false);
+  assert.equal(title.textContent, 'Nothing downloaded yet.');
+  assert.equal(hint.textContent, 'Downloads you finish will appear here.');
+  assert.equal(elements.get('history-status').textContent, 'No downloads in history yet.');
+});
+
+test('failed refresh with no matching record restores the empty state on the next status update', async () => {
+  let records = [historyRecord({ id: 'only', title: 'Only clip' })];
+  let fail = false;
+  const { context, elements } = loadRenderer({ historyListImpl: async () => { if (fail) throw new Error('History unavailable.'); return records; } });
+  const empty = elements.get('history-empty-state');
+  const title = elements.get('history-empty-title');
+  await context.refreshHistory();
+  elements.get('history-search-input').value = 'no such clip';
+  elements.get('history-search-input').listeners.input();
+  assert.equal(empty.hidden, false);
+  assert.equal(title.textContent, 'No clips match.');
+  fail = true;
+  await context.refreshHistory();
+  assert.equal(empty.hidden, true);
+  assert.equal(elements.get('history-status').textContent, 'History unavailable.');
+  fail = false;
+  await context.refreshHistory(true);
+  assert.equal(empty.hidden, false, 'status-only refresh must show the empty state without waiting for a list rebuild');
+  assert.equal(title.textContent, 'No clips match.');
 });
 
 test('history delete reports file and record outcomes without claiming false success', async () => {

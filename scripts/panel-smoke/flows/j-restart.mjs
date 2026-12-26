@@ -56,7 +56,10 @@ export default {
       expectEqual('file deleted after restart', [], files);
       const status = await driver.text('#history-status');
       expectEqual('History empty status', 'No downloads in history yet.', status);
-      return { expected: { dialog: outcome.dialog.message, message: 'Removed from history and deleted the managed file.', files: [], status: 'No downloads in history yet.' }, actual: { message: await driver.text('#message'), files, status }, screenshot: await ctx.screenshot('04-after-restart-deleted.png') };
+      const historyEmptyText = await driver.text('#history-empty-state');
+      expectTrue('History empty title after last deletion', historyEmptyText.includes('Nothing downloaded yet.'));
+      expectTrue('History empty hint after last deletion', historyEmptyText.includes('Downloads you finish will appear here.'));
+      return { expected: { dialog: outcome.dialog.message, message: 'Removed from history and deleted the managed file.', files: [], status: 'No downloads in history yet.' }, actual: { message: await driver.text('#message'), files, status, historyEmptyText }, screenshot: await ctx.screenshot('04-after-restart-deleted.png') };
     });
   },
 };

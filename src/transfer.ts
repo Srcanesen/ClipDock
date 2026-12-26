@@ -635,7 +635,8 @@ export function createTransfer(
               const changed = await ctx.check();
               if (changed) return changed;
               if (!trustedPath(filePath)) return trustedPathFailure();
-              appended = await (mediaPool as MediaPoolLike).AppendToTimeline([{ mediaPoolItem: clip, startFrame: 0, endFrame: frames - 1, recordFrame }]);
+              // Resolve's endFrame is the exclusive source end (measured in output/faults/endframe.md).
+              appended = await (mediaPool as MediaPoolLike).AppendToTimeline([{ mediaPoolItem: clip, startFrame: 0, endFrame: frames, recordFrame }]);
             } catch (err) {
               return { ok: false, kind: 'append-failed', message: `Append to timeline failed: ${msg(err)}.` };
             }

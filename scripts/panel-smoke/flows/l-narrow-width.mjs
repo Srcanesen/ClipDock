@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { assertMedia, clickAfterScroll, expectEqual, expectTrue, mediaFiles, scrollIntoView, searchFor, startPanel } from './helpers.mjs';
+import { assertMedia, clickAfterScroll, expectEqual, expectIncludes, expectTrue, mediaFiles, scrollIntoView, searchFor, startPanel } from './helpers.mjs';
 
 export default {
   id: 'L',
@@ -14,6 +14,8 @@ export default {
       const width = await driver.eval(`window.innerWidth`);
       expectEqual('viewport width', 560, width);
       const shot = await ctx.screenshot('02-narrow-search.png');
+      let historyEmptyText = '';
+      let historyShot = null;
       for (const [button, surface, titleId, title] of [
         ['#surface-nav-queue', '#queue-surface', '#queue-title', 'Downloads'],
         ['#surface-nav-library', '#library-surface', '#library-title', 'History'],
@@ -24,8 +26,15 @@ export default {
         const visible = await driver.eval(`!document.querySelector(${JSON.stringify(surface)})?.hidden`);
         expectEqual(`surface ${surface} visible`, true, visible);
         if (titleId) expectEqual(`title ${titleId}`, title, await driver.text(titleId));
+        if (surface === '#library-surface') {
+          historyEmptyText = await driver.text('#history-empty-state');
+          expectIncludes('narrow History empty title', 'Nothing downloaded yet.', historyEmptyText);
+          expectIncludes('narrow History empty hint', 'Downloads you finish will appear here.', historyEmptyText);
+          expectTrue('narrow History empty state shows', await driver.eval(`!document.querySelector('#history-empty-state')?.hidden`));
+          historyShot = await ctx.screenshot('02b-narrow-history-empty.png');
+        }
       }
-      return { expected: { width: 560, tabsClickable: 4 }, actual: { width, tabsClickable: 4 }, screenshot: shot };
+      return { expected: { width: 560, tabsClickable: 4, historyEmptyText: 'Nothing downloaded yet. Downloads you finish will appear here.' }, actual: { width, tabsClickable: 4, historyEmptyText }, screenshots: [shot, historyShot] };
     });
 
     await ctx.step('search, open a result, scroll to the main download button and click it', async () => {

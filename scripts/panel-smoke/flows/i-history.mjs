@@ -133,7 +133,11 @@ export default {
       expectEqual('History rows', 0, rows);
       const historyStatus = await driver.text('#history-status');
       expectEqual('History empty status', 'No downloads in history yet.', historyStatus);
-      return { expected: { dialogWarning: true, deleted: true, rows: 0, replacementStillThere }, actual: { dialog: outcome.dialog.message, usedGone, replaced: replacementStillThere, rows, historyStatus }, screenshot: await ctx.screenshot('06-used-deleted-with-warning.png') };
+      const historyEmptyText = await driver.text('#history-empty-state');
+      expectTrue('History empty title after last deletion', historyEmptyText.includes('Nothing downloaded yet.'));
+      expectTrue('History empty hint after last deletion', historyEmptyText.includes('Downloads you finish will appear here.'));
+      const shot = await ctx.screenshot('06-used-deleted-with-warning.png');
+      return { expected: { dialogWarning: true, deleted: true, rows: 0, replacementStillThere }, actual: { dialog: outcome.dialog.message, usedGone, replaced: replacementStillThere, rows, historyStatus, historyEmptyText }, screenshot: shot };
     });
   },
 };

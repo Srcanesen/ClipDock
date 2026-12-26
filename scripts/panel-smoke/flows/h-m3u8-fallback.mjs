@@ -1,5 +1,6 @@
+import { rmSync } from 'node:fs';
 import path from 'node:path';
-import { assertMedia, expectEqual, expectIncludes, expectTrue, listFiles, mediaFiles, searchAndOpen, sleep, startPanel, typeRange } from './helpers.mjs';
+import { assertMedia, expectEqual, expectIncludes, expectTrue, listFiles, mediaFiles, searchAndOpen, setIntent, sleep, startPanel, typeRange } from './helpers.mjs';
 
 async function installCardSampler(driver) {
   await driver.eval(`(() => {
@@ -111,6 +112,139 @@ export default {
       expectEqual('failed card status', 'Failed: Download failed.', statuses[0]);
       expectEqual('retried failed card status', 'Failed: Download failed.', statuses[1]);
       return { expected: { statuses: ['Failed: Download failed.', 'Failed: Download failed.'] }, actual: { statuses } };
+    });
+    await ctx.step('a private-video failure from the fake tool shows the product reason on the card', async () => {
+      await driver.click('#surface-nav-search');
+      await searchAndOpen(ctx, 'private video', 'ytpriv00001', 'Private Clip');
+      await setIntent(ctx, 'download');
+      await driver.click('#download-youtube-btn');
+      await driver.click('#surface-nav-queue');
+      await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 5 && cards.filter((card) => card.dataset.state === 'failed').length === 3; })()`, { equals: true, timeoutMs: 20000, label: 'private-video download failed' });
+      const status = await driver.eval(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).filter((card) => card.dataset.state === 'failed'); const card = cards.find((entry) => (entry.textContent ?? '').includes('private')) ?? cards[0]; return card?.querySelector('[data-field="status"]')?.textContent ?? ''; })()`);
+      expectEqual('private-video card status', 'Failed: This video is private or requires login. Only public videos are supported.', status);
+      return { expected: { state: 'failed', status: 'Failed: This video is private or requires login. Only public videos are supported.' }, actual: { state: 'failed', status } };
+    });
+
+    await ctx.step('a full-disk failure from the fake tool shows the product reason on the card', async () => {
+      await driver.click('#surface-nav-search');
+      await searchAndOpen(ctx, 'disk full', 'ytdisk00001', 'Disk Full Clip');
+      await setIntent(ctx, 'download');
+      await driver.click('#download-youtube-btn');
+      await driver.click('#surface-nav-queue');
+      await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 6 && cards.filter((card) => card.dataset.state === 'failed').length === 4; })()`, { equals: true, timeoutMs: 20000, label: 'full-disk download failed' });
+      const status = await driver.eval(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).filter((card) => card.dataset.state === 'failed'); const card = cards.find((entry) => (entry.textContent ?? '').includes('disk space')) ?? cards[0]; return card?.querySelector('[data-field="status"]')?.textContent ?? ''; })()`);
+      expectEqual('full-disk card status', 'Failed: There is not enough disk space to finish the download.', status);
+      const files = mediaFiles(ctx.downloadFolder).map((file) => path.basename(file)).sort();
+      expectEqual('failed downloads added no file', ['M3U8 Recovered Clip [ytm3u8ok001] [Custom range].mp4', 'M3U8 Recovered Clip [ytm3u8ok001].mp4'], files);
+      expectEqual('no partial files left', [], listFiles(ctx.root).filter((file) => file.endsWith('.part')));
+      return { expected: { state: 'failed', status: 'Failed: There is not enough disk space to finish the download.', files }, actual: { state: 'failed', status, files } };
+    });
+
+    await ctx.step('a missing download folder shows the product reason on the card', async () => {
+      await driver.click('#surface-nav-search');
+      await searchAndOpen(ctx, 'dock test', 'ytdock00001', 'Dock Test Clip 01');
+      await setIntent(ctx, 'download');
+      rmSync(ctx.downloadFolder, { recursive: true, force: true });
+      await driver.click('#download-youtube-btn');
+      await driver.click('#surface-nav-queue');
+      await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 7 && cards.filter((card) => card.dataset.state === 'failed').length === 5; })()`, { equals: true, timeoutMs: 20000, label: 'missing-folder download failed' });
+      const status = await driver.eval(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).filter((card) => card.dataset.state === 'failed'); const card = cards.find((entry) => (entry.textContent ?? '').includes('download folder')) ?? cards[0]; return card?.querySelector('[data-field="status"]')?.textContent ?? ''; })()`);
+      expectEqual('missing-folder card status', 'Failed: The download folder changed or became unavailable. Choose the download folder again to restore access.', status);
+      return { expected: { state: 'failed', status: 'Failed: The download folder changed or became unavailable. Choose the download folder again to restore access.' }, actual: { state: 'failed', status } };
+    });
+
+    await ctx.step('the three failure reasons fit failed cards at 960 and 560 px and a finished card keeps its height', async () => {
+      const reasons = [
+        'Failed: There is not enough disk space to finish the download.',
+        'Failed: This video is private or requires login. Only public videos are supported.',
+        'Failed: The download folder changed or became unavailable. Choose the download folder again to restore access.',
+      ];
+      const measure = () => driver.eval(`(() => {
+        const expected = ${JSON.stringify(reasons)};
+        const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card'));
+        const measuredReasons = expected.map((text) => {
+          const card = cards.find((entry) => entry.querySelector('[data-field="status"]')?.textContent === text);
+          if (!card) return { text, found: false };
+          const status = card.querySelector('[data-field="status"]');
+          const chip = card.querySelector('.status-line .st');
+          const actions = card.querySelector('.operation-actions');
+          const sr = status.getBoundingClientRect();
+          const cr = chip.getBoundingClientRect();
+          const buttonOverlap = Array.from(actions.querySelectorAll('button')).some((button) => {
+            const br = button.getBoundingClientRect();
+            return !(br.right <= sr.left || br.left >= sr.right || br.bottom <= sr.top || br.top >= sr.bottom);
+          });
+          return {
+            text, found: true, actual: status.textContent,
+            clientWidth: status.clientWidth, scrollWidth: status.scrollWidth,
+            clientHeight: status.clientHeight, scrollHeight: status.scrollHeight,
+            chipFirstLine: Math.abs(cr.top - sr.top) <= 2,
+            buttonOverlap,
+            cardWidth: card.getBoundingClientRect().width,
+            overflowWrap: getComputedStyle(status).overflowWrap,
+          };
+        });
+        const finished = cards.find((card) => card.dataset.state === 'completed');
+        return { reasons: measuredReasons, finishedHeight: finished ? finished.getBoundingClientRect().height : null, viewportWidth: window.innerWidth };
+      })()`);
+      const normalShot = await ctx.screenshot('05-three-reasons-default.png');
+      await driver.setViewport(960, 900);
+      await sleep(150);
+      const normal = await measure();
+      const normalViewportShot = await ctx.screenshot('05-three-reasons-960.png');
+      await driver.setViewport(560, 900);
+      await sleep(150);
+      const narrow = await measure();
+      const narrowShot = await ctx.screenshot('06-three-reasons-560.png');
+      await driver.clearViewport();
+      for (const [width, label] of [[960, normal], [560, narrow]]) {
+        expectEqual(`${width}px finished card height`, width === 960 ? 117 : 205.78, Math.round(label.finishedHeight * 100) / 100);
+        for (const reason of label.reasons) {
+          expectTrue(`${width}px reason card exists (${reason.text})`, reason.found === true);
+          expectEqual(`${width}px reason text complete`, reason.text, reason.actual);
+          expectTrue(`${width}px reason width fits (${reason.scrollWidth}/${reason.clientWidth})`, reason.scrollWidth <= reason.clientWidth);
+          expectTrue(`${width}px reason height fits (${reason.scrollHeight}/${reason.clientHeight})`, reason.scrollHeight <= reason.clientHeight);
+          expectTrue(`${width}px FAILED badge stays on the first line`, reason.chipFirstLine === true);
+          expectTrue(`${width}px buttons do not overlap the reason`, reason.buttonOverlap === false);
+          expectTrue(`${width}px reason has anywhere wrapping`, reason.overflowWrap === 'anywhere');
+          expectTrue(`${width}px reason does not widen the card`, reason.cardWidth <= width);
+        }
+      }
+      return {
+        expected: { reasonCount: 3, finishedHeights: { 960: 117, 560: 205.78 }, wholeTextVisible: true, badgeOnFirstLine: true, buttonsOverlap: false },
+        actual: { normal, narrow },
+        screenshots: [normalShot, normalViewportShot, narrowShot],
+      };
+    });
+
+    await ctx.step('a maximum-length failed text is capped at six scrollable lines and reachable by keyboard', async () => {
+      const setup = await driver.eval(`(() => {
+        const card = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).find((entry) => entry.dataset.state === 'failed');
+        const status = card?.querySelector('[data-field="status"]');
+        if (!status) return { found: false };
+        window.__longStatus = status;
+        window.__longOriginal = status.textContent;
+        status.textContent = 'Failed: Media preparation failed: ' + 'x'.repeat(65536);
+        status.scrollTop = 0;
+        const style = getComputedStyle(status);
+        const line = parseFloat(style.lineHeight);
+        const max = parseFloat(style.maxHeight);
+        const height = status.getBoundingClientRect().height;
+        const scrollable = status.scrollHeight > status.clientHeight;
+        status.focus();
+        const focused = document.activeElement === status;
+        status.scrollTop = status.scrollHeight;
+        const scrolled = status.scrollTop > 0;
+        return { found: true, height, line, max, overflowY: style.overflowY, scrollable, focused, scrolled, tabIndex: status.tabIndex, textLength: status.textContent.length, scrollHeight: status.scrollHeight, clientHeight: status.clientHeight };
+      })()`);
+      const shot = await ctx.screenshot('07-max-length-failed-text.png');
+      await driver.eval(`(() => { const status = window.__longStatus; if (status) { status.textContent = window.__longOriginal; status.scrollTop = 0; status.blur(); } delete window.__longStatus; delete window.__longOriginal; return true; })()`);
+      expectTrue('failed card exists for the long-message check', setup.found === true);
+      expectEqual('long failed text has a vertical scrollbar', 'auto', setup.overflowY);
+      expectTrue(`long failed text is scrollable (${setup.scrollHeight}/${setup.clientHeight})`, setup.scrollable === true);
+      expectTrue(`long failed text is capped at six lines (${setup.height}px = 6 x ${setup.line}px)`, Math.abs(setup.height - setup.line * 6) <= 1.5 && Math.abs(setup.max - setup.line * 6) <= 1.5);
+      expectTrue('long failed text is keyboard focusable and scrolls to the end', setup.focused === true && setup.tabIndex === 0 && setup.scrolled === true);
+      return { expected: { maxLines: 6, overflowY: 'auto', keyboardReachable: true, maxTextLength: 65536 }, actual: setup, screenshot: shot };
     });
   },
 };

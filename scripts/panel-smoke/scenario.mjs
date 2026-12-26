@@ -9,6 +9,8 @@ const EXPECTED = {
   downloadsEmpty: 'The queue is clear.',
   historyTitle: 'History',
   historyEmpty: 'No downloads in history yet.',
+  historyEmptyTitle: 'Nothing downloaded yet.',
+  historyEmptyHint: 'Downloads you finish will appear here.',
   settingsTitle: 'Settings',
   settingsNote: 'Custom folder: new downloads and the managed workspace use this location. Files already elsewhere are kept.',
   initialTimeline: 'ClipDock Panel Timeline',
@@ -77,6 +79,10 @@ export default {
       const historyText = await driver.text('#library-surface');
       expectEqual('History title', EXPECTED.historyTitle, historyTitle);
       expectIncludes('History empty state', EXPECTED.historyEmpty, historyText);
+      const historyEmptyText = await driver.text('#history-empty-state');
+      expectIncludes('History empty title', EXPECTED.historyEmptyTitle, historyEmptyText);
+      expectIncludes('History empty hint', EXPECTED.historyEmptyHint, historyEmptyText);
+      expectTrue('History empty state does not mention filters', !historyEmptyText.includes('No clips match.') && !historyEmptyText.includes('Clear the search'));
       const shotHistory = await ctx.screenshot('03c-history.png');
 
       await driver.click('#settings-btn');
@@ -86,7 +92,7 @@ export default {
       const shotSettings = await ctx.screenshot('03d-settings.png');
       return {
         expected: { searchStatus: EXPECTED.searchStatus, downloadsTitle: EXPECTED.downloadsTitle, historyTitle: EXPECTED.historyTitle, settingsTitle: EXPECTED.settingsTitle },
-        actual: { searchStatus, downloadsTitle, historyTitle, settingsTitle },
+        actual: { searchStatus, downloadsTitle, historyTitle, settingsTitle, historyEmptyText },
         screenshots: [shotSearch, shotDownloads, shotHistory, shotSettings],
       };
     });

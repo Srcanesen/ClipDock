@@ -98,7 +98,11 @@ test('fake yt-dlp expands output templates and maps fixed catalog sources litera
   assert.deepEqual(searchIdsForQuery('m3u8 ok'), ['ytm3u8ok001']);
   assert.deepEqual(searchIdsForQuery('slow stop'), ['ytstop00001']);
   assert.deepEqual(searchIdsForQuery('profile'), ['ytprof00001']);
+  assert.deepEqual(searchIdsForQuery('disk full'), ['ytdisk00001']);
+  assert.deepEqual(searchIdsForQuery('private video'), ['ytpriv00001']);
   assert.equal(videoSpecFor('ytprof00001').kind, 'profile-source');
+  assert.equal(videoSpecFor('ytdisk00001').title, 'Disk Full Clip');
+  assert.equal(videoSpecFor('ytpriv00001').title, 'Private Clip');
 });
 
 test('scenario selection runs all non-opt-in flows by default and one by name', () => {
@@ -114,36 +118,38 @@ test('scenario selection runs all non-opt-in flows by default and one by name', 
 });
 
 test('known fault classification covers present, gone and skipped deciding step', () => {
-  const eReadback = 'Resolve readback: clips are in the right bins, on the timeline at end and playhead with 4 second lengths';
+  const readback = 'Resolve readback: deciding step';
+  const known = { errorPattern: /expected \[120,120\], got \[120,118\]/, dependsOn: [readback] };
+  assert.deepEqual(Object.keys(KNOWN_FAULTS), [], 'fixed faults E and H were removed from the list');
   const present = judgeKnownFault({
-    known: KNOWN_FAULTS.E,
+    known,
     error: 'timeline item durations in frames (4s at 30fps): expected [120,120], got [120,118]; items=[]',
-    steps: [{ name: eReadback, status: 'fail' }],
+    steps: [{ name: readback, status: 'fail' }],
   });
   assert.equal(present.status, 'known-fault');
   assert.equal(present.matched, true);
   assert.equal(present.stale, false);
 
   const gone = judgeKnownFault({
-    known: KNOWN_FAULTS.E,
+    known,
     error: null,
-    steps: [{ name: eReadback, status: 'pass' }],
+    steps: [{ name: readback, status: 'pass' }],
   });
   assert.equal(gone.status, 'stale-known-fault');
   assert.equal(gone.stale, true);
 
   const skipped = judgeKnownFault({
-    known: KNOWN_FAULTS.E,
+    known,
     error: null,
-    steps: [{ name: eReadback, status: 'skipped', reason: 'resolve-only check (skipped by name in --no-resolve)' }],
+    steps: [{ name: readback, status: 'skipped', reason: 'resolve-only check (skipped by name in --no-resolve)' }],
   });
   assert.equal(skipped.status, 'pass');
   assert.equal(skipped.stale, false);
 
   const otherFault = judgeKnownFault({
-    known: KNOWN_FAULTS.E,
+    known,
     error: 'timeline item start frames: expected [0,150], got [0,151]',
-    steps: [{ name: eReadback, status: 'fail' }],
+    steps: [{ name: readback, status: 'fail' }],
   });
   assert.equal(otherFault.status, 'fail');
   assert.equal(otherFault.matched, false);

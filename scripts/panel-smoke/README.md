@@ -101,16 +101,19 @@ panel in its own temporary folder.
   error and queues nothing.
 - `D` — Download only card queued → progress → ready; file in the temp folder;
   History shows the download at once and after Refresh.
-- `E` — download at timeline end into the active bin and at the playhead into
-  the ClipDock bin; right bins, timeline starts and 4 s range lengths read back
-  from Resolve (known fault `E`, see below).
+- `E` — download at timeline end into the active bin, add a neighbour at the
+  playhead into the active bin, then insert at the earlier playhead into the
+  ClipDock bin; right bins, timeline starts, 4 s range lengths and the unchanged
+  neighbour read back from Resolve.
 - `F` — same source again is refused in the queue and reuses the one clip in
   the Media Pool instead of adding a second clip.
 - `G` — Stop during a slow download gives Cancelled with no leftovers; Retry
   finishes.
 - `H` — 403 full clip and `ffmpeg exited with code 8` range recover on the
   m3u8 attempt without showing an error or backwards progress; both refused
-  shows the normal error with Retry.
+  shows the normal error with Retry; full-disk, private-video and missing-folder
+  failures show their complete product reason on the failed card at 960 and
+  560 px width while a finished card keeps its height.
 - `I` — History search, provider filter, unused delete removes the file,
   replaced-on-disk file is kept (6702964), and a file used in Resolve shows the
   offline warning before deletion.
@@ -128,7 +131,7 @@ Resolve-only assertions are skipped by name in `--no-resolve`, never silently
 passed: each skipped step is printed with `[skip]` and stored with status
 `skipped` and its reason.
 
-## Known product fault and open conflict
+## Known faults and open notes
 
 `flows/known-faults.mjs` lists known faults by scenario name; the run reports
 them separately and still exits non-zero without softening the assertion.
@@ -138,37 +141,21 @@ completely and those steps all ran and passed, the run reports the scenario by
 name as `known fault no longer occurs; remove it from the list` (`stale-known-fault`)
 and exits non-zero, so the list cannot go stale. If a deciding step was skipped
 (for example E's Resolve read-back in `--no-resolve`), the scenario stays a
-normal pass and does not claim the fault disappeared.
+normal pass and does not claim the fault disappeared. The list is currently
+empty after the playhead length (E), IPC error wrapper (H) and empty History
+wording fixes.
 
-- **E — Playhead insertion is shorter than the requested range.** Steps:
-  ytdock00004 range 1–5 at timeline end; playhead moved to `00:00:05:00`;
-  ytdock00005 range 2–6 at the playhead. Expected both items to have the
-  4.000 s range (120 frames at the 30 fps project rate, starts 0 and 150).
-  Seen: end item start 0 / duration 120; playhead item start 150 / duration
-  118 frames (3.933 s), on every run. Likely `src/transfer.ts:638` passes
-  `endFrame: frames - 1` in AppendToTimeline clipInfo while Resolve treats the
-  end as exclusive/drops a source frame. Existing tests
-  (`test/resolve-transfer-regressions.test.mjs`, `test/transfer-checks.test.mjs`)
-  expect `frames - 1`; the task's length expectation and those tests disagree,
-  left open as a conflict.
 - **I — deleting a file used in Resolve.** The task text says refusing the
   History deletion is the product promise, but `CHANGELOG.md`, the existing
   `test/in-use-protection.test.mjs` and the code say explicit History/queue
   deletion stays possible with the offline warning (only cleanup keeps it).
   Scenario I asserts the documented warning and deletion and records the task
   wording conflict as open.
-- **H — failed download card shows the raw Electron IPC wrapper.** With both
-  attempts refused the card shows `Failed: Error invoking remote method
-  'clipdock:download-youtube': Error: Download failed.` (clipped on screen)
-  instead of the mapped `Failed: Download failed.` error that renderer tests
-  expect. Likely in the IPC rejection message reaching
-  `renderer-state/queue-model.ts`; reproduced in both modes, screenshot shows
-  the clipped text.
 
-Other screenshot observations (not asserted as faults): History with zero
-records shows the status `No downloads in history yet.` above the panel empty
-state `No clips match. Clear the search or pick another filter.` (baseline and
-I-06 screenshots), which reads like a filter mismatch when nothing is filtered.
+Empty History with zero records now shows `Nothing downloaded yet.` and
+`Downloads you finish will appear here.` (baseline and I-06 screenshots); a
+filtered no-match with records still shows `No clips match. Clear the search or
+pick another filter.`
 
 ## Spawn and clipboard guards
 

@@ -48,6 +48,14 @@ const SPECIALS = new Map([
     id: 'ytprof00001', title: 'Profile Fixture', channel: 'ClipDock Fixtures',
     duration: 4, chapters: [], heights: [360], kind: 'profile-source', r: 246, b: 60,
   }],
+  ['ytdisk00001', {
+    id: 'ytdisk00001', title: 'Disk Full Clip', channel: 'ClipDock Fixtures',
+    duration: 4, chapters: [], heights: [360], kind: 'h264', r: 198, b: 96,
+  }],
+  ['ytpriv00001', {
+    id: 'ytpriv00001', title: 'Private Clip', channel: 'ClipDock Fixtures',
+    duration: 4, chapters: [], heights: [360], kind: 'h264', r: 186, b: 104,
+  }],
 ]);
 
 export function videoSpecFor(id) {
@@ -66,6 +74,8 @@ export function searchIdsForQuery(query) {
   if (/m3u8/.test(q)) return ['ytm3u8ok001'];
   if (/(stop|slow)/.test(q)) return ['ytstop00001'];
   if (/profile/.test(q)) return ['ytprof00001'];
+  if (/(disk|full)/.test(q)) return ['ytdisk00001'];
+  if (/private/.test(q)) return ['ytpriv00001'];
   return [...NORMAL_IDS];
 }
 
@@ -289,14 +299,14 @@ async function emitProgress(spec, { selection, steps, delayMs, formatId = '18' }
   }
 }
 
-async function failAttempt(spec, parsed, { selection, delayMs = 55, m3u8 }) {
+async function failAttempt(spec, parsed, { selection, delayMs = 55, m3u8, failure: customFailure = null }) {
   const id = spec.id;
   const refusal = selection
     ? 'ERROR: ffmpeg exited with code 8'
     : 'ERROR: unable to download video data: HTTP Error 403: Forbidden';
-  const failure = m3u8 && id === 'ytm3u8bd001'
+  const failure = customFailure ?? (m3u8 && id === 'ytm3u8bd001'
     ? 'ERROR: unable to download video data: HTTP Error 403: Forbidden'
-    : refusal;
+    : refusal);
   for (let pct = 10; pct <= 40; pct += 10) {
     writeLine(process.stdout, `S|396|1000000|1000000|${(selection ? selection.end - selection.start : spec.duration).toFixed(3)}`);
     writeLine(process.stdout, `C|downloading|${pct.toFixed(1)}|${pct * 10000}|1000000|524288|2|396`);
@@ -328,6 +338,8 @@ async function runDownload(parsed) {
     title: spec.title, id: spec.id, ext, selectionLabel: label,
   });
 
+  if (spec.id === 'ytdisk00001') return failAttempt(spec, parsed, { selection, m3u8: parsed.m3u8, failure: 'ERROR: [Errno 28] No space left on device' });
+  if (spec.id === 'ytpriv00001') return failAttempt(spec, parsed, { selection, m3u8: parsed.m3u8, failure: 'ERROR: Private video. Sign in if you have been granted access to this video' });
   if (parsed.m3u8 && spec.id === 'ytm3u8bd001') return failAttempt(spec, parsed, { selection, m3u8: true });
   if (!parsed.m3u8 && (spec.id === 'ytm3u8ok001' || spec.id === 'ytm3u8bd001')) {
     return failAttempt(spec, parsed, { selection, m3u8: false });
