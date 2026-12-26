@@ -81,7 +81,7 @@ export function checkPython(python, { run = runPythonVersion } = {}) {
  * mode 'probe' performs the read-only checks; mode 'quit-only' only connects
  * and requests Quit (best-effort fallback after a failed probe).
  */
-export async function runProbe({ python, probeScript, env, timeoutMs, mode = 'probe', waitFor = waitForExit }) {
+export async function runProbe({ python, probeScript, env, timeoutMs, mode = 'probe', waitFor = waitForExit, detached = false }) {
   const [command, args] = pythonInvocation(python, [probeScript]);
   const child = spawn(
     command,
@@ -94,6 +94,7 @@ export async function runProbe({ python, probeScript, env, timeoutMs, mode = 'pr
       },
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
+      ...(detached ? { detached: true } : {}),
     },
   );
   const stdout = new BoundedBuffer(PROBE_OUTPUT_LIMIT);

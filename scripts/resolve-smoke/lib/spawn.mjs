@@ -43,8 +43,8 @@ export class BoundedBuffer {
 }
 
 /** Spawns the Resolve binary directly with -nogui. Never uses `open -a`. */
-export function spawnResolve(binary, { env }) {
-  const child = spawn(binary, ['-nogui'], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+export function spawnResolve(binary, { env, detached = false }) {
+  const child = spawn(binary, ['-nogui'], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...(detached ? { detached: true } : {}) });
   child.launch = new Promise((resolve) => {
     child.once('spawn', () => resolve({ ok: true }));
     child.once('error', (error) => { child.launchError = error; resolve({ ok: false, error }); });
@@ -155,7 +155,7 @@ export function collectProcesses(comm, platform = process.platform) {
   }
   let res;
   try {
-    res = spawnSync('pgrep', ['-x', comm], { encoding: 'utf8' });
+    res = spawnSync('pgrep', ['-x', comm], { encoding: 'utf8', detached: true });
   } catch (err) {
     throw new Error(`pgrep failed: ${err.message}`);
   }

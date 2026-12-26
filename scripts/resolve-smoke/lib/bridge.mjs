@@ -4,12 +4,13 @@ import { pythonInvocation } from './locate.mjs';
 import { BoundedBuffer, shutdown } from './spawn.mjs';
 
 /** Serialized RPC. A timed-out stream is poisoned: later mutations cannot run. */
-export function createPythonBridge({ python, env, script, timeoutMs = 30000 }) {
+export function createPythonBridge({ python, env, script, timeoutMs = 30000, detached = false }) {
   const [command, args] = pythonInvocation(python, ['-u', script]);
   const child = spawn(command, args, {
     env: process.platform === 'win32' ? { ...env, PYTHONIOENCODING: 'utf-8' } : env,
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'pipe'],
+    ...(detached ? { detached: true } : {}),
   });
   const stderr = new BoundedBuffer(4096);
   child.stderr.on('data', chunk => stderr.push(chunk));
@@ -95,6 +96,7 @@ export function createPythonBridge({ python, env, script, timeoutMs = 30000 }) {
     return closing;
   }
   return {
+    pid: child.pid,
     workflowIntegration: {
       Initialize: async () => { await request({ op: 'root' }); return true; },
       GetResolve: () => request({ op: 'root' }),

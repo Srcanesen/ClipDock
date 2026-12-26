@@ -12,10 +12,11 @@ The agent proves every change itself before reporting it; the user verifies only
 2. Preview (`npm run preview`, open `/?preview=ready`; the bare `/` has no host API by design): drive the panel in the browser for every renderer change, exercising the flow the fix touched.
 3. `npm run test:resolve:headless`: the Resolve scripting API surface.
 4. `npm run build`, then `npm run test:resolve:e2e`: ClipDock's real transfer, status and media-prep code against Resolve `-nogui` in a throwaway `ClipDock-E2E-` project, read back from Resolve. The runner refuses a `dist/` that is not a completed build of the current sources. Default gate for anything on the download → prepare → import → timeline chain.
+5. `npm run test:panel`: the real built panel (`dist/` renderer, preload, main process and IPC) in a hidden window outside Resolve, connected to Resolve Studio `-nogui` through a test-only shim, driven by real mouse/keyboard input with screenshots and Resolve read-back into `output/panel-base-r3/`. `npm run test:panel -- --no-resolve` uses a small fake host and may run while Resolve is open. It proves the panel's renderer, IPC and Resolve-project read/refresh behavior, not the real `WorkflowIntegration.node`, panel loading in the Resolve GUI, native drag, the install, or Windows. Electron can briefly appear as a `Foreground` app in `lsappinfo` at launch before the test entry sets the accessory activation policy; no window is shown and no focus change occurs.
 
-Rungs 3 and 4 start a real Resolve Studio; run them only while Resolve and `fuscript` are closed, and keep their active-process refusal, project-name and ownership checks intact. When the user's Resolve is open, ask them to close it rather than skipping the rung.
+Rungs 3, 4 and 5 (unless `--no-resolve`) start a real Resolve Studio; run them only while Resolve and `fuscript` are closed, and keep their active-process refusal, project-name and ownership checks intact. When the user's Resolve is open, ask them to close it rather than skipping the rung (or use `test:panel -- --no-resolve` for panel work).
 
-The residue is `WorkflowIntegration.node`, panel loading in the Resolve GUI, native drag, how the panel renders inside Resolve, and the administrator install. Hand it to the user as a short list naming exactly what to look at. A headless or preview pass is never live panel or visual evidence.
+The residue is `WorkflowIntegration.node`, panel loading in the Resolve GUI, native drag, how the panel renders inside Resolve, the administrator install, and Windows. Hand it to the user as a short list naming exactly what to look at. A headless, hidden-panel or preview pass is never live Resolve GUI evidence.
 
 ## Live Resolve UI verification
 
