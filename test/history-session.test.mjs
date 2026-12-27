@@ -342,7 +342,7 @@ test('preparation tracking reconciles restored jobs, tracks progress, and clears
   await retry;
   assert.equal(session.getPreparation('prep'), undefined);
   assert.equal(session.getThumbnail('prep'), null);
-  assert.deepEqual(messages.at(-1), { message: 'Converted to Edit-ready. The original was kept because it is in use.', ok: true });
+  assert.deepEqual(messages.at(-1), { message: 'Converted to Edit-ready. The original was kept because it may be in use.', ok: true });
 });
 
 test('status precedence prefers deleteResult over statusOverride over count copy, and refresh error beats deleteResult', async () => {

@@ -144,10 +144,12 @@ export function storedIdentity(file: OwnedFile): StoredIdentity | undefined {
   } catch (error) { if (error instanceof SafeFsError) return undefined; throw error; }
 }
 /** macOS can renumber an external or network volume between mounts, so only Windows compares the device. */
+export function stableIdentity({dev, ino, birth}: StoredIdentity): string {
+  return JSON.stringify(process.platform === 'win32' ? [ino, birth, dev] : [ino, birth]);
+}
 export function matchesStored(file: OwnedFile, stored: unknown): boolean {
   const expected = parseIdentity(stored), actual = expected && storedIdentity(file);
-  return !!expected && !!actual && actual.ino === expected.ino && actual.birth === expected.birth
-    && (actual.dev === expected.dev || process.platform !== 'win32');
+  return !!expected && !!actual && stableIdentity(actual) === stableIdentity(expected);
 }
 
 export function verifyFileDescriptor(file: OwnedFile, fd: number): BigIntStats {

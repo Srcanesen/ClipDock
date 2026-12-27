@@ -1,4 +1,5 @@
 // Managed download workspace. Renderer receives only aggregate counts, never paths.
+import { CleanupEligibility } from './cleanup-eligibility';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, extname } from 'node:path';
@@ -77,7 +78,13 @@ function pruneEmptyDirectories(root: ManagedRoot): void {
   root.verify();
 }
 
-export function inspectWorkspace(inputRoot: ManagedRoot | string, protectedPaths: Iterable<string>): WorkspaceSummary {
+function eligible(file: File, permissions: CleanupEligibility | undefined, consume = false): boolean {
+  if (!permissions) return true;
+  const name = basename(file.path);
+  return TRANSIENT_EXTENSIONS.has(extname(name).toLowerCase()) || DIAGNOSTIC_NAMES.has(name) || permissions.allows(file.owned, consume);
+}
+
+export function inspectWorkspace(inputRoot: ManagedRoot | string, protectedPaths: Iterable<string>, permissions?: CleanupEligibility): WorkspaceSummary {
   const root = captured(inputRoot);
   const all = files(root);
   const protectedSet = protectedFiles(root, protectedPaths);
@@ -87,7 +94,7 @@ export function inspectWorkspace(inputRoot: ManagedRoot | string, protectedPaths
   });
   // Cleanup accounting: every unprotected file cleanup will actually delete,
   // including stale transient/diagnostic files (safe once idle).
-  const cleanup = all.filter((file) => !protectedSet.has(fileIdentity(file.owned)));
+  const cleanup = all.filter((file) => !protectedSet.has(fileIdentity(file.owned)) && eligible(file, permissions));
   return {
     fileCount: content.length,
     totalBytes: content.reduce((sum, file) => sum + file.bytes, 0),
@@ -96,14 +103,14 @@ export function inspectWorkspace(inputRoot: ManagedRoot | string, protectedPaths
   };
 }
 
-export function cleanupWorkspace(inputRoot: ManagedRoot | string, protectedPaths: Iterable<string>): WorkspaceCleanupResult {
+export function cleanupWorkspace(inputRoot: ManagedRoot | string, protectedPaths: Iterable<string>, permissions?: CleanupEligibility): WorkspaceCleanupResult {
   const root = captured(inputRoot);
   root.verify();
   const protectedSet = protectedFiles(root, protectedPaths);
   let deletedFileCount = 0;
   let deletedBytes = 0;
   for (const file of files(root)) {
-    if (protectedSet.has(fileIdentity(file.owned))) continue;
+    if (protectedSet.has(fileIdentity(file.owned)) || !eligible(file, permissions, true)) continue;
     try {
       if (removeOwned(file.owned) !== 'removed') continue;
       deletedFileCount += 1;
@@ -111,34 +118,35 @@ export function cleanupWorkspace(inputRoot: ManagedRoot | string, protectedPaths
     } catch { /* vanished or changed file */ }
   }
   pruneEmptyDirectories(root);
-  const remaining = inspectWorkspace(root, protectedPaths);
+  const remaining = inspectWorkspace(root, protectedPaths, permissions);
   return { deletedFileCount, deletedBytes, fileCount: remaining.fileCount, totalBytes: remaining.totalBytes };
 }
 
 // Keep filesystem traversal off Electron's event loop. Equal status requests share one inventory.
 const pendingInspections = new Map<string, Promise<WorkspaceSummary>>();
-function workspaceWorker<T>(root: RootIdentity, protectedPaths: string[], cleanup: boolean): Promise<T> {
+function workspaceWorker<T>(root: RootIdentity, protectedPaths: string[], cleanup: boolean, data: RootIdentity): Promise<T> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(__filename, { workerData: { clipdockWorkspace: true, root, protectedPaths, cleanup } });
+    const worker = new Worker(__filename, { workerData: { clipdockWorkspace: true, root, protectedPaths, cleanup, data } });
     worker.once('message', resolve);
     worker.once('error', reject);
     worker.once('exit', (code) => { if (code !== 0) reject(new Error(`ClipDock folder check failed (exit code ${code}).`)); });
   });
 }
-export function inspectWorkspaceAsync(inputRoot: ManagedRoot | string, protectedPaths: Iterable<string>): Promise<WorkspaceSummary> {
+export function inspectWorkspaceAsync(inputRoot: ManagedRoot | string, protectedPaths: Iterable<string>, data: RootIdentity): Promise<WorkspaceSummary> {
   const root = captured(inputRoot).snapshot();
   const paths = [...protectedPaths].sort();
-  const key = JSON.stringify([root, paths]);
+  const key = JSON.stringify([root, paths, data]);
   const pending = pendingInspections.get(key);
   if (pending) return pending;
-  const result = workspaceWorker<WorkspaceSummary>(root, paths, false).finally(() => pendingInspections.delete(key));
+  const result = workspaceWorker<WorkspaceSummary>(root, paths, false, data).finally(() => pendingInspections.delete(key));
   pendingInspections.set(key, result);
   return result;
 }
-export function cleanupWorkspaceAsync(inputRoot: ManagedRoot | string, protectedPaths: Iterable<string>): Promise<WorkspaceCleanupResult> {
-  return workspaceWorker(captured(inputRoot).snapshot(), [...protectedPaths], true);
+export function cleanupWorkspaceAsync(inputRoot: ManagedRoot | string, protectedPaths: Iterable<string>, data: RootIdentity): Promise<WorkspaceCleanupResult> {
+  return workspaceWorker(captured(inputRoot).snapshot(), [...protectedPaths], true, data);
 }
 if (!isMainThread && workerData?.clipdockWorkspace) {
-  const { root, protectedPaths, cleanup } = workerData;
-  parentPort!.postMessage(cleanup ? cleanupWorkspace(ManagedRoot.restore(root), protectedPaths) : inspectWorkspace(ManagedRoot.restore(root), protectedPaths));
+  const { root, protectedPaths, cleanup, data } = workerData;
+  const permissions = data && new CleanupEligibility(ManagedRoot.restore(data));
+  parentPort!.postMessage(cleanup ? cleanupWorkspace(ManagedRoot.restore(root), protectedPaths, permissions) : inspectWorkspace(ManagedRoot.restore(root), protectedPaths, permissions));
 }

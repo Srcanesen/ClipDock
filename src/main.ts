@@ -34,7 +34,7 @@ import { PexelsClient, safePexelsExternal } from './pexels';
 import { PixabayClient, safePixabayExternal } from './pixabay';
 import type { StockClient } from './stock';
 import { MacKeychainPexelsCredentialStore, PexelsCredentialStore, PEXELS_CREDENTIAL, PIXABAY_CREDENTIAL, type CredentialSource, type PexelsCredentialPersistence } from './pexels-credential';
-import { STOCK_SAVED_KEY_INVALID_NOT_REMOVED_MESSAGE, STOCK_SAVED_KEY_INVALID_REMOVED_MESSAGE, stockDisconnectKeyFailureMessage, stockKeySaveFailureMessage } from './messages';
+import { CLEANUP_PROTECTION_FAILED_MESSAGE, STOCK_SAVED_KEY_INVALID_NOT_REMOVED_MESSAGE, STOCK_SAVED_KEY_INVALID_REMOVED_MESSAGE, stockDisconnectKeyFailureMessage, stockKeySaveFailureMessage } from './messages';
 import { cleanupWorkspaceAsync, inspectWorkspaceAsync } from './workspace';
 import { MEDIA_EXTENSIONS } from './media-extensions';
 import { loadDownloadFolder, claimDownloadFolder, saveDownloadFolder, defaultDownloadFolder } from './settings';
@@ -213,6 +213,18 @@ function resolveCard(cardId: unknown): Card | null { return resolveMainProcessCa
 const invalidTargetBin = (targetBin: unknown): boolean => targetBin !== 'active' && targetBin !== 'clipdock';
 const invalidTimelinePlacement = (placement: unknown): boolean => placement !== 'end' && placement !== 'playhead';
 
+let cleaningWorkspace = false;
+function protectFiles(files: Array<string | undefined>, root?: ManagedRoot): boolean {
+  if (!root) try { root = activeRoot(); } catch { /* External cards can still revoke the app permission. */ }
+  return files.every(file => !file || ledger.cleanup!.revoke(file, root));
+}
+const protectTransfer = (card: Card): boolean => protectFiles([card.path, card.subtitlePath, card.ownerPath], card.trustedRoot);
+/** A file shown or named outside ClipDock can reach Resolve without ClipDock seeing it. */
+function exposeFile(file: string, root?: ManagedRoot): void {
+  if (!protectFiles([file], root)) throw new Error(CLEANUP_PROTECTION_FAILED_MESSAGE);
+  sessionTransferCards.noteExposed(file);
+}
+
 function registerTransferEventHandlers(): void {
   // OS file dialog — selection happens ONLY in main; the renderer receives a cardId.
   ipcMain.handle(IPC_CHANNELS.selectFile, createSensitiveIpcHandler(requireTrustedSender, () => engineHost.operation(async () => {
@@ -238,10 +250,18 @@ function registerTransferEventHandlers(): void {
       requireSender: (event) => requireClipdockSender(event as IpcMainInvokeEvent),
       resolveCard,
       noteNativeDrag: (filePath) => sessionTransferCards.noteExposed(filePath),
+      allowNativeDrag: card => {
+        if (protectTransfer(card)) return true;
+        dialog.showErrorBox('ClipDock', CLEANUP_PROTECTION_FAILED_MESSAGE);
+        return false;
+      },
       noteResolveUse: (cardId, via) => ledger.noteResolveUse(cardId, via),
       transfer,
       runTransfer: async (card, operation) => {
-        return engineHost.handoff(() => transferBoundary.run(card, operation), card.subtitlePath ? [card.path, card.subtitlePath] : [card.path]);
+        return engineHost.handoff(() => {
+          if (!protectTransfer(card)) return { ok: false, kind: 'import-failed', message: CLEANUP_PROTECTION_FAILED_MESSAGE } as const;
+          return transferBoundary.run(card, operation);
+        }, card.subtitlePath ? [card.path, card.subtitlePath] : [card.path]);
       },
       invalidTargetBin,
       invalidTimelinePlacement,
@@ -252,6 +272,7 @@ function registerTransferEventHandlers(): void {
   // opaque cardId(s) on `dragstart`; main resolves every one and starts the OS file
   // drag so the user can drop the real file(s) onto the Resolve Media Pool or timeline.
   ipcMain.on(IPC_CHANNELS.nativeDragStart, (event, cardIds: unknown) => {
+    if (cleaningWorkspace) return;
     transferHandlers.nativeDragStart(event, cardIds, (filePath) => {
       if (Array.isArray(filePath)) event.sender.startDrag({ files: filePath, icon: DRAG_ICON });
       else event.sender.startDrag({ file: filePath, icon: DRAG_ICON });
@@ -439,11 +460,15 @@ function registerStockHandlers(): void {
 }
 
 function registerWorkspaceHandlers(): void {
-  ipcMain.handle(IPC_CHANNELS.workspaceStatus, createSensitiveIpcHandler(requireTrustedSender, async () => inspectWorkspaceAsync(activeRoot(), ledger.cleanupProtectedPaths()), 'immediate'));
+  ipcMain.handle(IPC_CHANNELS.workspaceStatus, createSensitiveIpcHandler(requireTrustedSender, async () => inspectWorkspaceAsync(activeRoot(), ledger.cleanupProtectedPaths(), ledger.cleanup!.data.snapshot()), 'immediate'));
   ipcMain.handle(IPC_CHANNELS.openWorkspace, createSensitiveIpcHandler(requireTrustedSender, async () => { sessionTransferCards.noteAllExposed(); return (await shell.openPath(activeRoot().verify())) === ''; }));
   ipcMain.handle(IPC_CHANNELS.cleanupWorkspace, createSensitiveIpcHandler(requireTrustedSender, async () => {
     if (busy()) throw new Error('Wait for active downloads or conversions to finish.');
-    return engineHost.withFolderChange(() => cleanupWorkspaceAsync(activeRoot(), ledger.cleanupProtectedPaths()));
+    return engineHost.withFolderChange(async () => {
+      cleaningWorkspace = true;
+      try { return await cleanupWorkspaceAsync(activeRoot(), ledger.cleanupProtectedPaths(), ledger.cleanup!.data.snapshot()); }
+      finally { cleaningWorkspace = false; }
+    });
   }));
 }
 
@@ -455,11 +480,11 @@ function registerHistoryHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.historyThumbnail, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => ledger.thumbnail(id), 'immediate'));
   ipcMain.handle(IPC_CHANNELS.historyClear, createSensitiveIpcHandler(requireTrustedSender, async () => ledger.clearHistory(), 'immediate'));
   ipcMain.handle(IPC_CHANNELS.historyReuse, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => engineHost.operation(async () => { await refreshHistoryProject(); return ledger.reuseHistory(id); })));
-  ipcMain.handle(IPC_CHANNELS.historyReveal, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const hit = ledger.resolveHistory(id); if (!hit) return false; sessionTransferCards.noteExposed(hit.path); shell.showItemInFolder(hit.path); return true; }));
+  ipcMain.handle(IPC_CHANNELS.historyReveal, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const hit = ledger.resolveHistory(id); if (!hit) return false; exposeFile(hit.path, hit.trustedRoot); shell.showItemInFolder(hit.path); return true; }));
   // Subtitle companions resolve only in main; the renderer gets a boolean, never a path.
-  ipcMain.handle(IPC_CHANNELS.historyRevealSubtitle, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const hit = ledger.resolveSubtitle(id); if (!hit) return false; sessionTransferCards.noteExposed(hit.path); shell.showItemInFolder(hit.path); return true; }));
+  ipcMain.handle(IPC_CHANNELS.historyRevealSubtitle, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const hit = ledger.resolveSubtitle(id); if (!hit) return false; exposeFile(hit.path, ledger.resolveHistory(id)?.trustedRoot); shell.showItemInFolder(hit.path); return true; }));
   ipcMain.handle(IPC_CHANNELS.historySource, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const source = ledger.sourceUrl(id); if (!source) return false; try { await shell.openExternal(source); return true; } catch { return false; } }));
-  ipcMain.handle(IPC_CHANNELS.historyCopy, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const hit = ledger.resolveHistory(id); if (!hit) return false; sessionTransferCards.noteExposed(hit.path); clipboard.writeText(hit.path); return true; }));
+  ipcMain.handle(IPC_CHANNELS.historyCopy, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const hit = ledger.resolveHistory(id); if (!hit) return false; exposeFile(hit.path, hit.trustedRoot); clipboard.writeText(hit.path); return true; }));
   ipcMain.handle(IPC_CHANNELS.historyRelink, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { if (typeof id !== 'string') return null; const result = mainWindow ? await dialog.showOpenDialog(mainWindow, { filters: [{ name: 'Supported media', extensions: RELINK_EXTENSIONS }], properties: ['openFile'] }) : await dialog.showOpenDialog({ filters: [{ name: 'Supported media', extensions: RELINK_EXTENSIONS }], properties: ['openFile'] }); return result.canceled || !result.filePaths[0] ? null : ledger.relink(id, result.filePaths[0]); }));
   ipcMain.handle(IPC_CHANNELS.historyDelete, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => {
     return ledger.deleteHistory(id);

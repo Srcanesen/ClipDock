@@ -429,10 +429,17 @@ test('8: the Pin panel names Original once', async () => {
   assert.equal(h.elements.get('effective-output-summary').textContent, 'Original · Active bin · Download only');
 });
 
-test('9: Storage helper says files not used since ClipDock was opened', () => {
+test('9: Storage explains cleanup protection independently of History', async () => {
   const html = readFileSync(path.join(root, 'static', 'index.html'), 'utf8');
-  assert.match(html, /Deletes older files not used since ClipDock was opened and not listed in History as sent to Resolve\. After you remove History entries, Clean up can delete files used by Resolve\./);
-  assert.doesNotMatch(html, /not used this session/i);
+  assert.match(html, /Deletes temporary files and unused downloads from earlier sessions\. Keeps files sent to Resolve, dragged out of ClipDock or downloaded with an older version\. Files you added to Resolve by hand from the ClipDock folder can be deleted\./);
+  assert.doesNotMatch(html, /After you remove History entries/i);
+  const h = createHarness();
+  h.api.workspaceStatus = async () => ({fileCount:1, totalBytes:100, cleanupFileCount:1, cleanupBytes:100});
+  let prompt;
+  h.window.confirm = text => { prompt = text; return false; };
+  await h.fireReady();
+  h.elements.get('cleanup-workspace-btn').click();
+  assert.equal(prompt, 'Delete 1 file (100 B) from the ClipDock folder? Files used this session, sent to Resolve or dragged out of ClipDock are kept. Files you added to Resolve by hand from the ClipDock folder can be deleted.');
 });
 
 test('10: preview History reuse works for an available clip and stays missing for a missing one', async () => {

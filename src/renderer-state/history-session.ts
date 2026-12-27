@@ -650,7 +650,7 @@ export class HistorySession {
         this.#forgetThumbnail(id);
         this.#emit({
           kind: 'action-message',
-          message: `Converted to ${profileLabel(result.profile)}.${result.originalKept ? ' The original was kept because it is in use.' : ''}`,
+          message: `Converted to ${profileLabel(result.profile)}.${result.originalKept ? ' The original was kept because it may be in use.' : ''}`,
           ok: true,
         });
       }

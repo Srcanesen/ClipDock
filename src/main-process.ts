@@ -72,6 +72,7 @@ export interface MainTransferHandlerDependencies {
   resolveCard: (cardId: unknown) => MainProcessCard | null;
   transfer: Pick<Transfer, 'importToMediaPool' | 'addToTimeline'>;
   runTransfer?: (card: MainProcessCard, operation: () => Promise<TransferResult>) => Promise<TransferResult>;
+  allowNativeDrag?: (card: MainProcessCard) => boolean;
   noteNativeDrag?: (filePath: string) => void;
   noteResolveUse?: (cardId: unknown, via: 'import' | 'timeline' | 'drag') => void;
   /** Main keeps these predicates close to its IPC registration for auditability. */
@@ -267,14 +268,10 @@ export function createMainTransferHandlers(deps: MainTransferHandlerDependencies
     } catch { return; }
     const normalized = normalizeNativeDragCardIds(cardIds);
     if (!normalized) return;
-    const paths: string[] = [];
-    let valid = true;
-    for (const cardId of normalized) {
-      const card = deps.resolveCard(cardId);
-      if (!card) { valid = false; continue; }
-      paths.push(card.path);
-    }
-    if (!valid) return;
+    const cards = normalized.map(id => deps.resolveCard(id));
+    if (!cards.every((card): card is MainProcessCard => card !== null)) return;
+    if (deps.allowNativeDrag && !cards.every(deps.allowNativeDrag)) return;
+    const paths = cards.map(card => card.path);
     for (const cardId of normalized) noteResolveUse(cardId, 'drag');
     for (const filePath of paths) deps.noteNativeDrag?.(filePath);
     // Preserve the existing single-file callback shape while allowing the

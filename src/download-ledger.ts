@@ -1,3 +1,5 @@
+import { dirname } from 'node:path';
+import { CleanupEligibility } from './cleanup-eligibility';
 import { randomUUID } from 'node:crypto';
 import { canonicalMediaPath } from './path-boundary';
 import { ManagedRoot } from './managed-root';
@@ -40,6 +42,7 @@ export class DownloadLedger {
   private readonly subtitleCards = new Map<string, string>();
   private readonly sessionSubtitles = new Map<string, string>();
   private readonly failedPreparations = new Map<string, { path: string; profile: string }>();
+  readonly cleanup?: CleanupEligibility;
   private readonly pending?: PendingArtifacts;
   private readonly operation: ConversionServices['operation'];
   private readonly conversions: ReturnType<typeof createHistoryPreparationHandlers>;
@@ -47,18 +50,19 @@ export class DownloadLedger {
   static open(options: LedgerOptions): DownloadLedger {
     const pending = new PendingArtifacts(options.journalFile);
     const history = new DownloadHistory(options.historyFile, options.managedRoot, options.projectName, options.thumbnails, options.defaultFolder);
-    return new this(history, options.mediaInUse, options.mediaPathsInUse, { ...options, pending });
+    return new this(history, options.mediaInUse, options.mediaPathsInUse, { ...options, pending, cleanup: new CleanupEligibility(ManagedRoot.capture(dirname(options.historyFile))) });
   }
 
-  constructor(private readonly history: DownloadHistory, private readonly mediaInUse: () => boolean, private readonly mediaPathsInUse?: () => ReadonlySet<string>, services: Partial<ConversionServices> & { pending?: PendingArtifacts } = {}) {
+  constructor(private readonly history: DownloadHistory, private readonly mediaInUse: () => boolean, private readonly mediaPathsInUse?: () => ReadonlySet<string>, services: Partial<ConversionServices> & { pending?: PendingArtifacts; cleanup?: CleanupEligibility } = {}) {
     this.pending = services.pending;
+    this.cleanup = services.cleanup;
     this.operation = services.operation ?? (work => work());
     this.conversions = createHistoryPreparationHandlers({
       history, pendingArtifacts: services.pending,
       prepareMedia: services.prepareMedia ?? (() => Promise.reject(new Error('Conversion is not available.'))),
       cancelMediaPreparation: services.cancelMediaPreparation ?? (() => null),
-      protectedPaths: () => this.protectedPaths(),
-      replaced: (id, preparedId) => { this.bindHistory(id, preparedId); },
+      protectedPaths: source => this.cleanup && !this.cleanup.allows(source, false) ? [...this.protectedPaths(), source.path] : this.protectedPaths(),
+      replaced: (id, preparedId, written) => { if (written) this.cleanup?.grant(written); this.bindHistory(id, preparedId); },
     });
   }
 
@@ -88,7 +92,14 @@ export class DownloadLedger {
   async retryConversion(id: unknown, emit?: (event: { id: string; percent: number | null }) => void): Promise<Awaited<ReturnType<ReturnType<typeof createHistoryPreparationHandlers>['retryPreparation']>>> {
     // Binding first records which cards use the failed source, so they can follow its replacement.
     this.bindHistory(id);
-    return this.operation(() => this.conversions.retryPreparation(id, emit));
+    const forget = this.forgetPermissions(id);
+    const result = await this.operation(() => this.conversions.retryPreparation(id, emit));
+    forget?.();
+    return result;
+  }
+  private forgetPermissions(historyId: unknown, card?: Card): (() => void) | undefined {
+    const owned = typeof historyId === 'string' ? this.history.owned(historyId) : undefined;
+    return this.cleanup?.forget([card?.ownedMedia, card?.ownedSubtitle, owned?.media, owned?.subtitle]);
   }
   cancelConversion(id: unknown): Promise<boolean> { return this.conversions.cancelPreparation(id); }
   shutdown(disposeServices: () => Promise<unknown>): Promise<unknown> {
@@ -110,7 +121,10 @@ export class DownloadLedger {
 
   register(input: { path: string; automation?: TimelineAutomation; historyId?: string }, root: ManagedRoot): string {
     if (!root.resolve(input.path)) throw new Error('Could not safely register managed download.');
-    return this.insert({ ...input, trustedRoot: root, subtitlePath: this.sessionSubtitles.get(input.path) });
+    const id = this.insert({ ...input, trustedRoot: root, subtitlePath: this.sessionSubtitles.get(input.path) });
+    const file = this.cards.get(id)?.ownedMedia;
+    if (file) this.cleanup?.grant(file);
+    return id;
   }
   registerExternal(path: string): string {
     const safe = canonicalMediaPath(path);
@@ -139,6 +153,9 @@ export class DownloadLedger {
   record(input: HistoryInput): { record: HistoryRecord | null; warning?: string } {
     const result = recordHistory(this.history, input);
     this.rememberPreparation(result.record, input.filePath);
+    // A failed conversion publishes no card, so register never sees this new download.
+    const original = result.record && input.preparationFailed ? this.history.owned(result.record.id)?.media : undefined;
+    if (original) this.cleanup?.grant(original);
     if (input.subtitle?.filePath) {
       this.sessionSubtitles.set(input.filePath, input.subtitle.filePath);
       const id = this.subtitleCards.get(input.subtitle.filePath);
@@ -152,7 +169,7 @@ export class DownloadLedger {
     const card = this.cards.get(cardId);
     return card && (card.trustedRoot ? card.trustedRoot.resolve(card.path) : canonicalMediaPath(card.path)) ? card : null;
   }
-  /** All cleanup and deletion protection is computed here, including captured companions after eviction. */
+  /** Active card paths include captured companions after eviction. */
   protectedPaths(...excludeCardIds: Array<string | null | undefined>): string[] {
     const excluded = new Set(excludeCardIds.filter((id): id is string => typeof id === 'string'));
     const excludedPaths = new Set([...excluded].flatMap(id => this.cards.get(id)?.path ?? []));
@@ -241,7 +258,9 @@ export class DownloadLedger {
   }
   deleteHistory(id: unknown): HistoryDeleteResult {
     if (typeof id !== 'string') return { deleted: false, removed: false, removedCardIds: [] };
+    const forget = this.forgetPermissions(id);
     const result = this.history.delete(id, this.protectedPaths(this.historyCards.get(id)), (this.mediaPathsInUse?.() ?? this.mediaInUse()));
+    forget?.();
     const removedCardIds = result.removed ? this.unbind(id) : [];
     return { ...result, removedCardIds };
   }
@@ -270,6 +289,7 @@ export class DownloadLedger {
     }
     try {
       const recorded = !card.ownerPath && card.historyId && this.history.get(card.historyId);
+      const forget = this.forgetPermissions(card.historyId, card);
       const protectedPaths = this.protectedPaths(cardId, card.historyId ? this.historyCards.get(card.historyId) : undefined);
       const result = recorded && card.historyId
         ? this.history.delete(card.historyId, protectedPaths, (this.mediaPathsInUse?.() ?? this.mediaInUse()), true)
@@ -283,6 +303,7 @@ export class DownloadLedger {
           message: result.warning ?? "File wasn't deleted safely. It is still in Downloads. Try again after other uses or active work finish.",
         };
       }
+      forget?.();
       this.cards.delete(cardId);
       if (card.historyId && !card.ownerPath) this.unbind(card.historyId);
       for (const [id, companion] of this.cards) if (companion.ownerPath === card.path) this.cards.delete(id);
@@ -345,8 +366,10 @@ export function createHistoryPreparationHandlers(deps: {
   pendingArtifacts?: PendingArtifacts;
   prepareMedia: (request: Parameters<ReturnType<typeof createMediaPrep>['prepare']>[0] & { subtitlePath?: string }) => ReturnType<ReturnType<typeof createMediaPrep>['prepare']>;
   cancelMediaPreparation: ReturnType<typeof createMediaPrep>['cancel'];
-  protectedPaths?: () => Iterable<string>;
-  replaced: (id: string, preparedId?: string) => void;
+  /** Includes the source itself when it may be in use outside ClipDock. */
+  protectedPaths?: (source: OwnedFile) => Iterable<string>;
+  /** `written` is the converted file, absent when the conversion kept its input file. */
+  replaced: (id: string, preparedId?: string, written?: OwnedFile) => void;
 }) {
   const active = new Map<string, { jobId: string; cancelled: boolean; done: Promise<void> }>();
   let shuttingDown = false;
@@ -375,7 +398,7 @@ export function createHistoryPreparationHandlers(deps: {
       verifyFile(source);
       if (run.cancelled) throw new ProviderJobCancelledError('Conversion cancelled.');
       let next: (HistoryRecord & { originalKept?: true }) | null;
-      try { next = deps.history.replacePreparedArtifact(id, { filePath: prepared.filePath, profile: record.preparationFailed.profile }, deps.protectedPaths?.() ?? []); }
+      try { next = deps.history.replacePreparedArtifact(id, { filePath: prepared.filePath, profile: record.preparationFailed.profile }, deps.protectedPaths?.(source) ?? []); }
       catch (error) {
         const original = deps.history.get(id);
         const committed = original && !original.preparationFailed ? deps.history.list().find(candidate => candidate.profile === record.preparationFailed!.profile && !candidate.preparationFailed && deps.history.resolve(candidate.id)?.path === prepared.filePath) : undefined;
@@ -384,7 +407,7 @@ export function createHistoryPreparationHandlers(deps: {
       }
       if (!next) throw new Error('The History entry could not be updated.');
       const converted = output; output = undefined;
-      try { deps.replaced(id, next.id); } catch {}
+      try { deps.replaced(id, next.id, converted); } catch {}
       if (converted && !next.originalKept) { try { removeOwned(source); } catch {} }
       journalAttempt(() => deps.pendingArtifacts?.remove(run.jobId));
       return { cancelled: false, profile: record.preparationFailed.profile, ...(next.originalKept ? { originalKept: true } : {}) };

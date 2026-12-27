@@ -99,6 +99,7 @@ declare module 'electron' {
   };
 
   export const dialog: {
+    showErrorBox(title: string, content: string): void;
     showOpenDialog(
       window: BrowserWindow,
       options: { title?: string; buttonLabel?: string; filters?: { name: string; extensions: string[] }[]; properties?: string[] },

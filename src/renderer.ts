@@ -579,7 +579,7 @@ async function openWorkspace(): Promise<void> {
 async function cleanupWorkspace(): Promise<void> {
   const button = $('cleanup-workspace-btn') as HTMLButtonElement;
   const count = Number(button.dataset.count ?? 0), bytes = Number(button.dataset.bytes ?? 0);
-  if (!count || !window.confirm(`Delete ${count} file${count === 1 ? '' : 's'} (${formatBytes(bytes)}) from the ClipDock folder? Files used since ClipDock opened and files listed in History as sent to Resolve are kept. Files used by Resolve can be deleted if their History entries were removed.`)) return;
+  if (!count || !window.confirm(`Delete ${count} file${count === 1 ? '' : 's'} (${formatBytes(bytes)}) from the ClipDock folder? Files used this session, sent to Resolve or dragged out of ClipDock are kept. Files you added to Resolve by hand from the ClipDock folder can be deleted.`)) return;
   button.disabled = true;
   try { const result = await window.clipdockAPI.cleanupWorkspace(); workspaceResultUntil = Date.now() + ACTION_RESULT_MS; if (workspaceResultTimer !== null) window.clearTimeout(workspaceResultTimer); workspaceResultTimer = window.setTimeout(() => { workspaceResultTimer = null; void refreshWorkspace(); }, ACTION_RESULT_MS); setOptionalText('workspace-status', `Deleted ${result.deletedFileCount} file${result.deletedFileCount === 1 ? '' : 's'} · freed ${formatBytes(result.deletedBytes)}`); setOptionalText('settings-workspace-status', `Deleted ${result.deletedFileCount} file${result.deletedFileCount === 1 ? '' : 's'} · freed ${formatBytes(result.deletedBytes)}`); await refreshWorkspace(); } catch (err) { setOptionalText('workspace-status', (err as Error).message); setOptionalText('settings-workspace-status', (err as Error).message); button.disabled = false; }
 }

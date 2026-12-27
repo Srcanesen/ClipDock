@@ -12,6 +12,9 @@ const require = createRequire(import.meta.url);
 const { DownloadHistory } = require('../dist/history.js');
 const { createHistoryPreparationHandlers, DownloadLedger } = require('../dist/download-ledger.js');
 const { createMediaPrep } = require('../dist/media-prep.js');
+const { CleanupEligibility } = require('../dist/cleanup-eligibility.js');
+const { ManagedRoot } = require('../dist/managed-root.js');
+const { AnchoredDir, captureFile } = require('../dist/safe-fs.js');
 const mainProcess = require('../dist/main-process.js');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const source = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
@@ -261,6 +264,9 @@ for (const outcome of ['success', 'cancel', 'shutdown']) test(`registered main H
     cancel, dispose: () => running ? cancel(request.jobId) : undefined,
   }) } } });
   const file = path.join(f.root, 'retained.webm'); writeFileSync(file, 'original bytes');
+  // Convert again removes only an original that ClipDock downloaded and never handed out.
+  const root = ManagedRoot.capture(f.root);
+  new CleanupEligibility(ManagedRoot.capture(f.userData)).grant(captureFile(AnchoredDir.capture(root.verify(), root), file));
   const record = f.controls.history.add({ ...historyInput(file), preparationFailed: { profile: 'fast' } });
   const pending = f.invoke('historyRetryPreparation', record.id);
   for (let i = 0; i < 20 && !request; i++) await tick();
@@ -467,7 +473,7 @@ test('renderer reports that a protected original was kept after conversion', asy
   h.api.historyRetryPreparation = async () => { done = true; return { cancelled: false, profile: 'editing', originalKept: true }; };
   await h.fireReady(); h.test.setSurface('library'); await h.flush();
   descend(h.elements.get('history-list')).find(el => el.classList?.contains('history-retry-preparation')).click(); await h.flush();
-  assert.equal(h.elements.get('message').textContent, 'Converted to Edit-ready. The original was kept because it is in use.');
+  assert.equal(h.elements.get('message').textContent, 'Converted to Edit-ready. The original was kept because it may be in use.');
   assert.equal(descend(h.elements.get('history-list')).filter(el => el.classList?.contains('history-row')).length, 2);
 });
 test('a post-save public projection failure preserves the committed artifact and deletion identity', async t => {
