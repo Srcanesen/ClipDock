@@ -115,7 +115,7 @@ declare module 'electron' {
     showItemInFolder(path: string): void;
   };
 
-  export const clipboard: { writeText(text: string): void; };
+  export const clipboard: { readText(): string; writeText(text: string): void; };
 
   export const safeStorage: {
     isEncryptionAvailable(): boolean;

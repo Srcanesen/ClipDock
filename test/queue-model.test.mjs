@@ -344,3 +344,16 @@ test('Delete file removes the completed queue entry and deletes its card', async
   assert.equal(f.queue.items.length, 0);
   assert.deepEqual(f.deletes, ['card-0']);
 });
+
+test('Download only remembers the destination of a later failed transfer', async () => {
+  const f = fixture();
+  f.queue.add(input('youtube', youtube(), { intent: 'download' }));
+  await complete(f);
+  const item = f.downloads[0].item;
+  f.adapter.transfer = async () => ({ ok: false, message: 'Import failed.' });
+  await f.queue.transfer(item.queueId, 'import');
+  assert.equal(item.transferError, 'Import failed.');
+  assert.equal(item.transferDestination, 'Media Pool');
+  await f.queue.transfer(item.queueId, 'playhead', 'No timeline.');
+  assert.equal(item.transferDestination, 'timeline');
+});

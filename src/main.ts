@@ -16,7 +16,8 @@ import { ManagedRoot } from './managed-root';
 import { DownloadLedger, type Card } from './download-ledger';
 import { canonicalMediaPath } from './path-boundary';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { tmpdir } from 'node:os';
+import { Diagnostics, monitorMainErrors, buildReport, sendReport, type ReportRequest, type Step } from './report';
+import { tmpdir, release, userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
 
 const WorkflowIntegration = require('./WorkflowIntegration.node');
@@ -92,6 +93,7 @@ const statusProvider = createStatusProvider(workflowIntegration, PLUGIN_ID);
 const sessionTransferCards = new SessionTransferCards();
 const transferBoundary = new AsyncLocalStorage<{ trustedRoot?: ManagedRoot }>();
 const transfer = createTransfer(workflowIntegration, PLUGIN_ID, {
+  rememberBin: name => diagnostics.remember(name),
   validatePath: (filePath) => {
     const root = transferBoundary.getStore()?.trustedRoot;
     return root ? root.resolve(filePath) : canonicalMediaPath(filePath);
@@ -103,16 +105,38 @@ const transfer = createTransfer(workflowIntegration, PLUGIN_ID, {
 // It is loaded before the root-bound services below so every worker starts on
 // the selected folder; changing it later re-points those services (see
 // engineHost.changeFolder) without moving or deleting any existing files.
+let toolVersions: Record<string, string> = {};
+let reportStatus: Awaited<ReturnType<typeof statusProvider.getStatus>> | undefined;
+let currentProjectName: string | null = null;
+const reportRoots = new Set<string>();
+const reportKeys = new Map<StockProvider, string>();
+const resolveNames = new Set<string>();
+function rememberResolve(project?: string | null, timeline?: string | null): void {
+  if (project) resolveNames.add(project);
+  if (timeline) resolveNames.add(timeline);
+}
+function sensitiveValues(): string[] {
+  const user = userInfo();
+  return [user.username, user.homedir, ...reportRoots, ...reportKeys.values()];
+}
+const diagnostics = new Diagnostics(path.join(app.getPath('userData'), 'clipdock-errors.json'), () => [...sensitiveValues(), ...resolveNames]);
+monitorMainErrors(diagnostics);
+
 const settingsFile = path.join(app.getPath('userData'), 'clipdock-settings.json');
 const folderPreference = loadDownloadFolder(settingsFile, app.getPath('downloads'));
+reportRoots.add(folderPreference.folder);
 let userSelectedFolder = folderPreference.userSelected;
 // Runtime roots are private to this process; stale shared temp directories cannot break startup.
 const runtimeRoot = path.join(tmpdir(), `clipdock-runtime-${randomUUID()}`);
+reportRoots.add(runtimeRoot);
 const activeRoot = () => engineHost.activeRoot();
 const displayedFolder = () => engineHost.displayedFolder();
 
-function createSensitiveIpcHandler(requireSender: (event: unknown) => void, operation: (event: unknown, ...args: unknown[]) => unknown, readiness: 'engines' | 'immediate' = 'engines') {
-  return sensitiveHandler(requireSender, (event, ...args) => engineHost.run(() => operation(event, ...args), readiness));
+function createSensitiveIpcHandler(requireSender: (event: unknown) => void, operation: (event: unknown, ...args: unknown[]) => unknown, readiness: 'engines' | 'immediate' = 'engines', step: Step | null = null) {
+  return sensitiveHandler(requireSender, (event, ...args) => {
+    const run = () => engineHost.run(() => operation(event, ...args), readiness);
+    return step ? diagnostics.observe(step, run) : run();
+  });
 }
 
 type StockProvider = 'pexels' | 'pixabay';
@@ -123,15 +147,20 @@ const stockCredentials: Record<StockProvider, PexelsCredentialPersistence> = {
   pexels: credentialStore(PEXELS_CREDENTIAL, 'pexels-credential.json'),
   pixabay: credentialStore(PIXABAY_CREDENTIAL, 'pixabay-credential.json'),
 };
-let currentProjectName: string | null = null;
 let currentProjectReadAt: number | null = null;
 let mediaPreparation: ReturnType<typeof createMediaPrep>;
 const busy = () => engineHost.isBusy();
 /** Global operations wait for readers; individual deletion uses their scoped paths. */
 const mediaInUse = () => engineHost.mediaInUse();
+function prepareWithDiagnostics(request: Parameters<typeof engineHost.prepareMedia>[0]) {
+  diagnostics.remember(request.inputPath);
+  diagnostics.remember(path.basename(request.inputPath));
+  return diagnostics.observe('convert', () => engineHost.prepareMedia(request));
+}
+
 async function refreshHistoryProject(): Promise<void> {
   if (currentProjectReadAt !== null && Date.now() - currentProjectReadAt < 6_000) return;
-  try { currentProjectName = (await statusProvider.getStatus()).project.name; currentProjectReadAt = Date.now(); }
+  try { const status = await statusProvider.getStatus(); rememberResolve(status.project.name, status.timeline?.name); currentProjectName = status.project.name; currentProjectReadAt = Date.now(); }
   catch { currentProjectName = null; currentProjectReadAt = null; }
 }
 
@@ -140,7 +169,11 @@ const completionDeps: Omit<ArtifactCompletionDependencies, 'emitCompleted'> = {
   // Provider artifacts must remain under the root their active job used.
   isSafeMediaFile: (filePath) => engineHost.operationRoot().resolve(filePath) !== null,
   refreshHistoryProject,
-  recordHistory: (input) => ledger.record(input),
+  rememberTitle: title => diagnostics.remember(title),
+  recordHistory: (input) => {
+    diagnostics.remember(path.basename(input.filePath));
+    return ledger.record(input);
+  },
   registerCard: (input) => {
     const root = engineHost.operationRoot();
     const filePath = root.resolve(input.path);
@@ -150,7 +183,7 @@ const completionDeps: Omit<ArtifactCompletionDependencies, 'emitCompleted'> = {
     sessionTransferCards.registerDownloadedFile(filePath);
     return cardId;
   },
-  prepareMedia: (request) => engineHost.prepareMedia(request),
+  prepareMedia: prepareWithDiagnostics,
 };
 
 function sendProviderEvent(event: unknown, channel: string, update: unknown): void {
@@ -166,11 +199,11 @@ function sendProviderEvent(event: unknown, channel: string, update: unknown): vo
 const engineHost = createEngineHost({
   folder: folderPreference.folder, runtimeRoot, completion: completionDeps,
   workers: {
-    youtube: (engines, sessionDir) => new YtdlpWorker(engines.ytdlpPath, undefined, undefined, { ...engines, sessionDir }),
-    pinterest: (engines, sessionDir, searchSnapshots) => new GalleryDlWorker(engines.galleryDlPath, undefined, { ffmpegPath: engines.ffmpegPath, sessionDir, searchSnapshots }),
+    youtube: (engines, sessionDir) => new YtdlpWorker(engines.ytdlpPath, undefined, undefined, { ...engines, sessionDir, diagnostic: diagnostics.recordTool }),
+    pinterest: (engines, sessionDir, searchSnapshots) => new GalleryDlWorker(engines.galleryDlPath, undefined, { ffmpegPath: engines.ffmpegPath, sessionDir, searchSnapshots, diagnostic: diagnostics.recordTool }),
     pexels: sessionDir => new PexelsClient(sessionDir),
     pixabay: sessionDir => new PixabayClient(sessionDir),
-    mediaPrep: engines => (mediaPreparation = serializeMediaPreparation(createMediaPrep(engines))),
+    mediaPrep: engines => (mediaPreparation = serializeMediaPreparation(createMediaPrep({...engines, diagnostic: diagnostics.recordTool}))),
   },
   registerSubtitle: (filePath, fileName) => ({cardId: ledger.registerSubtitle(filePath, engineHost.operationRoot()), fileName}),
   emit: (provider, event, update) => ({
@@ -191,7 +224,7 @@ const ledger = DownloadLedger.open({
   managedRoot: activeRoot, projectName: () => currentProjectName,
   thumbnails: { tools: () => engineHost.ready() }, defaultFolder: defaultDownloadFolder(app.getPath('downloads')),
   mediaInUse, mediaPathsInUse: () => engineHost.mediaPathsInUse(),
-  prepareMedia: request => engineHost.prepareMedia(request),
+  prepareMedia: prepareWithDiagnostics,
   cancelMediaPreparation: jobId => mediaPreparation.cancel(jobId),
   operation: work => engineHost.operation(work),
 });
@@ -239,12 +272,16 @@ function registerTransferEventHandlers(): void {
     if (result.canceled || result.filePaths.length === 0) return { canceled: true } as const;
     const filePath = result.filePaths[0];
     if (!isSafeMediaFile(filePath)) return { canceled: true } as const;
+    diagnostics.remember(path.basename(filePath));
     const id = ledger.registerExternal(filePath);
     return { canceled: false, cardId: id, fileName: path.basename(filePath) } as const;
   })));
 
   const transferHandlers = registerMainTransferInvokeHandlers(
-    ipcMain as unknown as MainIpcRegistrar,
+    { handle: (channel, listener) => ipcMain.handle(channel, (event, ...args) => {
+      requireClipdockSender(event);
+      return diagnostics.observe('add to Resolve', () => listener(event, ...args));
+    }) } satisfies MainIpcRegistrar,
     { importToMediaPool: IPC_CHANNELS.importToMediaPool, addToTimeline: IPC_CHANNELS.addToTimeline },
     {
       requireSender: (event) => requireClipdockSender(event as IpcMainInvokeEvent),
@@ -280,15 +317,29 @@ function registerTransferEventHandlers(): void {
   });
 }
 
+function rememberMedia(value: unknown): void {
+  if (!value || typeof value !== 'object') return;
+  const media = value as {title?: unknown; fileName?: unknown; results?: unknown[]; items?: unknown[]};
+  diagnostics.remember(media.title);
+  diagnostics.remember(media.fileName);
+  const rows = Array.isArray(value) ? value : media.results ?? media.items;
+  if (Array.isArray(rows)) for (const row of rows.slice(0, 100)) {
+    rememberResolve(row?.project);
+    diagnostics.remember(row?.title);
+    diagnostics.remember(row?.fileName);
+  }
+}
+
 /** Descriptor facts belong to Electron; worker roles and admission belong to the host. */
 function registerProviderHandlers(): void {
   const youtube = engineHost.provider('youtube'), social = engineHost.provider('social');
   const pinterest = engineHost.provider('pinterest'), pexels = engineHost.provider('pexels'), pixabay = engineHost.provider('pixabay');
-  const providers = [
+  const providers: Array<{cancel: string; host: {cancel(jobId: unknown): boolean}; routes: Array<[string, (event: unknown, ...args: unknown[]) => unknown]>}> = [
     {cancel: IPC_CHANNELS.cancelYoutube, host: youtube, routes: [
       [IPC_CHANNELS.searchYoutube, (event: unknown, query: unknown, page: unknown, generation: unknown, options: unknown) => {
         if (generation !== undefined && (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1)) throw new Error('Invalid search request.');
         return youtube.search(query, page, typeof generation === 'number' ? snapshot => {
+          rememberMedia(snapshot);
           const sender = (event as IpcMainInvokeEvent).sender;
           if (!sender.isDestroyed()) sender.send(IPC_CHANNELS.youtubeSearchPage, {generation, page: snapshot});
         } : undefined, normalizeSearchOptions('youtube', options));
@@ -321,7 +372,19 @@ function registerProviderHandlers(): void {
       [IPC_CHANNELS.downloadPixabay, pixabay.download],
       [IPC_CHANNELS.cancelPixabayRequests, () => pixabay.abortRequests()],
     ]},
-  ] satisfies Array<{cancel: string; host: {cancel(jobId: unknown): boolean}; routes: Array<[string, (event: unknown, ...args: unknown[]) => unknown]>}>;
+  ];
+  providers.forEach(provider => provider.routes.forEach(route => {
+    const [channel, handler] = route;
+    if (channel.includes('cancel')) return;
+    const step = channel.includes('pinterest') ? 'Pinterest' : channel.includes('social') ? 'social'
+      : /pexels|pixabay/.test(channel) ? 'stock' : channel === IPC_CHANNELS.downloadYoutube ? 'download' : 'search';
+    route[1] = (event: unknown, ...args: unknown[]) => diagnostics.observe(step, async () => {
+      if (channel.startsWith('clipdock:search-') && channel !== IPC_CHANNELS.searchSubtitles) diagnostics.remember(args[step === 'stock' ? 1 : 0], true);
+      const result = await handler(event, ...args);
+      rememberMedia(result);
+      return result;
+    });
+  }));
   for (const provider of providers) {
     for (const [channel, handler] of provider.routes) ipcMain.handle(channel, createSensitiveIpcHandler(requireTrustedSender, handler));
     ipcMain.handle(provider.cancel, createSensitiveIpcHandler(requireTrustedSender, (_event, jobId) => provider.host.cancel(jobId)));
@@ -338,6 +401,25 @@ function canonicalYoutubeWatchUrl(videoId: unknown, startSeconds: unknown): stri
 }
 
 function registerExternalOpenHandlers(): void {
+  let preview = '';
+  ipcMain.handle(IPC_CHANNELS.previewReport, sensitiveHandler(requireTrustedSender, (_event, request) => {
+    preview = buildReport(request as ReportRequest, {
+      version: require('./package.json').version,
+      resolve: reportStatus?.bridge?.resolveVersion ?? null, connected: reportStatus?.bridge?.connected ?? false,
+      os: process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : process.platform,
+      release: (process as NodeJS.Process & {getSystemVersion?(): string}).getSystemVersion?.() ?? release(),
+      tools: toolVersions, sensitive: sensitiveValues(), privateNames: diagnostics.names(), searches: diagnostics.searches(),
+    }, diagnostics.recent());
+    return preview;
+  }));
+  ipcMain.handle(IPC_CHANNELS.sendReport, sensitiveHandler(requireTrustedSender, (_event, text, open) => {
+    if (text !== preview || typeof open !== 'boolean') throw new Error('Invalid report.');
+    return sendReport(preview, open, clipboard, url => shell.openExternal(url));
+  }));
+  ipcMain.handle(IPC_CHANNELS.rendererError, sensitiveHandler(requireTrustedSender, (_event, message, stack) => {
+    if (typeof message !== 'string' || message.length > 2000 || (stack !== undefined && (typeof stack !== 'string' || stack.length > 8192))) throw new Error('Invalid error.');
+    diagnostics.record('renderer', message, stack);
+  }));
   ipcMain.handle(IPC_CHANNELS.openYoutubeExternal, async (event, videoId: unknown, startSeconds: unknown) => {
     requireClipdockSender(event);
     const url = canonicalYoutubeWatchUrl(videoId, startSeconds);
@@ -417,7 +499,7 @@ async function restoreStockCredential(provider: StockProvider, client: Pick<Stoc
   const credentials = stockCredentials[provider];
   const restored = await credentials.load();
   if (!restored.key) { client.restoreStatus(restored.message); return; }
-  if (client.restoreKey(restored.key, true, restored.message)) return;
+  if (client.restoreKey(restored.key, true, restored.message)) { reportKeys.set(provider, restored.key); return; }
   try {
     await credentials.clear();
     client.restoreStatus(STOCK_SAVED_KEY_INVALID_REMOVED_MESSAGE);
@@ -426,24 +508,30 @@ async function restoreStockCredential(provider: StockProvider, client: Pick<Stoc
   }
 }
 
+function settingsHandler(operation: (event: unknown, ...args: unknown[]) => unknown, readiness: 'engines' | 'immediate' = 'engines') {
+  return createSensitiveIpcHandler(requireTrustedSender, operation, readiness, 'settings');
+}
+
 function stockHandlers(provider: StockProvider, label: string, safeExternal: (url: unknown) => string | null) {
   const credentials = stockCredentials[provider];
   return {
-    status: createSensitiveIpcHandler(requireTrustedSender, () => engineHost.credential(provider, client => client.status())),
-    set: createSensitiveIpcHandler(requireTrustedSender, (_event, key: unknown) => engineHost.credential(provider, async client => {
+    status: settingsHandler(() => engineHost.credential(provider, client => client.status())),
+    set: settingsHandler((_event, key: unknown) => engineHost.credential(provider, async client => {
       const validated = await client.validateKey(key);
       const previous = client.status();
       const persisted = await credentials.save(validated).catch(() => false);
       if (!persisted && previous.connected && previous.persisted) throw new Error(stockKeySaveFailureMessage(label));
+      reportKeys.set(provider, validated);
       return client.setKey(validated, persisted);
     })),
-    clear: createSensitiveIpcHandler(requireTrustedSender, () => engineHost.credential(provider, async client => {
+    clear: settingsHandler(() => engineHost.credential(provider, async client => {
       try { await credentials.clear(); }
       catch { throw new Error(stockDisconnectKeyFailureMessage(label)); }
       client.clearKey();
+      reportKeys.delete(provider);
       return client.status();
     })),
-    open: createSensitiveIpcHandler(requireTrustedSender, async (_event, url: unknown) => { const safe = safeExternal(url); if (!safe) return false; try { await shell.openExternal(safe); return true; } catch { return false; } }),
+    open: settingsHandler(async (_event, url: unknown) => { const safe = safeExternal(url); if (!safe) return false; try { await shell.openExternal(safe); return true; } catch { return false; } }),
   };
 }
 
@@ -460,9 +548,9 @@ function registerStockHandlers(): void {
 }
 
 function registerWorkspaceHandlers(): void {
-  ipcMain.handle(IPC_CHANNELS.workspaceStatus, createSensitiveIpcHandler(requireTrustedSender, async () => inspectWorkspaceAsync(activeRoot(), ledger.cleanupProtectedPaths(), ledger.cleanup!.data.snapshot()), 'immediate'));
-  ipcMain.handle(IPC_CHANNELS.openWorkspace, createSensitiveIpcHandler(requireTrustedSender, async () => { sessionTransferCards.noteAllExposed(); return (await shell.openPath(activeRoot().verify())) === ''; }));
-  ipcMain.handle(IPC_CHANNELS.cleanupWorkspace, createSensitiveIpcHandler(requireTrustedSender, async () => {
+  ipcMain.handle(IPC_CHANNELS.workspaceStatus, settingsHandler(async () => inspectWorkspaceAsync(activeRoot(), ledger.cleanupProtectedPaths(), ledger.cleanup!.data.snapshot()), 'immediate'));
+  ipcMain.handle(IPC_CHANNELS.openWorkspace, settingsHandler(async () => { sessionTransferCards.noteAllExposed(); const error = await shell.openPath(activeRoot().verify()); if (error) diagnostics.record('settings', error); return !error; }));
+  ipcMain.handle(IPC_CHANNELS.cleanupWorkspace, settingsHandler(async () => {
     if (busy()) throw new Error('Wait for active downloads or conversions to finish.');
     return engineHost.withFolderChange(async () => {
       cleaningWorkspace = true;
@@ -473,20 +561,26 @@ function registerWorkspaceHandlers(): void {
 }
 
 function registerHistoryHandlers(): void {
-  ipcMain.handle(IPC_CHANNELS.historyRetryPreparation, createSensitiveIpcHandler(requireTrustedSender, async (event, id: unknown) => ledger.retryConversion(id, update => sendProviderEvent(event, IPC_CHANNELS.historyPreparationProgress, update))));
+  const historyHandler = (operation: (event: unknown, ...args: unknown[]) => unknown, readiness: 'engines' | 'immediate' = 'engines') =>
+    createSensitiveIpcHandler(requireTrustedSender, operation, readiness, 'History');
+  ipcMain.handle(IPC_CHANNELS.historyRetryPreparation, historyHandler(async (event, id: unknown) => ledger.retryConversion(id, update => sendProviderEvent(event, IPC_CHANNELS.historyPreparationProgress, update))));
   ipcMain.handle(IPC_CHANNELS.historyCancelPreparation, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => ledger.cancelConversion(id)));
-  ipcMain.handle(IPC_CHANNELS.historyList, createSensitiveIpcHandler(requireTrustedSender, async (_event, cardId?: unknown) => ledger.listHistory(cardId), 'immediate'));
-  ipcMain.handle(IPC_CHANNELS.queueDelete, createSensitiveIpcHandler(requireTrustedSender, async (_event, cardId: unknown) => ledger.deleteCard(cardId)));
-  ipcMain.handle(IPC_CHANNELS.historyThumbnail, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => ledger.thumbnail(id), 'immediate'));
-  ipcMain.handle(IPC_CHANNELS.historyClear, createSensitiveIpcHandler(requireTrustedSender, async () => ledger.clearHistory(), 'immediate'));
-  ipcMain.handle(IPC_CHANNELS.historyReuse, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => engineHost.operation(async () => { await refreshHistoryProject(); return ledger.reuseHistory(id); })));
-  ipcMain.handle(IPC_CHANNELS.historyReveal, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const hit = ledger.resolveHistory(id); if (!hit) return false; exposeFile(hit.path, hit.trustedRoot); shell.showItemInFolder(hit.path); return true; }));
+  ipcMain.handle(IPC_CHANNELS.historyList, historyHandler(async (_event, cardId?: unknown) => {
+    const records = await ledger.listHistory(cardId);
+    rememberMedia(records);
+    return records;
+  }, 'immediate'));
+  ipcMain.handle(IPC_CHANNELS.queueDelete, historyHandler(async (_event, cardId: unknown) => ledger.deleteCard(cardId)));
+  ipcMain.handle(IPC_CHANNELS.historyThumbnail, historyHandler(async (_event, id: unknown) => ledger.thumbnail(id), 'immediate'));
+  ipcMain.handle(IPC_CHANNELS.historyClear, historyHandler(async () => ledger.clearHistory(), 'immediate'));
+  ipcMain.handle(IPC_CHANNELS.historyReuse, historyHandler(async (_event, id: unknown) => engineHost.operation(async () => { await refreshHistoryProject(); return ledger.reuseHistory(id); })));
+  ipcMain.handle(IPC_CHANNELS.historyReveal, historyHandler(async (_event, id: unknown) => { const hit = ledger.resolveHistory(id); if (!hit) return false; exposeFile(hit.path, hit.trustedRoot); shell.showItemInFolder(hit.path); return true; }));
   // Subtitle companions resolve only in main; the renderer gets a boolean, never a path.
-  ipcMain.handle(IPC_CHANNELS.historyRevealSubtitle, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const hit = ledger.resolveSubtitle(id); if (!hit) return false; exposeFile(hit.path, ledger.resolveHistory(id)?.trustedRoot); shell.showItemInFolder(hit.path); return true; }));
-  ipcMain.handle(IPC_CHANNELS.historySource, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const source = ledger.sourceUrl(id); if (!source) return false; try { await shell.openExternal(source); return true; } catch { return false; } }));
-  ipcMain.handle(IPC_CHANNELS.historyCopy, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { const hit = ledger.resolveHistory(id); if (!hit) return false; exposeFile(hit.path, hit.trustedRoot); clipboard.writeText(hit.path); return true; }));
-  ipcMain.handle(IPC_CHANNELS.historyRelink, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => { if (typeof id !== 'string') return null; const result = mainWindow ? await dialog.showOpenDialog(mainWindow, { filters: [{ name: 'Supported media', extensions: RELINK_EXTENSIONS }], properties: ['openFile'] }) : await dialog.showOpenDialog({ filters: [{ name: 'Supported media', extensions: RELINK_EXTENSIONS }], properties: ['openFile'] }); return result.canceled || !result.filePaths[0] ? null : ledger.relink(id, result.filePaths[0]); }));
-  ipcMain.handle(IPC_CHANNELS.historyDelete, createSensitiveIpcHandler(requireTrustedSender, async (_event, id: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.historyRevealSubtitle, historyHandler(async (_event, id: unknown) => { const hit = ledger.resolveSubtitle(id); if (!hit) return false; exposeFile(hit.path, ledger.resolveHistory(id)?.trustedRoot); shell.showItemInFolder(hit.path); return true; }));
+  ipcMain.handle(IPC_CHANNELS.historySource, historyHandler(async (_event, id: unknown) => { const source = ledger.sourceUrl(id); if (!source) return false; try { await shell.openExternal(source); return true; } catch { return false; } }));
+  ipcMain.handle(IPC_CHANNELS.historyCopy, historyHandler(async (_event, id: unknown) => { const hit = ledger.resolveHistory(id); if (!hit) return false; exposeFile(hit.path, hit.trustedRoot); clipboard.writeText(hit.path); return true; }));
+  ipcMain.handle(IPC_CHANNELS.historyRelink, historyHandler(async (_event, id: unknown) => { if (typeof id !== 'string') return null; const result = mainWindow ? await dialog.showOpenDialog(mainWindow, { filters: [{ name: 'Supported media', extensions: RELINK_EXTENSIONS }], properties: ['openFile'] }) : await dialog.showOpenDialog({ filters: [{ name: 'Supported media', extensions: RELINK_EXTENSIONS }], properties: ['openFile'] }); return result.canceled || !result.filePaths[0] ? null : ledger.relink(id, result.filePaths[0]); }));
+  ipcMain.handle(IPC_CHANNELS.historyDelete, historyHandler(async (_event, id: unknown) => {
     return ledger.deleteHistory(id);
   }));
 }
@@ -498,7 +592,7 @@ function registerFolderHandlers(): void {
   });
   ipcMain.handle(IPC_CHANNELS.chooseDownloadFolder, async (event: IpcMainInvokeEvent) => {
     requireClipdockSender(event);
-    const folder = await engineHost.changeFolder(async () => {
+    const folder = await diagnostics.observe('settings', () => engineHost.changeFolder(async () => {
       const options = {
         title: 'Choose ClipDock download folder',
         buttonLabel: 'Use this folder',
@@ -509,21 +603,29 @@ function registerFolderHandlers(): void {
         : await dialog.showOpenDialog(options);
       return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
     }, candidate => ManagedRoot.prepare(candidate, next => claimDownloadFolder(next, defaultDownloadFolder(app.getPath('downloads')))),
-    next => saveDownloadFolder(settingsFile, next));
+    next => saveDownloadFolder(settingsFile, next)));
     if (folder === null) return { folder: displayedFolder(), userSelected: userSelectedFolder, error: engineHost.error() };
+    reportRoots.add(folder);
     userSelectedFolder = true;
     return { folder, userSelected: true };
   });
 }
 
 function registerResolveEventHandlers(): void {
-  ipcMain.handle(IPC_CHANNELS.getStatus, createSensitiveIpcHandler(requireTrustedSender, async () => { const status = await statusProvider.getStatus(); currentProjectName = status.project.name; currentProjectReadAt = Date.now(); return status; }, 'immediate'));
+  ipcMain.handle(IPC_CHANNELS.getStatus, createSensitiveIpcHandler(requireTrustedSender, async () => {
+    const status = await statusProvider.getStatus();
+    if (status.phase === 'bridge-error' && reportStatus?.phase !== status.phase) diagnostics.record('add to Resolve', status.bridge.error ?? status.message);
+    rememberResolve(status.project.name, status.timeline?.name);
+    reportStatus = status;
+    currentProjectName = status.project.name; currentProjectReadAt = Date.now();
+    return status;
+  }, 'immediate', 'add to Resolve'));
 }
 
 function registerWindowHandlers(): void {
   // Session-only window-above-others control: main owns the native call and never
   // persists the state, so closing the window resets it naturally.
-  ipcMain.handle(IPC_CHANNELS.setAlwaysOnTop, createSensitiveIpcHandler(requireTrustedSender, async (_event, pinned: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.setAlwaysOnTop, settingsHandler(async (_event, pinned: unknown) => {
     if (typeof pinned !== 'boolean') throw new Error('Invalid pin request.');
     if (!mainWindow) throw new Error('No ClipDock window.');
     mainWindow.setAlwaysOnTop(pinned);
@@ -553,6 +655,7 @@ const shutdown = createShutdownCoordinator({
 function registerResolveCallbacks(): void {
   try {
     WorkflowIntegration.RegisterCallback('ResolveQuit', () => {
+      reportStatus = undefined;
       statusProvider.noteResolveQuit();
       transfer.noteResolveQuit();
       currentProjectName = null; currentProjectReadAt = null;
@@ -613,7 +716,15 @@ app.whenReady().then(() => {
       registerResolveCallbacks();
     },
     createWindow,
-    startBackgroundServices: () => { void engineHost.start(discoverEnginePaths()); },
+    startBackgroundServices: () => {
+      void engineHost.start(discoverEnginePaths().then(paths => {
+        toolVersions = paths.versions ?? {};
+        return paths;
+      })).then(() => {
+        const error = engineHost.error();
+        if (error) diagnostics.record('settings', error);
+      });
+    },
   });
 });
 

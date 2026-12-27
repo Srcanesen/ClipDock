@@ -61,6 +61,7 @@ export interface QueueItem {
   subtitle?: MediaCard;
   warning?: string;
   transferError?: string;
+  transferDestination?: 'Media Pool' | 'timeline';
   /** A failed queue action other than the Resolve handoff (delete, stop); never shown as a handoff failure. */
   actionError?: string;
   stopping?: boolean;
@@ -254,13 +255,14 @@ export class DownloadQueue {
   async transfer(id: string, action: 'import' | TimelinePlacement, reason?: string | null): Promise<void> {
     const item = this.queue.find((item) => item.queueId === id);
     if (!item || item.fileDeleted || item.fileMissing || !item.cardId || item.handingOff || item.deleting) return;
-    if (reason) { item.message = item.transferError = reason; this.changed(); return; }
+    if (reason) { item.transferDestination = action === 'import' ? 'Media Pool' : 'timeline'; item.message = item.transferError = reason; this.changed(); return; }
     item.handingOff = true; item.actionError = undefined; this.changed();
     await this.handoff(item, action, false);
     item.handingOff = false; this.changed({ item, action: true });
   }
   private async handoff(item: QueueItem, action: 'import' | TimelinePlacement, automatic: boolean): Promise<void> {
     try {
+      item.transferDestination = action === 'import' ? 'Media Pool' : 'timeline';
       const result = await this.adapter.transfer(item.cardId!, item.targetBin, action);
       if (result.ok) item.sentToResolve = true;
       item.transferError = result.ok ? undefined : result.message;

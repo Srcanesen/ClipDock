@@ -84,6 +84,9 @@ export type YoutubePreviewState = { state: 'closed' | 'failed'; reason: 'closed'
 
 /** Narrow API surface exposed to the renderer via contextBridge (see preload.ts). */
 export interface ClipdockApi {
+  previewReport(request: import('./report').ReportRequest): Promise<string>;
+  sendReport(text: string, open: boolean): Promise<import('./report').ReportResult>;
+  rendererError(message: string, stack?: string): Promise<void>;
   /** Latest Resolve bridge status snapshot. Main never caches; every call is fresh. */
   getStatus(): Promise<StatusSnapshot>;
   /** Read the current managed download folder (main-owned, validated). */

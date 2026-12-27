@@ -77,6 +77,7 @@ type Spawn = (binary: string, args: string[], options: { shell: false; detached?
 type FetchResponse = { ok: boolean; status: number; url?: string; headers: { get(name: string): string | null }; body?: ReadableStream<Uint8Array> | null; arrayBuffer(): Promise<ArrayBuffer> };
 type Fetch = (url: string, init: { redirect: 'manual' | 'follow'; signal: AbortSignal }) => Promise<FetchResponse>;
 type GalleryDlOptions = {
+  diagnostic?: import('./report-format').ToolDiagnostic;
   sessionDir?: string;
   platform?: NodeJS.Platform;
   processSpawn?: Spawn;
@@ -629,7 +630,7 @@ export class GalleryDlWorker {
   constructor(
     private readonly binary = discoverGalleryDl(),
     private readonly spawn: Spawn = nodeSpawn as Spawn,
-    options: GalleryDlOptions = {},
+    private readonly options: GalleryDlOptions = {},
   ) {
     this.session = new ProviderSession(resolve(options.sessionDir ?? join(tmpdir(), 'clipdock-gallerydl', randomUUID())), ['pinterest']);
     this.platform = options.platform ?? process.platform;
@@ -696,6 +697,7 @@ export class GalleryDlWorker {
       processSpawn: this.processSpawn as unknown as import('./provider-platform').Spawn,
     });
     return context.wait(bounded).then(result => {
+      if (result.code !== 0 || searchStderrFailed(result.stderr)) this.options.diagnostic?.('Pinterest', 'gallery-dl', result.code, result.stderr);
       if (result.timedOut) throw new Error(details.kind === 'search' ? PINTEREST_SEARCH_TIMEOUT : PINTEREST_REQUEST_TIMED_OUT);
       return result;
     });

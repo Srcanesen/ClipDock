@@ -195,7 +195,7 @@ async function clipFilePath(clip: unknown): Promise<string | null> {
 }
 
 /** Exact-name subfolder lookup under the root folder (returns null when absent/API-error). */
-async function findSubFolder(root: unknown, name: string): Promise<unknown | null> {
+async function findSubFolder(root: unknown, name: string, rememberBin?: (name: string) => void): Promise<unknown | null> {
   if (!root) return null;
   try {
     const list = await (root as FolderLike).GetSubFolderList();
@@ -208,6 +208,7 @@ async function findSubFolder(root: unknown, name: string): Promise<unknown | nul
       } catch {
         continue;
       }
+      if (typeof folderName === 'string') rememberBin?.(folderName);
       if (folderName === name) return folder;
     }
     return null;
@@ -244,7 +245,7 @@ interface TargetContext {
  *   destination is still active. SetCurrentFolder/AddSubFolder failures are
  *   controlled bin-error results.
  */
-async function openTargetContext(mediaPool: unknown, targetBin: TargetBin, checkDestination: DestinationCheck): Promise<TargetContext | { error: TransferResult }> {
+async function openTargetContext(mediaPool: unknown, targetBin: TargetBin, checkDestination: DestinationCheck, rememberBin?: (name: string) => void): Promise<TargetContext | { error: TransferResult }> {
   let previous: unknown = null;
   try {
     previous = await (mediaPool as MediaPoolLike).GetCurrentFolder();
@@ -283,7 +284,7 @@ async function openTargetContext(mediaPool: unknown, targetBin: TargetBin, check
     if (!root) {
       return await fail({ ok: false, kind: 'bin-error', message: 'Resolve has no Media Pool folder.' });
     }
-    let folder = await findSubFolder(root, CLIPDOCK_BIN);
+    let folder = await findSubFolder(root, CLIPDOCK_BIN, rememberBin);
     if (!folder) {
       const changed = await check();
       if (changed) return { error: changed };
@@ -366,8 +367,9 @@ function timelineSuccess(placement: TimelinePlacement, warning: AutomationWarnin
 export function createTransfer(
   workflowIntegration: TransferWorkflowIntegration,
   pluginId: string,
-  platformOrOptions?: string | { platform?: string; validatePath?: (filePath: string) => string | null; takePristine?: (filePath: string) => (() => boolean) | null },
+  platformOrOptions?: string | { rememberBin?: (name: string) => void; platform?: string; validatePath?: (filePath: string) => string | null; takePristine?: (filePath: string) => (() => boolean) | null },
 ): Transfer {
+  const rememberBin = typeof platformOrOptions === 'object' ? platformOrOptions.rememberBin : undefined;
   const validatePath = typeof platformOrOptions === 'object' ? platformOrOptions.validatePath : undefined;
   const takePristine = typeof platformOrOptions === 'object' ? platformOrOptions.takePristine : undefined;
   const instancePlatform: string | undefined = typeof platformOrOptions === 'string' ? platformOrOptions : platformOrOptions?.platform;
@@ -537,7 +539,7 @@ export function createTransfer(
         binIndex = null;
         return { ok: false, kind: 'bridge-error', message: 'Resolve returned no Media Pool.' };
       }
-      const ctx = await openTargetContext(mediaPool, targetBin, checkDestination);
+      const ctx = await openTargetContext(mediaPool, targetBin, checkDestination, rememberBin);
       if ('error' in ctx) { binIndex = null; return ctx.error; }
       try {
         const imported = await importClip(r.resolve, filePath, { project, folder: ctx.folder, pristine, check: ctx.check });
@@ -594,7 +596,7 @@ export function createTransfer(
         return { ok: false, kind: 'bridge-error', message: 'Resolve returned no Media Pool.' };
       }
 
-      const ctx = await openTargetContext(mediaPool, targetBin, checkDestination);
+      const ctx = await openTargetContext(mediaPool, targetBin, checkDestination, rememberBin);
       if ('error' in ctx) { binIndex = null; return ctx.error; }
       try {
         const imported = await importClip(resolve, filePath, { project, folder: ctx.folder, pristine, check: ctx.check });

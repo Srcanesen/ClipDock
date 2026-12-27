@@ -13,7 +13,7 @@ export type MediaPrepEvent = { jobId: string; state: 'processing' | 'cancelled';
 export type MediaPrepResult = { filePath: string; fileName: string; action: 'direct' | 'remux' | 'audio-remux' | 'transcode' };
 
 type Spawn = (binary: string, args: string[], options: { shell: false }) => ChildProcess;
-type Options = { ffmpegPath?: string | null; ffprobePath?: string | null; platform?: NodeJS.Platform; spawn?: Spawn; processSpawn?: Spawn; killGraceMs?: number; env?: NodeJS.ProcessEnv; probeTimeoutMs?: number };
+type Options = { diagnostic?: import('./report-format').ToolDiagnostic; ffmpegPath?: string | null; ffprobePath?: string | null; platform?: NodeJS.Platform; spawn?: Spawn; processSpawn?: Spawn; killGraceMs?: number; env?: NodeJS.ProcessEnv; probeTimeoutMs?: number };
 type Stream = { codec_name?: unknown; codec_type?: unknown; pix_fmt?: unknown; width?: unknown; height?: unknown; avg_frame_rate?: unknown; r_frame_rate?: unknown; duration?: unknown; tags?: unknown; side_data_list?: unknown };
 type Probe = { video: { codec: string; pixFmt: string; width: number; height: number; fps: number | null; cfr: boolean; duration: number | null; rotation: number | null }; audio: { codec: string } | null; duration: number | null; container: 'mp4' | 'mov' | 'other' };
 
@@ -147,9 +147,16 @@ export function createMediaPrep(options: Options = {}) {
     const result = await context.wait(bounded).finally(() => bounded.child.stderr?.removeListener('data', onProgress));
     const stderr = progress ? stderrTail.split(/\r?\n/).slice(stderrTruncated ? 1 : 0)
       .filter(line => !/^(?:frame|fps|stream_\d+_\d+_q|bitrate|total_size|out_time(?:_us|_ms)?|dup_frames|drop_frames|speed|progress)=/.test(line)).join('\n').trim() : result.stderr;
-    if (result.timedOut) throw new Error('The media tool timed out.');
-    if (result.stdoutTruncated && !progress) throw new Error('The file details were too large to read.');
-    if (result.stdoutTruncated || result.code !== 0) throw new Error(stderr || 'The media tool could not read this file.');
+    if (result.timedOut || result.stdoutTruncated || result.code !== 0) {
+      const reason = result.timedOut ? 'The media tool timed out.' : result.stdoutTruncated && !progress ? 'The file details were too large to read.' : '';
+      // FFmpeg interleaves input tags and configuration with actionable errors.
+      const lines = stderr.split(/\r?\n/)
+        .filter(line => !/^(?:\s+[\w .()/-]+\s*:|[\w.-]+(?:\s*\([^)]+\)|\/[\w.-]+)\s*:|(?:artist|comment|title|metadata|configuration|encoder|album|description|date|copyright)\s*:|ff(?:mpeg|probe) version)/i.test(line) && line.trim());
+      const errors = lines.filter(line => /\berror\b|failed|unknown encoder|invalid|denied|not found|could not|no such|unsupported|operation not permitted|no space left/i.test(line));
+      const detail = reason || (errors.length ? errors.slice(-4) : lines.slice(-2)).join('\n') || 'The media tool could not read this file.';
+      options.diagnostic?.('convert', binary === ffmpeg ? 'ffmpeg' : 'ffprobe', result.code, detail);
+      throw new Error(options.diagnostic ? detail : reason || stderr || detail, {cause: options.diagnostic && 'reported-conversion'});
+    }
     return {stdout: result.stdout, stderr, overflow: result.stdoutTruncated};
   }
   async function probe(context: ProviderJobContext, file: string): Promise<Probe> {
@@ -228,7 +235,7 @@ export function createMediaPrep(options: Options = {}) {
           if (statSync(input).size === 0) throw new Error('The downloaded file is empty.');
         } catch { throw new Error('The file failed the safety check.'); }
       },
-      mapError: error => error.message === CONVERTED_FILE_SAFETY_ERROR ? error : new Error(`Conversion failed: ${error.message}`),
+      mapError: error => error.message === CONVERTED_FILE_SAFETY_ERROR ? error : new Error(`Conversion failed: ${error.message}`, {cause: error}),
     });
   }
   function isActive(): boolean { return jobs.isActive(); }

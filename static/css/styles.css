@@ -958,3 +958,57 @@ body.resizing { cursor: col-resize; user-select: none; }
 .metadata-loading #youtube-metadata:not(.hidden) + #inspector-empty + #inspector-loading { display: none; }
 .result-card-thumbnail { background-color: #252930; }
 .result-card-thumbnail img.thumbnail-pending { opacity: 0; }
+
+/* Problem reports */
+.btn.report-entry, .operation-actions > .report-entry { color: var(--amber); background: #31261a; border-color: #856436; white-space: nowrap; }
+.btn.report-entry:hover { border-color: var(--amber); background: var(--carrier-2); }
+#feed-pane:not([data-search-state="error"]) #report-search,
+body:not([data-phase="bridge-error"]) #report-connection,
+#message:not(.err) + #report-message,
+#history-status:not(.err) + #report-history,
+.search-problems:not([data-count="1"]) #report-strip { display: none; }
+#report-settings { margin-left: auto; }
+.history-row .acts .report-entry { flex: none; }
+#report-search { margin-top: 8px; }
+#report-strip, #report-message, .result-card-error .report-entry { font-size: 12px; height: 26px; padding: 0 8px; }
+.download-card[data-state="failed"] .operation-actions { max-width: 420px; }
+#report-dialog { width: min(550px, calc(100% - 28px)); max-width: none; max-height: 94vh; overflow-y: auto; margin: auto; padding: 23px; color: var(--paper); background: var(--tray); border: 1px solid var(--edge); border-radius: var(--r-l); box-shadow: 0 25px 75px #0009; font-size: 14px; }
+#report-dialog::backdrop { background: rgba(14, 11, 9, .72); }
+#report-dialog header, .report-option, .report-clean, .report-actions, .report-bar, .report-notice { display: flex; gap: 9px; align-items: center; }
+#report-dialog header { margin-bottom: 18px; }
+#report-title { margin: 0; font: 560 24px/1.12 var(--f-display); letter-spacing: -.02em; font-variation-settings: "opsz" 48, "SOFT" 100; outline: none; }
+#report-close { margin-left: auto; width: 30px; padding: 0; }
+#report-dialog svg { width: 16px; height: 16px; flex: none; }
+#report-dialog header > svg { display: none; width: 26px; height: 26px; }
+#report-dialog:is([data-state="opened"], [data-state="copied"]) .report-success { display: block; color: #aec59f; }
+#report-dialog[data-state="failed"] .report-failure { display: block; color: var(--safelight-text); }
+#report-form > label:first-child, #report-dialog strong { font-weight: 600; color: var(--paper); }
+#report-note, #report-preview, .report-address { display: block; width: 100%; padding: 11px 13px; margin: 7px 0 0; background: var(--darkroom); color: var(--paper); border: 1px solid var(--rebate); border-radius: var(--r-m); font: 12px/1.55 var(--f-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+#report-note { resize: vertical; min-height: 58px; border-color: var(--edge); font: inherit; line-height: 1.4; }
+#report-note::placeholder { color: var(--dim); }
+.report-option { margin: 12px 0 18px; cursor: pointer; font-size: 13px; font-weight: 500; }
+.report-bar { justify-content: space-between; font: 12px var(--f-mono); color: var(--amber); text-transform: uppercase; letter-spacing: .04em; }
+#report-length { font-size: 12px; color: var(--dim); text-transform: none; letter-spacing: normal; }
+#report-preview { max-height: 235px; overflow: auto; }
+.report-clean { margin-top: 8px; color: var(--fixer); font-size: 13px; gap: 6px; }
+.report-clean svg { color: #aec59f; }
+.report-notice { align-items: flex-start; border-top: 1px solid var(--rebate); margin-top: 18px; padding-top: 15px; font-size: 13px; line-height: 1.55; color: var(--fixer); }
+.report-notice svg { margin-top: 2px; color: var(--amber); }
+.report-actions { flex-wrap: wrap; justify-content: flex-end; margin-top: 16px; }
+.report-actions .btn { height: 36px; font-size: 14px; }
+#report-edit { margin-right: auto; }
+#report-result p { font-size: 15px; line-height: 1.55; color: var(--fixer); }
+#report-result .report-actions { border-top: 1px solid var(--rebate); padding-top: 16px; }
+#report-opened ol { list-style: none; counter-reset: step; padding: 0; margin: 16px 0; }
+#report-opened li { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+#report-opened li::before { counter-increment: step; content: counter(step); background: var(--carrier-2); color: var(--amber); width: 26px; flex: none; border-radius: 50%; text-align: center; font: 13px/26px var(--f-mono); }
+#report-problem:not(:empty) { margin-top: 12px; color: var(--safelight-text); }
+@media (max-width: 860px) {
+  #report-preview { max-height: 175px; }
+  #report-note { height: 58px; }
+  .download-card:has(.report-entry) :is(.operation-meta, .operation-file, .operation-source) { white-space: normal; overflow-wrap: anywhere; }
+}
+#report-problem.ok:not(:empty) { color: #aec59f; }
+@media (max-width: 540px) {
+  .download-card:has(.report-entry) .operation-actions { grid-column: 1 / -1; }
+}

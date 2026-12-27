@@ -47,7 +47,11 @@ interface PreviewPinterestSearchPage { query: string; page: number; pageSize: 10
 interface PreviewPinterestEvent { jobId: string; state: string; percent: number | null; message: string; cardId?: string; fileName?: string; warning?: string; }
 interface PreviewHistoryRecord { sentToResolve?: boolean; id: string; provider: 'youtube' | 'pexels' | 'pixabay' | 'social' | 'pinterest'; source: string; project: string | null; fileName: string; bytes: number; assetId: string | null; title: string; creator: string | null; profile: string; preparationFailed?: { profile: 'fast' | 'editing' }; preparing?: boolean; quality: string | null; mediaMode: string; selection: null; automation: { provider: 'youtube' | 'pexels' | 'pixabay' | 'social' | 'pinterest'; source: string; selection: null; chapters: [] }; createdAt: number; lastUsedAt: number; available: boolean; cardId?: string; }
 
+declare const buildReport: typeof import('./report-format').buildReport;
 interface PreviewApi {
+  previewReport(request: import('./report-format').ReportRequest): Promise<string>;
+  sendReport(text: string, open: boolean): Promise<import('./report-format').ReportResult>;
+  rendererError(message: string, stack?: string): Promise<void>;
   onYoutubeSearchPage(callback: (event: { generation: number; page: Omit<PreviewYoutubeSearchPage, 'totalResults' | 'pageCount'> & { totalResults: null; pageCount: null } }) => void): () => void;
   cancelYoutubeSearch(): Promise<boolean>;
   openYoutubeExternal(videoId: string, startSeconds?: number): Promise<boolean>;
@@ -369,6 +373,18 @@ if (previewParam !== null) {
     onYoutubePreviewState: (callback) => { previewStateListener = callback; return () => { if (previewStateListener === callback) previewStateListener = null; }; },
     searchSubtitles: async () => [{start: 0, end: 2, text: 'Preview subtitle'}],
     historyRevealSubtitle: async () => false,
+    previewReport: async request => buildReport({
+      ...request, url: request.url || 'https://youtu.be/DemoClip001', query: request.query || 'night train',
+    }, {
+      version: '0.4.0', resolve: snapshot.bridge.resolveVersion, connected: snapshot.bridge.connected,
+      os: 'macOS', release: '26.2', tools: {'yt-dlp':'2026.11.1', 'gallery-dl':'1.31.0', ffmpeg:'8.0', Deno:'2.4.1'},
+    }, ['2026-12-27 14:08:32  download · HTTP 403 · yt-dlp exit 1 · ERROR: unable to download video data: HTTP Error 403: Forbidden', '2026-12-27 14:08:01  search · HTTP 503 · Service unavailable']),
+    sendReport: async (_text, open) => {
+      const outcome = previewParams.get('report');
+      if (outcome === 'copy-failed') return 'copy-failed';
+      return open ? outcome === 'failed' ? 'failed' : 'opened' : 'copied';
+    },
+    rendererError: async () => undefined,
     getStatus: async () => snapshot,
     downloadFolderStatus: async () => ({ folder: '/tmp/ClipDock (preview)', userSelected: false }),
     chooseDownloadFolder: async () => ({ folder: '/tmp/ClipDock (preview)', userSelected: true }),
@@ -549,7 +565,7 @@ if (previewParam !== null) {
     },
     // Import only needs MediaStorage (no project/timeline); timeline append is stricter.
     importToMediaPool: async (cardId, targetBin) => {
-      if (previewParam === 'error') return { ok: false, kind: 'transfer-failed', message: 'Preview fixture: transfer failed.' };
+      if (previewParam === 'error' || previewParams.has('import-failed')) return { ok: false, kind: 'transfer-failed', message: 'Preview fixture: transfer failed.' };
       if (previewParam === 'no-project') return IMPORT_FAILED;
       if (previewParam === 'bridge-error') return BRIDGE_RESULT;
       markSent(cardId);

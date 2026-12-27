@@ -6,6 +6,9 @@ export const PLUGIN_ID = 'com.clipdock.app';
 export const MANIFEST_FILE_PATH = 'main.js';
 
 export const IPC_CHANNELS = {
+  previewReport: 'clipdock:preview-report',
+  sendReport: 'clipdock:send-report',
+  rendererError: 'clipdock:renderer-error',
   getStatus: 'clipdock:getStatus',
   resolveQuit: 'clipdock:resolve-quit',
   selectFile: 'clipdock:select-file',
@@ -174,6 +177,7 @@ export const PRELOAD_API_METHODS = [
   'onHistoryPreparationProgress',
   'downloadFolderStatus',
   'chooseDownloadFolder',
+  'previewReport', 'sendReport', 'rendererError',
   'getStatus',
   'onResolveQuit',
 ];

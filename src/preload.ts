@@ -28,6 +28,9 @@ const ipc = {
 };
 
 const api: ClipdockApi = {
+  previewReport: request => ipc.invoke('clipdock:preview-report', request),
+  sendReport: (text, open) => ipc.invoke('clipdock:send-report', text, open),
+  rendererError: (message, stack) => ipc.invoke('clipdock:renderer-error', message, stack),
   getStatus: () =>
     ipc.invoke('clipdock:getStatus') as Promise<StatusSnapshot>,
   downloadFolderStatus: () => ipc.invoke('clipdock:download-folder-status') as Promise<DownloadFolderStatus>,

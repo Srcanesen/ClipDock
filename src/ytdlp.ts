@@ -34,7 +34,7 @@ export type DownloadEvent = { jobId: string; state: YtdlpState; percent: number 
 type Spawn = (binary: string, args: string[], options: { shell: false }) => ChildProcess;
 type Fetch = (url: string, init?: { redirect?: 'follow' | 'error'; signal?: AbortSignal }) => Promise<{ ok: boolean; status?: number; url?: string; headers: { get(name: string): string | null }; arrayBuffer(): Promise<ArrayBuffer> }>;
 type JobDetails = { jobDir: string; kind: 'metadata' | 'download' | 'search'; sharedMetadata?: boolean; cancelledLog?: string; emit?: (event: DownloadEvent) => void; jobId?: string; stallMs?: () => number; maxBytes?: () => number | null };
-type WorkerOptions = { sessionDir?: string; platform?: NodeJS.Platform; processSpawn?: Spawn; killGraceMs?: number; ffmpegPath?: string | null; ffprobePath?: string | null; jsRuntime?: string | null; metadataTimeoutMs?: number; thumbnailTimeoutMs?: number; now?: () => number };
+type WorkerOptions = { diagnostic?: import('./report-format').ToolDiagnostic; sessionDir?: string; platform?: NodeJS.Platform; processSpawn?: Spawn; killGraceMs?: number; ffmpegPath?: string | null; ffprobePath?: string | null; jsRuntime?: string | null; metadataTimeoutMs?: number; thumbnailTimeoutMs?: number; now?: () => number };
 type SearchCacheEntry = { query: string; createdAt: number; results: YoutubeSearchItem[] };
 // Workers using the same extractor dependencies share replies and in-flight work.
 // The spawn identity also keeps independent embedded/test extractors isolated.
@@ -480,9 +480,14 @@ export class YtdlpWorker {
     });
   }
   private logFile: OwnedFile | null = null;
-  private log(message: string): void {
+  private log(message: string, detail?: string, exit?: number | null): void {
     try {
-      const line = `${new Date().toISOString()} ${sanitized(message).slice(0, MAX_STDERR)}\n`;
+      const summary = detail === undefined || message.startsWith('search failed') ? message : message + ': ' + (detail || 'no stderr');
+      const line = `${new Date().toISOString()} ${sanitized(summary).slice(0, MAX_STDERR)}\n`;
+      if (exit !== undefined) {
+        const step = message.startsWith('social') ? 'social' : message.startsWith('download') ? 'download' : 'search';
+        this.options.diagnostic?.(step, 'yt-dlp', exit, detail ?? '');
+      }
       const directory = this.session.directory;
       if (!this.logFile) {
         try {
@@ -610,7 +615,7 @@ export class YtdlpWorker {
         if (result.stdoutTruncated) { this.log('search results exceeded stdout limit'); throw new Error(SEARCH_RESULTS_TOO_LARGE_MESSAGE); }
         if (result.code !== 0) {
           if (skipWebpage && !firstPagePublished && searchExtractionFailure(result.stderr)) continue;
-          this.log(`search failed code=${result.code}`); throw new Error(YOUTUBE_SEARCH_FAILED_MESSAGE);
+          this.log(`search failed code=${result.code}`, result.stderr, result.code); throw new Error(YOUTUBE_SEARCH_FAILED_MESSAGE);
         }
         if (invalid) { this.log('search returned invalid JSON'); throw new Error(YOUTUBE_SEARCH_FAILED_MESSAGE); }
         const ytdlpShorts = filtered(results);
@@ -700,7 +705,7 @@ export class YtdlpWorker {
       const pending = this.begin([...BASE, '--dump-single-json', valid.url], { jobDir, kind: 'metadata', jobId: context?.jobId, emit: context?.emit });
       const result = await pending;
       job.check();
-      if (result.code !== 0) { this.log(`metadata failed code=${result.code}: ${result.stderr || 'no stderr'}`); throw new Error(YOUTUBE_METADATA_FAILED_MESSAGE); }
+      if (result.code !== 0) { this.log(`metadata failed code=${result.code}`, result.stderr, result.code); throw new Error(YOUTUBE_METADATA_FAILED_MESSAGE); }
       let raw: Record<string, unknown>; try { raw = JSON.parse(result.stdout.trim()) as Record<string, unknown>; } catch { this.log('metadata returned invalid JSON'); throw new Error(YOUTUBE_METADATA_FORMAT_MESSAGE); }
       if (safeText(raw.id, 64) !== valid.videoId) { this.log('metadata video ID mismatch'); throw new Error(YOUTUBE_METADATA_MISMATCH_MESSAGE); }
       // yt-dlp's load-info entry point otherwise retries webpage_url internally.
@@ -713,7 +718,7 @@ export class YtdlpWorker {
     }, context ? 'Download stopped.' : YOUTUBE_METADATA_FAILED_MESSAGE, error => {
       const message = (error as Error).message;
       if (isYoutubeMetadataErrorMessage(message)) return error;
-      this.log(`metadata error: ${message}`);
+      this.log('metadata error', message);
       return new Error(YOUTUBE_METADATA_FAILED_MESSAGE);
     });
   }
@@ -740,7 +745,7 @@ export class YtdlpWorker {
       const result = await pending;
       job.check();
       if (result.code !== 0) {
-        this.log(`social metadata failed code=${result.code}: ${result.stderr || 'no stderr'}`);
+        this.log(`social metadata failed code=${result.code}`, result.stderr, result.code);
         const detail = withoutExtractorPrefix(result.stderr).toLowerCase();
         if (/\blive\b|upcoming/.test(detail)) throw new Error(SOCIAL_LIVE_MESSAGE);
         if (/private|login|log in|sign in|authentication|authenticate/.test(detail)) throw new Error(SOCIAL_PRIVATE_MESSAGE);
@@ -756,7 +761,7 @@ export class YtdlpWorker {
     }, context ? 'Download stopped.' : SOCIAL_LOAD_FAILED_MESSAGE, error => {
       const message = (error as Error).message;
       if (isSocialMetadataErrorMessage(message)) return error;
-      this.log(`social metadata error: ${message}`);
+      this.log('social metadata error', message);
       return new Error(SOCIAL_LOAD_FAILED_MESSAGE);
     });
   }
@@ -912,7 +917,7 @@ export class YtdlpWorker {
       // path or any diagnostic (before_dl and the other stream's progress still print).
       // Nonzero exits remain ordinary failures.
       if (result.code === 0 && !output) throw new Error(YOUTUBE_SIZE_LIMIT_MESSAGE);
-      if (result.code !== 0 || !output) { failureDetail = result.stderr || 'missing final path'; this.log(`download failed code=${result.code}: ${failureDetail}`); throw new Error(downloadFailureMessage(failureDetail)); }
+      if (result.code !== 0 || !output) { failureDetail = result.stderr || 'missing final path'; this.log(`download failed code=${result.code}`, failureDetail, result.code); throw new Error(downloadFailureMessage(failureDetail)); }
       if (!isAbsolute(output) || !existsSync(output) || !statSync(output).isFile()) throw new Error(DOWNLOADED_FILE_UNSAFE_MESSAGE);
       const filePath = realpathSync(output);
       if (!pathContains(realpathSync(jobDir), filePath)) throw new Error(DOWNLOADED_FILE_UNSAFE_MESSAGE);
@@ -1007,7 +1012,7 @@ export class YtdlpWorker {
     }, 'Download stopped.', error => {
       const message = (error as Error).message;
       const userMessage = downloadFileSystemMessage(error) ?? (isKnownYoutubeDownloadMessage(message) ? message : downloadFailureMessage(failureDetail || message));
-      this.log(`download error: ${message}`);
+      this.log('download error', message);
       return new Error(userMessage);
     });
   }

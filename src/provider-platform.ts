@@ -26,6 +26,9 @@ export function absoluteForPlatform(p: string, platform: NodeJS.Platform): boole
   return platform === 'win32' ? win32.isAbsolute(p) : isAbsolute(p);
 }
 
+// Discovery runs once in a short-lived worker. Retain only numeric versions
+// from successful probes, never their raw output or additional process calls.
+export const probedVersions = new Map<string, string>();
 export type VersionProbe = (candidate: string) => { code: number | null; text: string } | null;
 
 /** Bounded shell:false version probe; null (or a null code) when the candidate cannot run. */
@@ -111,6 +114,8 @@ export function discoverBinary(
       if (!result) continue;
       if (opts.versionIdentity && (result.code !== 0 || !result.text.toLowerCase().includes(opts.versionIdentity.toLowerCase()))) continue;
       if (opts.versionCheck && !opts.versionCheck(result)) continue;
+      const version = result.text.trim().match(/^(?:(?:ffmpeg version|deno|gallery-dl) )?(\d{1,4}(?:\.\d{1,5}){1,4})\b/i);
+      if (version) probedVersions.set(candidate, version[1]);
     }
     return candidate;
   }

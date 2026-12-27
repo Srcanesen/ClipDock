@@ -4,7 +4,8 @@ import path from 'node:path';
 import ts from 'typescript';
 
 export function transpilePreviewAdapter(root) {
-  const source = readFileSync(path.join(root, 'src', 'preview.ts'), 'utf8');
+  const format = readFileSync(path.join(root, 'src', 'report-format.ts'), 'utf8').replace(/^export /gm, '');
+  const source = format + readFileSync(path.join(root, 'src', 'preview.ts'), 'utf8');
   const result = ts.transpileModule(source, {
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,

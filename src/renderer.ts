@@ -16,6 +16,7 @@ import {
   type YoutubeSearchItem,
   type YoutubeSearchPage,
 } from './renderer-state/search-session';
+import type { ReportRequest } from './report';
 import type { QueueDeleteResult } from './shared';
 import { PreviewSession } from './renderer-state/preview-session';
 import { StatusRefreshSession } from './renderer-state/status-session';
@@ -38,7 +39,18 @@ interface SubtitleCue { start: number; end: number; text: string; }
 interface YoutubeEvent { jobId: string; state: string; percent: number | null; message: string; speedBytesPerSecond?: number | null; etaSeconds?: number | null; cardId?: string; fileName?: string; subtitle?: MediaCard; warning?: string; quality?: string; }
 interface SocialEvent { jobId: string; state: string; percent: number | null; message: string; speedBytesPerSecond?: number | null; etaSeconds?: number | null; cardId?: string; fileName?: string; warning?: string; }
 
-declare global { interface Window { clipdockAPI: { getStatus(): Promise<StatusSnapshot>; downloadFolderStatus(): Promise<DownloadFolderStatus>; chooseDownloadFolder(): Promise<DownloadFolderStatus>; onResolveQuit(callback: () => void): () => void; selectFile(): Promise<{ canceled: boolean; cardId?: string; fileName?: string }>; startNativeDrag(cardIds: string | string[]): void; importToMediaPool(id: string, bin: TargetBin): Promise<TransferResult>; addToTimeline(id: string, bin: TargetBin, placement: TimelinePlacement): Promise<TransferResult>; searchYoutube(query: string, page: number, generation?: number, options?: SearchOptions): Promise<YoutubeSearchPage>; onYoutubeSearchPage(callback: (event: YoutubeSearchEvent) => void): () => void; cancelYoutubeSearch(): Promise<boolean>; prefetchYoutube(url: string): Promise<void>; loadYoutube(url: string): Promise<YoutubeMetadata>; downloadYoutube(url: string, quality: YoutubeQuality, profile: MediaProfile, id: string, options: DownloadOptions): Promise<{ cardId: string; fileName: string; subtitle?: MediaCard; warning?: string; quality?: string }>; cancelYoutube(id: string): Promise<boolean>; loadSocial(url: string): Promise<SocialMetadata>; loadSocialThumbnail?(url: string): Promise<string | null>; downloadSocial(url: string, quality: YoutubeQuality, profile: MediaProfile, id: string): Promise<{ cardId: string; fileName: string; warning?: string }>; cancelSocial(id: string): Promise<boolean>; onSocialEvent(callback: (event: SocialEvent) => void): () => void; loadPinterest(url: string): Promise<PinterestMetadata>; searchPinterest(query: string, page: number, options?: SearchOptions): Promise<PinterestSearchPage>; downloadPinterest(url: string, itemIndex: number, profile: MediaProfile, id: string): Promise<{ cardId: string; fileName: string; warning?: string }>; cancelPinterest(id: string): Promise<boolean>; onPinterestEvent(callback: (event: PinterestEvent) => void): () => void; queueDelete(cardId: string): Promise<QueueDeleteResult>; searchSubtitles(url: string, language: SubtitleLanguage): Promise<SubtitleCue[]>; onYoutubeEvent(callback: (event: YoutubeEvent) => void): () => void; setAlwaysOnTop(pinned: boolean): Promise<boolean>; pexelsKeyStatus(): Promise<PexelsConnectionStatus>; setPexelsKey(key: string): Promise<PexelsConnectionStatus>; clearPexelsKey(): Promise<PexelsConnectionStatus>; searchPexels(kind: PexelsKind, query: string, page: number, options?: SearchOptions): Promise<PexelsPage>; loadPexels(kind: PexelsKind, id: number): Promise<PexelsAsset>; downloadPexels(asset: PexelsAsset, fileId: string, profile: MediaProfile, id: string): Promise<{ cardId: string; fileName: string; warning?: string }>; cancelPexels(id: string): Promise<boolean>; cancelPexelsRequests(): Promise<boolean>; onPexelsEvent(callback: (event: PexelsEvent) => void): () => void; openPexelsExternal(url: string): Promise<boolean>; pixabayKeyStatus(): Promise<PexelsConnectionStatus>; setPixabayKey(key: string): Promise<PexelsConnectionStatus>; clearPixabayKey(): Promise<PexelsConnectionStatus>; searchPixabay(kind: 'video', query: string, page: number, options?: SearchOptions): Promise<PexelsPage>; loadPixabay(kind: 'video', id: number): Promise<PexelsAsset>; downloadPixabay(asset: PexelsAsset, fileId: string, profile: MediaProfile, id: string): Promise<{ cardId: string; fileName: string; warning?: string }>; cancelPixabay(id: string): Promise<boolean>; cancelPixabayRequests(): Promise<boolean>; onPixabayEvent(callback: (event: PexelsEvent) => void): () => void; openPixabayExternal(url: string): Promise<boolean>; openYoutubeExternal(videoId: string, startSeconds?: number): Promise<boolean>; openYoutubePreview(videoId: string, startSeconds: number | undefined, bounds: PreviewBounds): Promise<boolean>; closeYoutubePreview(): Promise<boolean>; setYoutubePreviewBounds(bounds: PreviewBounds): Promise<boolean>; onYoutubePreviewState(callback: (state: YoutubePreviewState) => void): () => void; workspaceStatus(): Promise<WorkspaceSummary>; openWorkspace(): Promise<boolean>; cleanupWorkspace(): Promise<WorkspaceCleanupResult>; historyRetryPreparation(id: string): Promise<{ cancelled: true } | { cancelled: false; profile: Exclude<MediaProfile, 'original'>; originalKept?: true }>; historyCancelPreparation(id: string): Promise<boolean>; onHistoryPreparationProgress(callback: (event: { id: string; percent: number | null }) => void): () => void; historyList(cardId?: string): Promise<HistoryRecord[]>; historyThumbnail?(id: string): Promise<string | null>; historyClear(): Promise<number>; historyReuse(id: string): Promise<MediaCard | null>; historyReveal(id: string): Promise<boolean>; historyRevealSubtitle(id: string): Promise<boolean>; historySource(id: string): Promise<boolean>; historyCopy(id: string): Promise<boolean>; historyRelink(id: string): Promise<HistoryRecord | null>; historyDelete(id: string): Promise<{ deleted: boolean; removed: boolean; historyWriteFailed?: true; warning?: string; removedCardIds?: string[] }>; }; } }
+declare global { interface Window { clipdockAPI: Pick<import('./shared').ClipdockApi, 'previewReport' | 'sendReport' | 'rendererError'> & { getStatus(): Promise<StatusSnapshot>; downloadFolderStatus(): Promise<DownloadFolderStatus>; chooseDownloadFolder(): Promise<DownloadFolderStatus>; onResolveQuit(callback: () => void): () => void; selectFile(): Promise<{ canceled: boolean; cardId?: string; fileName?: string }>; startNativeDrag(cardIds: string | string[]): void; importToMediaPool(id: string, bin: TargetBin): Promise<TransferResult>; addToTimeline(id: string, bin: TargetBin, placement: TimelinePlacement): Promise<TransferResult>; searchYoutube(query: string, page: number, generation?: number, options?: SearchOptions): Promise<YoutubeSearchPage>; onYoutubeSearchPage(callback: (event: YoutubeSearchEvent) => void): () => void; cancelYoutubeSearch(): Promise<boolean>; prefetchYoutube(url: string): Promise<void>; loadYoutube(url: string): Promise<YoutubeMetadata>; downloadYoutube(url: string, quality: YoutubeQuality, profile: MediaProfile, id: string, options: DownloadOptions): Promise<{ cardId: string; fileName: string; subtitle?: MediaCard; warning?: string; quality?: string }>; cancelYoutube(id: string): Promise<boolean>; loadSocial(url: string): Promise<SocialMetadata>; loadSocialThumbnail?(url: string): Promise<string | null>; downloadSocial(url: string, quality: YoutubeQuality, profile: MediaProfile, id: string): Promise<{ cardId: string; fileName: string; warning?: string }>; cancelSocial(id: string): Promise<boolean>; onSocialEvent(callback: (event: SocialEvent) => void): () => void; loadPinterest(url: string): Promise<PinterestMetadata>; searchPinterest(query: string, page: number, options?: SearchOptions): Promise<PinterestSearchPage>; downloadPinterest(url: string, itemIndex: number, profile: MediaProfile, id: string): Promise<{ cardId: string; fileName: string; warning?: string }>; cancelPinterest(id: string): Promise<boolean>; onPinterestEvent(callback: (event: PinterestEvent) => void): () => void; queueDelete(cardId: string): Promise<QueueDeleteResult>; searchSubtitles(url: string, language: SubtitleLanguage): Promise<SubtitleCue[]>; onYoutubeEvent(callback: (event: YoutubeEvent) => void): () => void; setAlwaysOnTop(pinned: boolean): Promise<boolean>; pexelsKeyStatus(): Promise<PexelsConnectionStatus>; setPexelsKey(key: string): Promise<PexelsConnectionStatus>; clearPexelsKey(): Promise<PexelsConnectionStatus>; searchPexels(kind: PexelsKind, query: string, page: number, options?: SearchOptions): Promise<PexelsPage>; loadPexels(kind: PexelsKind, id: number): Promise<PexelsAsset>; downloadPexels(asset: PexelsAsset, fileId: string, profile: MediaProfile, id: string): Promise<{ cardId: string; fileName: string; warning?: string }>; cancelPexels(id: string): Promise<boolean>; cancelPexelsRequests(): Promise<boolean>; onPexelsEvent(callback: (event: PexelsEvent) => void): () => void; openPexelsExternal(url: string): Promise<boolean>; pixabayKeyStatus(): Promise<PexelsConnectionStatus>; setPixabayKey(key: string): Promise<PexelsConnectionStatus>; clearPixabayKey(): Promise<PexelsConnectionStatus>; searchPixabay(kind: 'video', query: string, page: number, options?: SearchOptions): Promise<PexelsPage>; loadPixabay(kind: 'video', id: number): Promise<PexelsAsset>; downloadPixabay(asset: PexelsAsset, fileId: string, profile: MediaProfile, id: string): Promise<{ cardId: string; fileName: string; warning?: string }>; cancelPixabay(id: string): Promise<boolean>; cancelPixabayRequests(): Promise<boolean>; onPixabayEvent(callback: (event: PexelsEvent) => void): () => void; openPixabayExternal(url: string): Promise<boolean>; openYoutubeExternal(videoId: string, startSeconds?: number): Promise<boolean>; openYoutubePreview(videoId: string, startSeconds: number | undefined, bounds: PreviewBounds): Promise<boolean>; closeYoutubePreview(): Promise<boolean>; setYoutubePreviewBounds(bounds: PreviewBounds): Promise<boolean>; onYoutubePreviewState(callback: (state: YoutubePreviewState) => void): () => void; workspaceStatus(): Promise<WorkspaceSummary>; openWorkspace(): Promise<boolean>; cleanupWorkspace(): Promise<WorkspaceCleanupResult>; historyRetryPreparation(id: string): Promise<{ cancelled: true } | { cancelled: false; profile: Exclude<MediaProfile, 'original'>; originalKept?: true }>; historyCancelPreparation(id: string): Promise<boolean>; onHistoryPreparationProgress(callback: (event: { id: string; percent: number | null }) => void): () => void; historyList(cardId?: string): Promise<HistoryRecord[]>; historyThumbnail?(id: string): Promise<string | null>; historyClear(): Promise<number>; historyReuse(id: string): Promise<MediaCard | null>; historyReveal(id: string): Promise<boolean>; historyRevealSubtitle(id: string): Promise<boolean>; historySource(id: string): Promise<boolean>; historyCopy(id: string): Promise<boolean>; historyRelink(id: string): Promise<HistoryRecord | null>; historyDelete(id: string): Promise<{ deleted: boolean; removed: boolean; historyWriteFailed?: true; warning?: string; removedCardIds?: string[] }>; }; } }
+
+function reportText(text: string, limit = 2000): string {
+  return text.slice(0,limit).replace(/[\ud800-\udbff]$/, '');
+}
+function recordRendererError(error: unknown): void {
+  const stack = (error as Error | null)?.stack;
+  const message = typeof error === 'string' || typeof (error as Error | null)?.message === 'string' ? String(error) : 'Unexpected renderer exception';
+  void window.clipdockAPI?.rendererError?.(reportText(message), typeof stack === 'string' ? reportText(stack,8192) : undefined).catch(() => undefined);
+}
+window.addEventListener('error', event => recordRendererError(event.error ?? event.message));
+window.addEventListener('unhandledrejection', event => recordRendererError(event.reason));
 
 const $ = (id: string): HTMLElement => { const el = document.getElementById(id); if (!el) throw new Error(`Missing #${id}`); return el; };
 // Drawn contact print for results without a photo: a seeded skyline in darkroom
@@ -424,7 +436,7 @@ let historyHostRefreshers: Array<() => void> = [];
 function refreshHistoryHostState(): void { for (const refresh of historyHostRefreshers) refresh(); }
 let historyMenuTrigger: HTMLButtonElement | null = null;
 const historySelectionViews = new Map<string, { row: HTMLElement; checkbox: HTMLInputElement }>();
-const historyPreparationViews = new Map<string, { badge: HTMLElement; label: HTMLElement; icon: SVGUseElement; control: HTMLButtonElement; fileName: string }>();
+const historyPreparationViews = new Map<string, { badge: HTMLElement; label: HTMLElement; icon: SVGUseElement; control: HTMLButtonElement; report: HTMLButtonElement; fileName: string }>();
 const historyFeedbackViews = new Map<string, HTMLElement>();
 const historySession = new HistorySession({
   list: () => window.clipdockAPI.historyList(),
@@ -591,7 +603,7 @@ function wireResizableRegions(): void {
   applySplits();
 }
 
-function setText(id: string, text: string, ok?: boolean): void { const el = $(id); el.textContent = text; if (ok !== undefined) { el.classList.toggle('ok', ok); el.classList.toggle('err', !ok); if (id === 'message') { if (ok) el.removeAttribute('tabindex'); else el.tabIndex = 0; } } }
+function setText(id: string, text: string, ok?: boolean): void { const el = $(id); el.textContent = text; if (id === 'message' && ok === undefined) el.classList.remove('err'); if (ok !== undefined) { el.classList.toggle('ok', ok); el.classList.toggle('err', !ok); if (id === 'message') { if (ok) el.removeAttribute('tabindex'); else el.tabIndex = 0; } } }
 type PreferenceKey = 'source' | 'output-intent' | 'handoff-intent' | 'target-bin' | 'timeline-placement' | 'permitted-content-ack' | 'detail-width' | 'common-quality' | 'common-media-mode' | 'common-audio-format' | 'common-subtitles' | 'common-subtitle-language';
 function readPreference(key: PreferenceKey): string | null { try { return window.localStorage?.getItem(`clipdock.${key}`) ?? null; } catch { return null; } }
 function writePreference(key: PreferenceKey, value: string): void { try { window.localStorage?.setItem(`clipdock.${key}`, value); } catch { /* Preferences are optional and never block the workflow. */ } }
@@ -1002,7 +1014,7 @@ function refresh(): void {
     setText('refresh-hint', s.refreshHint ?? ''); setText('last-updated', `Updated ${new Date().toLocaleTimeString()}`);
     renderResolveDestinationCard();
     if (hostChanged) { if (queue.length) renderQueue(); else updateControls(); renderPlacementWarning(); renderCommonOutputControls(); refreshHistoryHostState(); }
-  }).catch((err) => { if (statusSession.accepts(flight)) { setText('message', `ClipDock panel error: ${(err as Error).message}`); if (bannerRetryBusy) setBannerFeedback('Still not connected.'); } }).finally(() => {
+  }).catch((err) => { if (statusSession.accepts(flight)) { setText('message', `ClipDock panel error: ${(err as Error).message}`, false); if (bannerRetryBusy) setBannerFeedback('Still not connected.'); } }).finally(() => {
     if (!statusSession.holds(flight)) return;
     release();
   });
@@ -1060,7 +1072,7 @@ async function togglePinOnTop(): Promise<void> {
     const pinned = await window.clipdockAPI.setAlwaysOnTop(requested);
     renderPinState(pinned);
   } catch (err) {
-    showActionResult(`Couldn't ${requested ? 'pin' : 'unpin'} the window: ${(err as Error).message}`);
+    showActionResult(`Couldn't ${requested ? 'pin' : 'unpin'} the window: ${(err as Error).message}`, false);
   } finally {
     pinBusy = false; button.disabled = false;
   }
@@ -1337,6 +1349,8 @@ function renderSearchState(): void {
   const input = (document.getElementById('youtube-search-input') as HTMLInputElement | null)?.value ?? view.query;
   const hasText = input.trim().length > 0;
   const state = view.provider === 'social' ? 'idle' : view.searchBusy ? 'loading' : view.searchError ? (view.searchValidation ? 'hint' : 'error') : !page ? (hasText ? 'typing' : 'idle') : page.results.length ? 'results' : 'empty';
+  const partial = document.getElementById('report-partial');
+  if (partial) partial.hidden = !view.youtubeSearchFailure;
   pane.dataset.searchState = state; pane.dataset.provider = view.provider;
   pane.setAttribute('aria-busy', String(view.searchBusy));
   const name = providerLabel(view.provider);
@@ -1988,7 +2002,7 @@ function renderSearchProblems(): void {
         dismiss.className = 'icon-btn search-problem-item-dismiss';
         dismiss.setAttribute('aria-label', `Dismiss problem for ${entry.name}`);
         dismiss.title = 'Dismiss';
-        actions.append(dismiss);
+        actions.append(reportButton(() => searchProblemContext(entry)), dismiss);
         row.append(copy, actions);
         list.append(row);
       }
@@ -2588,7 +2602,7 @@ function appendResultCardControls(row: HTMLElement, key: string, title: string, 
   const errorText = document.createElement('span'); errorText.className = 'result-card-error-text'; errorText.dataset.field = 'card-error-reason'; errorText.textContent = '';
   const errorRetry = button('Try again', () => { retryCardError(key); }); errorRetry.className = 'btn sm result-card-error-retry'; errorRetry.dataset.cardControl = 'true'; errorRetry.dataset.cardAction = 'retry';
   errorRetry.addEventListener('click', (event) => event.stopPropagation?.());
-  errorBox.append(errorText, errorRetry);
+  errorBox.append(errorText, errorRetry, reportButton(() => ({step:'search', error:errorText.textContent ?? '', url:''})));
   const actions = document.createElement('div'); actions.className = 'result-card-actions download-actions'; actions.setAttribute('role', 'group'); actions.setAttribute('aria-label', `Actions for ${title}`); actions.dataset.field = 'card-actions';
   const playButton = button(previewAvailable ? 'Play' : 'Preview unavailable', play); playButton.className = 'result-play-control play-button'; playButton.dataset.cardControl = 'true'; playButton.dataset.cardAction = 'play'; playButton.dataset.previewAvailable = String(previewAvailable); playButton.disabled = !previewAvailable; playButton.setAttribute('aria-label', previewAvailable ? `Play ${title}` : `Preview unavailable: ${title}. ${previewUnavailableLabel}`); playButton.setAttribute('aria-pressed', 'false');
   const thumbnail = findResultDescendant(row, (element) => element.dataset.field === 'thumbnail');
@@ -3646,7 +3660,7 @@ function queueStatusText(item: QueueItem): string {
   if (item.status === 'preparing') return isWaitingToConvert(item) ? WAITING_TO_CONVERT_MESSAGE : item.intent === 'download' ? CONVERTING_MESSAGE : CONVERTING_FOR_RESOLVE_MESSAGE;
   if (item.status === 'completed') {
     if (item.transferError) {
-      const destination = item.intent === 'import' ? 'Media Pool' : 'timeline';
+      const destination = item.transferDestination;
       return `Saved to Downloads, but couldn't add it to the ${destination}: ${item.transferError}`;
     }
     return item.actionError || item.message || (item.intent === 'download' ? DOWNLOAD_COMPLETE_MESSAGE : 'Sent to Resolve.');
@@ -3684,7 +3698,7 @@ function reportQueueSettlement(item: QueueItem, suppressPassing = false): void {
       return;
     }
     if (item.transferError) {
-      const destination = item.intent === 'import' ? 'Media Pool' : 'timeline';
+      const destination = item.transferDestination;
       addSearchProblem({ id: problemId, name, reason: `Saved to Downloads, but couldn't add it to the ${destination}: ${item.transferError}`, actionLabel: 'Show in Downloads', runAction: () => openProblemInDownloads(problemId, item.queueId) });
       return;
     }
@@ -3717,6 +3731,148 @@ function reportQueueAction(item: QueueItem): void {
     postPassingMessage(item.message, 'info', SHOW_DOWNLOADS_ACTION);
   }
 }
+type ReportContext = Pick<ReportRequest, 'step' | 'error' | 'url' | 'clip'>;
+let openReport: (trigger: HTMLElement, context: ReportContext) => void;
+
+function reportButton(context: () => ReportContext): HTMLButtonElement {
+  const trigger = button('Report a problem', () => openReport(trigger, context()));
+  trigger.className = 'btn sm report-entry';
+  trigger.addEventListener('click', event => event.stopPropagation());
+  return trigger;
+}
+
+function queueProblem(item: QueueItem): ReportContext {
+  const step = item.transferError ? 'add to Resolve' : /convert|conversion|ffmpeg/i.test(item.message) ? 'convert' : isStock(item.provider) ? 'stock' : item.provider === 'pinterest' ? 'Pinterest' : item.provider === 'social' ? 'social' : 'download';
+  const audio = item.options.mediaMode === 'audio';
+  const action = item.transferError ? item.transferDestination === 'Media Pool' ? 'import' : item.placement : item.intent;
+  return {
+    step, error: item.transferError || item.actionError || item.message, url: item.url,
+    clip: {
+      source: item.platform ?? item.provider, quality: item.quality, profile: audio ? item.options.audioFormat : item.profile,
+      trim: !!item.options.selection, audio, action,
+    },
+  };
+}
+
+function wireReportDialog(): void {
+  const dialog = document.getElementById('report-dialog') as HTMLDialogElement | null;
+  if (!dialog) return;
+  const note = $('report-note') as HTMLTextAreaElement;
+  const include = $('report-include') as HTMLInputElement;
+  const preview = $('report-preview'), problem = $('report-problem');
+  const form = $('report-form'), result = $('report-result'), title = $('report-title');
+  let restore: () => void, context: ReportContext, revision = 0;
+  const busy = (value: boolean) => {
+    for (const id of ['report-copy', 'report-open', 'report-again', 'report-retry']) ($(id) as HTMLButtonElement).disabled = value;
+  };
+  async function update(): Promise<void> {
+    const current = ++revision;
+    busy(true);
+    preview.textContent = problem.textContent = $('report-length').textContent = '';
+    try {
+      const query = searchSession.view.submittedQuery;
+      const text = await window.clipdockAPI.previewReport({
+        step: context.step, clip: context.clip, error: reportText(context.error), note: reportText(note.value), include: include.checked,
+        query: include.checked ? reportText(query) : '', url: include.checked ? reportText(context.url || query) : '',
+      });
+      if (revision !== current) return;
+      preview.textContent = text;
+      $('report-length').textContent = text.length + ' characters';
+      preview.scrollTop = include.checked ? preview.scrollHeight : 0;
+      busy(false);
+    } catch {
+      if (revision === current) problem.textContent = 'Could not prepare the report. Close it and try again.';
+    }
+  }
+  function edit(): void {
+    dialog!.dataset.state = 'form';
+    title.textContent = 'Report a problem';
+    form.hidden = false;
+    result.hidden = true;
+    note.focus();
+    void update();
+  }
+  async function send(open: boolean, again = false): Promise<void> {
+    const current = ++revision;
+    busy(true);
+    const state = await window.clipdockAPI.sendReport(preview.textContent!, open).catch(() => 'copy-failed' as const);
+    if (current !== revision) return;
+    busy(false);
+    if (again || state === 'copy-failed') $('report-' + (again ? 'again' : form.hidden ? 'retry' : open ? 'open' : 'copy')).focus();
+    if (state === 'copy-failed') {
+      problem.classList.remove('ok');
+      problem.textContent = form.hidden ? 'Copy failed. Return to Edit report to copy manually.' : 'Copy failed. Select the report preview and copy it manually.';
+      return;
+    }
+    problem.classList.toggle('ok', again);
+    if (again) { problem.textContent = 'Copied again.'; return; }
+    problem.textContent = '';
+    dialog!.dataset.state = state;
+    title.textContent = state === 'failed' ? 'GitHub could not be opened' : state === 'opened' ? 'Report copied · GitHub opened' : 'Report copied';
+    form.hidden = true;
+    result.hidden = false;
+    for (const name of ['copied','opened','failed']) $('report-' + name).hidden = name !== state;
+    $('report-retry').hidden = state !== 'failed';
+    $('report-done').hidden = state === 'failed';
+    title.focus();
+  }
+  openReport = (trigger, selected) => {
+    stopPreview();
+    // A focus change can release the queue's frozen order and rebuild its rows.
+    const rows = '.download-card, [data-problem-id], [data-result-key], .history-row';
+    const row = trigger.closest?.<HTMLElement>(rows);
+    const key = row?.dataset.queueId ? 'queueId' : row?.dataset.problemId ? 'problemId' : row?.dataset.recordId ? 'recordId' : 'resultKey';
+    const identity = row?.dataset[key];
+    restore = () => {
+      if (trigger.isConnected || !row) { trigger.focus(); return; }
+      const replacement = Array.from(document.querySelectorAll<HTMLElement>(rows))
+        .find(candidate => candidate.dataset[key] === identity && candidate.getClientRects().length);
+      const target = replacement?.querySelector<HTMLElement>('.report-entry:not([hidden])');
+      (target ?? replacement?.querySelector<HTMLElement>('button:enabled:not([hidden])') ?? document.querySelector<HTMLElement>('.surface-nav-item[aria-current="page"]'))?.focus();
+    };
+    context = selected;
+    include.checked = false;
+    dialog.showModal();
+    edit();
+  };
+  dialog.addEventListener('close', () => { ++revision; restore(); });
+  dialog.addEventListener('keydown', event => {
+    event.stopPropagation();
+    if (event.key !== 'Tab') return;
+    const controls = Array.from(dialog.querySelectorAll<HTMLElement>('button:enabled, textarea, input, [tabindex="0"]')).filter(el => el.getClientRects().length);
+    const index = controls.indexOf(document.activeElement as HTMLElement);
+    if (index < 0 || (event.shiftKey ? index === 0 : index === controls.length - 1)) {
+      event.preventDefault();
+      controls[event.shiftKey ? controls.length - 1 : 0]?.focus();
+    }
+  });
+  note.addEventListener('input', update);
+  include.addEventListener('change', update);
+  $('report-close').addEventListener('click', () => dialog.close());
+  $('report-done').addEventListener('click', () => dialog.close());
+  $('report-edit').addEventListener('click', edit);
+  $('report-again').addEventListener('click', () => send(false, true));
+  $('report-copy').addEventListener('click', () => send(false));
+  for (const id of ['report-open','report-retry']) $(id).addEventListener('click', () => send(true));
+
+  function entry(id: string, get: () => ReportContext): void {
+    const trigger = document.getElementById('report-' + id);
+    trigger?.addEventListener('click', () => openReport(trigger, get()));
+  }
+  entry('settings', () => ({step:'settings', error:'', url:''}));
+  entry('connection', () => ({step:'add to Resolve', error:hostStatus?.message ?? '', url:''}));
+  entry('history', () => ({step:'History', error:$('history-status').textContent ?? '', url:''}));
+  entry('message', () => ({step:'renderer', error:$('message').textContent ?? '', url:''}));
+  entry('strip', () => searchProblemContext(visibleSearchProblems()[0]));
+  entry('clip', () => ({step:'search', error:inspectorError ?? '', url:lastClipRequest?.url ?? ''}));
+  for (const id of ['search','partial']) entry(id, () => ({step:'search', error:searchSession.view.searchError || searchSession.view.youtubeSearchFailure || '', url:''}));
+}
+
+function searchProblemContext(entry: SearchProblem): ReportContext {
+  const item = queue.find(item => entry.id === 'job:' + item.queueId);
+  return item ? queueProblem(item) : {step:'search', error:entry.reason, url:lastClipRequest?.id === entry.id ? lastClipRequest.url ?? '' : ''};
+}
+
 function button(label: string, action: () => void): HTMLButtonElement { const value = document.createElement('button'); value.type = 'button'; value.textContent = label; value.addEventListener('click', action); return value; }
 function focusQueueItem(queueId: string): void { renderQueue(); const row = Array.from($('youtube-download-queue').children).find((child) => (child as HTMLElement).dataset.queueId === queueId) as HTMLElement | undefined; if (row) { row.classList.add('duplicate-highlight'); row.setAttribute('tabindex', '-1'); row.focus(); } }
 function isSelectableQueueItem(item: QueueItem): boolean {
@@ -3914,7 +4070,9 @@ function renderQueue(): void {
     else if (item.status === 'failed' || item.status === 'cancelled') {
       const retryButton = button('Retry', () => retry(item)); retryButton.dataset.icon = 'retry';
       const remove = button('Remove from list', () => removeFromQueue(item.queueId)); remove.className = 'ghost'; remove.dataset.icon = 'x';
-      actions.append(retryButton, remove);
+      actions.append(retryButton);
+      if (item.status === 'failed') actions.append(reportButton(() => queueProblem(item)));
+      actions.append(remove);
     }
     else if (item.status === 'completed' && item.cardId) {
       // Reuse the existing card for explicit host handoff. Re-downloading stays separate.
@@ -3943,7 +4101,9 @@ function renderQueue(): void {
         showFile.disabled = !!item.deleting || !!item.handingOff;
         actions.append(showFile);
       }
-      actions.append(importAction, timelineAction, again, remove, deleteFile);
+      actions.append(importAction, timelineAction);
+      if (item.transferError || item.actionError) actions.append(reportButton(() => queueProblem(item)));
+      actions.append(again, remove, deleteFile);
       const handoffReason = importReason ?? timelineReason;
       if (handoffReason && !missingFile) { const reason = document.createElement('p'); reason.className = 'hint handoff-reason operation-handoff'; reason.textContent = handoffReason; actions.append(reason); }
     }
@@ -4205,6 +4365,7 @@ function paintHistoryPreparation(id: string): void {
   view.icon.setAttribute('href', run ? '#i-x' : '#i-retry');
   view.control.setAttribute('aria-label', `${label}: ${view.fileName}`);
   view.control.disabled = run?.cancelling === true;
+  view.report.hidden = !!run;
 }
 async function historyAction(recordOrId: HistoryRecord | string, action: string): Promise<void> {
   const record = resolveHistoryRecord(recordOrId);
@@ -4340,6 +4501,7 @@ function paintHistoryFeedback(id: string): void {
   element.classList.toggle('ok', !!feedback?.ok);
   element.classList.toggle('err', !!feedback && !feedback.ok);
   if (feedback) element.parentElement?.removeAttribute('aria-hidden');
+  if (feedback && !feedback.ok) element.append(reportButton(() => ({step:'History', error:feedback.message, url:''})));
 }
 const HISTORY_EMPTY_COPY = {
   none: ['No downloads saved yet.', 'Clips you download will be listed here.'],
@@ -4500,8 +4662,10 @@ function appendHistoryRowFace(row: HTMLElement, record: HistoryRecord, more: HTM
     const control = button('', () => { void historySession.togglePreparation(recordId); }); control.className = 'btn sm history-retry-preparation';
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); icon.setAttribute('aria-hidden', 'true'); icon.setAttribute('focusable', 'false');
     const use = document.createElementNS('http://www.w3.org/2000/svg', 'use'); use.setAttribute('href', '#i-retry'); icon.append(use);
-    const label = document.createElement('span'); control.append(icon, label); acts.prepend(control);
-    historyPreparationViews.set(recordId, { badge, label, icon: use, control, fileName: record.fileName }); paintHistoryPreparation(recordId);
+    const label = document.createElement('span'); control.append(icon, label);
+    const report = reportButton(() => ({step:'convert', error:'Conversion failed', url:record.source ?? ''}));
+    acts.prepend(control, report);
+    historyPreparationViews.set(recordId, { badge, label, icon: use, control, report, fileName: record.fileName }); paintHistoryPreparation(recordId);
   }
   more.title = 'More actions';
   row.append(mini, info, acts);
@@ -4516,6 +4680,7 @@ function clickButtonOnPlainEnter(inputId: string, buttonId: string): void {
   });
 }
 window.addEventListener('DOMContentLoaded', () => {
+  wireReportDialog();
   $('refresh-btn').addEventListener('click', () => refresh());
   document.getElementById('clear-finished-btn')?.addEventListener('click', clearFinishedDownloads);
   const unsubscribeHistoryPreparation = window.clipdockAPI.onHistoryPreparationProgress?.(event => {

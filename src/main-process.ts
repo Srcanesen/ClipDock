@@ -39,7 +39,7 @@ export class ManagedOperations {
 }
 
 /** Run executable discovery on a worker so synchronous version probes cannot stall Electron. */
-export function discoverEnginePaths(): Promise<{ ffmpegPath: string | null; ffprobePath: string | null; ytdlpPath: string | null; galleryDlPath: string | null; jsRuntime: string | null }> {
+export function discoverEnginePaths(): Promise<{ versions: Record<string, string>; ffmpegPath: string | null; ffprobePath: string | null; ytdlpPath: string | null; galleryDlPath: string | null; jsRuntime: string | null }> {
   return new Promise((resolve, reject) => {
     // On Windows, Node's copied worker environment loses case-insensitive lookup of Path.
     const worker = new Worker(__filename, {
@@ -56,7 +56,14 @@ if (!isMainThread && workerData?.clipdockEngineDiscovery) {
   const { discoverFfprobe } = require('./media-prep') as typeof import('./media-prep');
   const { discoverGalleryDl } = require('./gallerydl') as typeof import('./gallerydl');
   const ffmpegPath = discoverFfmpeg();
-  parentPort!.postMessage({ ffmpegPath, ffprobePath: discoverFfprobe(ffmpegPath), ytdlpPath: discoverYtdlp(), galleryDlPath: discoverGalleryDl(), jsRuntime: discoverJsRuntime() });
+  const ffprobePath = discoverFfprobe(ffmpegPath), ytdlpPath = discoverYtdlp(), galleryDlPath = discoverGalleryDl(), jsRuntime = discoverJsRuntime();
+  const { probedVersions } = require('./provider-platform') as typeof import('./provider-platform');
+  const versions: Record<string, string> = {};
+  for (const [tool, binary] of Object.entries({'yt-dlp': ytdlpPath, 'gallery-dl': galleryDlPath, ffmpeg: ffmpegPath, Deno: jsRuntime?.startsWith('deno:') ? jsRuntime.slice(5) : null})) {
+    const value = binary && probedVersions.get(binary);
+    if (value) versions[tool] = value;
+  }
+  parentPort!.postMessage({ ffmpegPath, ffprobePath, ytdlpPath, galleryDlPath, jsRuntime, versions });
 }
 
 export interface MainProcessCard {
@@ -349,6 +356,7 @@ export interface CompletionPrepareRequest {
 }
 
 export interface ArtifactCompletionDependencies {
+  rememberTitle?: (title: string) => void;
   journal?: (jobId: string, step: JournalStep) => void;
   artifactRoot?: () => ManagedRoot;
   /** Re-validate the final artifact exactly like the card registry does. */
@@ -656,6 +664,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
       const metadata = await job.perform(
         () => deps.youtube.worker.metadata(url, {jobId, emit: emit as (update: DownloadEvent) => void}),
         () => deps.youtube.worker.cancel(jobId));
+      deps.completion.rememberTitle?.(metadata.title);
       const rawSelection = downloadOptions.selection;
       const selection = rawSelection === undefined || rawSelection === null ? null : (() => {
         const selected = rawSelection as {start?: unknown; end?: unknown; label?: unknown};
@@ -712,6 +721,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
       const metadata = await job.perform(
         () => deps.social.worker.metadataSocial(valid.url, {jobId, emit: emit as (update: DownloadEvent) => void}),
         () => deps.social.worker.cancel(jobId));
+      deps.completion.rememberTitle?.(metadata.title);
       if (metadata.source !== valid.url || metadata.platform !== valid.platform) throw new Error('The social video details did not match this link.');
       const automation: TimelineAutomation = {provider: 'social', source: metadata.source, selection: null, chapters: []};
       const history: Omit<HistoryInput, 'filePath'> = {
@@ -748,6 +758,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
       }
       const item = metadata.items.find((candidate) => candidate.index === itemIndex);
       if (!item) throw new Error('The selected clip in this Pinterest Pin is no longer available. Reload the Pin, then retry.');
+      deps.completion.rememberTitle?.(item.title);
       if (valid.pinId.startsWith('e1_') && item.kind === 'video') throw new Error(PINTEREST_OPAQUE_VIDEO_ERROR);
       if (item.kind === 'image' && profile !== 'original') throw new Error('Pinterest images are Original-only.');
       if (item.kind === 'video' && profile !== 'original') requireFfprobe(deps.ffprobeAvailable);
@@ -783,6 +794,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
 
     return runJob(jobId, adapter, event, async (job, emit, artifactCompletion) => {
       const authoritative = await job.perform(() => adapter.worker.load(requested.kind, requested.id, {jobId}), () => adapter.worker.cancel(jobId));
+      deps.completion.rememberTitle?.(authoritative.title);
       const selected = authoritative.files.find((file) => file.id === fileId);
       if (!selected || (authoritative.kind === 'photo' && profile !== 'original')) throw new Error(`Invalid ${label} media selection.`);
       if (authoritative.kind === 'video' && profile !== 'original') requireFfprobe(deps.ffprobeAvailable);

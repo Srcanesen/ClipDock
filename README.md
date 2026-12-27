@@ -196,6 +196,8 @@ Completed files appear in the panel and can be reused from **History**.
 
 ## Troubleshooting
 
+Choose **Report a problem** beside a failure or in Settings to review your note, the selected problem, clip options, system and tool versions, Resolve connection and recent errors. Links and searches are optional. Copy the report and paste it into a public GitHub issue yourself.
+
 - **Panel missing from the menu or not connected** → Run `npm run verify:installed`,
   reinstall if it reports a mismatch or missing `WorkflowIntegration.node`, then
   restart Resolve completely.
