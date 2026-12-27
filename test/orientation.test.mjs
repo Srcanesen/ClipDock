@@ -326,3 +326,83 @@ test('YouTube Horizontal on a cold videos corpus filters hints before its early 
   assert.deepEqual(result.results.map(item=>item.id),early[0].results.map(item=>item.id));
   assert.equal((await worker.search('cooking',1)).totalResults,30);
 });
+
+const shortsHtml = data => `<script>var ytInitialData = ${JSON.stringify(data)};</script>`;
+function shortsFixture() {
+  const data = JSON.parse(readFileSync(new URL('./fixtures/youtube-shorts-search.json', import.meta.url), 'utf8'));
+  const items = data.contents.twoColumnSearchResultsRenderer.primaryContents.sectionListRenderer.contents[0].itemSectionRenderer.contents;
+  return {data, items, cards: items[0].gridShelfViewModel.contents};
+}
+
+function shortsWorker(t, fetcher, entries = []) {
+  const worker = new YtdlpWorker('/fixture/yt-dlp', () => {
+    const child = new Child();
+    queueMicrotask(() => {
+      for (const entry of entries) child.stdout.emit('data', JSON.stringify(entry) + '\n');
+      child.emit('close', 0);
+    });
+    return child;
+  }, fetcher, {sessionDir: temp(t)});
+  t.after(() => worker.dispose());
+  return worker;
+}
+
+test('empty yt-dlp Shorts output falls back to the same filtered search, deduplicated before paging', async t => {
+  const {data, cards} = shortsFixture();
+  const card = videoId => {
+    const copy = structuredClone(cards[0]);
+    copy.shortsLockupViewModel.onTap.innertubeCommand.reelWatchEndpoint.videoId = videoId;
+    return copy;
+  };
+  cards.push(cards[0], card('../bad/path'), ...Array.from({length: 21}, (_, i) => card(rawYoutube(i).id)));
+  const calls = [];
+  const worker = shortsWorker(t, async (url, init) => {
+    calls.push([url, init.redirect]);
+    return new Response(shortsHtml(data));
+  });
+  const pages = [];
+  for (const page of [1, 2, 3]) pages.push(await worker.search('İstanbul gece', page, undefined, {orientation:'vertical'}));
+  assert.deepEqual(calls, [['https://www.youtube.com/results?search_query=%C4%B0stanbul%20gece&sp=EgIQCQ%3D%3D', 'error']]);
+  assert.deepEqual(pages.map(p => [p.results.length, p.totalResults, p.pageCount, p.hasNext]), [[10,22,3,true],[10,22,3,true],[2,22,3,false]]);
+  assert.equal(new Set(pages.flatMap(p => p.results.map(item => item.id))).size, 22);
+  const first = pages[0].results[0];
+  assert.equal(first.title, "POV: You're lying in the middle of the Indian Ocean #shorts #drone #indonesia");
+  assert.equal(first.url, 'https://www.youtube.com/watch?v=JGEJR9nqACg');
+  assert.equal(first.thumbnailUrl, 'https://i.ytimg.com/vi/JGEJR9nqACg/mqdefault.jpg');
+  assert.deepEqual([first.isShort, first.duration, first.channel], [true, null, null]);
+});
+
+test('Shorts distinguishes explicit empty search from unknown, malformed and oversized answers', async t => {
+  const {data, items} = shortsFixture();
+  items[0] = {backgroundPromoRenderer:{icon:{iconType:'EMPTY_SEARCH'}}};
+  const replies = ['<html>', shortsHtml({}), 'x'.repeat(4 * 1024 * 1024 + 1), shortsHtml(data)];
+  const worker = shortsWorker(t, async () => new Response(replies.shift()));
+  const search = () => worker.search('ocean', 1, undefined, {orientation:'vertical'});
+  await assert.rejects(search(), /Couldn't read YouTube Shorts results/);
+  await assert.rejects(search(), /Couldn't read YouTube Shorts results/);
+  await assert.rejects(search(), /too large/);
+  assert.equal((await search()).totalResults, 0);
+});
+
+test('cancelling Shorts aborts the page read and never caches late results', async t => {
+  let started;
+  const reading = new Promise(resolve => { started = resolve; });
+  const worker = shortsWorker(t, (_, {signal}) => new Promise(resolve => started({signal, resolve})));
+  const pending = assert.rejects(worker.search('ocean', 1, undefined, {orientation:'vertical'}), /Couldn't search YouTube/);
+  const request = await Promise.race([reading, pending]);
+  await worker.cancel('youtube-search');
+  assert.equal(request.signal.aborted, true);
+  request.resolve(new Response(shortsHtml(shortsFixture().data)));
+  await pending;
+  assert.equal(worker.searchCache.get('["ocean","shorts"]'), null);
+});
+
+test('a stray Short from yt-dlp does not hide the filtered grid shelves', async t => {
+  const {data, cards} = shortsFixture();
+  const second = structuredClone(cards[0]);
+  second.shortsLockupViewModel.onTap.innertubeCommand.reelWatchEndpoint.videoId = 'test0000001';
+  cards.push(second);
+  const worker = shortsWorker(t, async () => new Response(shortsHtml(data)), [rawYoutube(1, 'short')]);
+  const page = await worker.search('istanbul gece', 1, undefined, {orientation:'vertical'});
+  assert.deepEqual(page.results.map(item => item.id), ['JGEJR9nqACg', 'test0000001']);
+});

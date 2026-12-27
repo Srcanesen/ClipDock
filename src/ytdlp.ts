@@ -12,7 +12,7 @@ import { VIDEO_EXTENSIONS } from './media-extensions';
 import { AnchoredDir, SafeFsError, appendOwned, captureFile, openExclusive, verifyFile, writeExclusive, writeOwned, type OwnedFile } from './safe-fs';
 import { randomUUID } from 'node:crypto';
 import { validateSocialUrl, validateYoutubeUrl, type SocialPlatform, type ValidSocialUrl, type ValidYoutubeUrl } from './ytdlp-url';
-import { CONVERTING_MESSAGE, UNSPELLABLE_PATH_MESSAGE, YOUTUBE_PRIVATE_MESSAGE, YOUTUBE_REMOVED_MESSAGE, YOUTUBE_SIZE_LIMIT_MESSAGE, DOWNLOAD_DISK_FULL_MESSAGE, DOWNLOAD_WRITE_BLOCKED_MESSAGE, YOUTUBE_QUALITY_UNAVAILABLE_MESSAGE, DOWNLOADED_FILE_UNSAFE_MESSAGE, DOWNLOADED_FILE_SIZE_MESSAGE, DOWNLOAD_CHECK_TIMEOUT_MESSAGE, TRIMMED_CLIP_MISMATCH_MESSAGE, DOWNLOAD_FAILED_MESSAGE, YOUTUBE_SEARCH_FAILED_MESSAGE, SEARCH_RESULTS_TOO_LARGE_MESSAGE, YOUTUBE_METADATA_FAILED_MESSAGE, YOUTUBE_METADATA_FORMAT_MESSAGE, YOUTUBE_METADATA_MISMATCH_MESSAGE, SOCIAL_LIVE_MESSAGE, SOCIAL_PROCESSING_MESSAGE, SOCIAL_PRIVATE_MESSAGE, SOCIAL_IMAGE_ONLY_MESSAGE, SOCIAL_PUBLIC_ONLY_MESSAGE, SOCIAL_LOAD_FAILED_MESSAGE, isYoutubeSearchErrorMessage, isYoutubeMetadataErrorMessage, isSocialMetadataErrorMessage, isKnownYoutubeDownloadMessage } from './messages';
+import { CONVERTING_MESSAGE, UNSPELLABLE_PATH_MESSAGE, YOUTUBE_PRIVATE_MESSAGE, YOUTUBE_REMOVED_MESSAGE, YOUTUBE_SIZE_LIMIT_MESSAGE, DOWNLOAD_DISK_FULL_MESSAGE, DOWNLOAD_WRITE_BLOCKED_MESSAGE, YOUTUBE_QUALITY_UNAVAILABLE_MESSAGE, DOWNLOADED_FILE_UNSAFE_MESSAGE, DOWNLOADED_FILE_SIZE_MESSAGE, DOWNLOAD_CHECK_TIMEOUT_MESSAGE, TRIMMED_CLIP_MISMATCH_MESSAGE, DOWNLOAD_FAILED_MESSAGE, YOUTUBE_SEARCH_FAILED_MESSAGE, YOUTUBE_SHORTS_FORMAT_MESSAGE, SEARCH_RESULTS_TOO_LARGE_MESSAGE, YOUTUBE_METADATA_FAILED_MESSAGE, YOUTUBE_METADATA_FORMAT_MESSAGE, YOUTUBE_METADATA_MISMATCH_MESSAGE, SOCIAL_LIVE_MESSAGE, SOCIAL_PROCESSING_MESSAGE, SOCIAL_PRIVATE_MESSAGE, SOCIAL_IMAGE_ONLY_MESSAGE, SOCIAL_PUBLIC_ONLY_MESSAGE, SOCIAL_LOAD_FAILED_MESSAGE, isYoutubeSearchErrorMessage, isYoutubeMetadataErrorMessage, isSocialMetadataErrorMessage, isKnownYoutubeDownloadMessage } from './messages';
 
 export type Quality = 'best' | `${number}p`;
 export type MediaMode = 'video' | 'audio';
@@ -32,7 +32,7 @@ export type YoutubeSearchSnapshot = Omit<YoutubeSearchPage, 'totalResults' | 'pa
 export type DownloadEvent = { jobId: string; state: YtdlpState; percent: number | null; message: string; speedBytesPerSecond?: number | null; etaSeconds?: number | null; fileName?: string };
 
 type Spawn = (binary: string, args: string[], options: { shell: false }) => ChildProcess;
-type Fetch = (url: string, init?: { redirect?: 'follow'; signal?: AbortSignal }) => Promise<{ ok: boolean; url?: string; headers: { get(name: string): string | null }; arrayBuffer(): Promise<ArrayBuffer> }>;
+type Fetch = (url: string, init?: { redirect?: 'follow' | 'error'; signal?: AbortSignal }) => Promise<{ ok: boolean; url?: string; headers: { get(name: string): string | null }; arrayBuffer(): Promise<ArrayBuffer> }>;
 type JobDetails = { jobDir: string; kind: 'metadata' | 'download' | 'search'; sharedMetadata?: boolean; cancelledLog?: string; emit?: (event: DownloadEvent) => void; jobId?: string; stallMs?: () => number; maxBytes?: () => number | null };
 type WorkerOptions = { sessionDir?: string; platform?: NodeJS.Platform; processSpawn?: Spawn; killGraceMs?: number; ffmpegPath?: string | null; ffprobePath?: string | null; jsRuntime?: string | null; metadataTimeoutMs?: number; thumbnailTimeoutMs?: number; now?: () => number };
 type SearchCacheEntry = { query: string; createdAt: number; results: YoutubeSearchItem[] };
@@ -181,6 +181,43 @@ export function narrowSearchEntry(raw: unknown): YoutubeSearchItem | null {
   if (!((entry.live_status ?? null) === null || entry.live_status === 'not_live' || entry.live_status === 'was_live')) return null;
   if (!((entry.availability ?? null) === null || entry.availability === 'public' || entry.availability === 'unlisted')) return null;
   return { id: entry.id, title, channel, duration, url: `https://www.youtube.com/watch?v=${entry.id}`, thumbnailUrl: youtubeThumbnail(entry, entry.id), viewCount, publishedAt, channelVerified, isShort: youtubeIsShort(entry) };
+}
+// YouTube puts Shorts in grid shelves that yt-dlp may silently skip. Read only
+// the filtered page's primary results, never recommendations or script code.
+function shortsSearchResults(html: string): YoutubeSearchItem[] {
+  const marker = 'var ytInitialData = ';
+  const start = html.indexOf(marker);
+  const end = html.indexOf(';</script>', start);
+  if (start < 0 || end < 0) throw new Error(YOUTUBE_SHORTS_FORMAT_MESSAGE);
+  let data;
+  try { data = JSON.parse(html.slice(start + marker.length, end)); }
+  catch { throw new Error(YOUTUBE_SHORTS_FORMAT_MESSAGE); }
+  const sections = data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents;
+  const results: YoutubeSearchItem[] = [];
+  const seen = new Set<string>();
+  let empty = false;
+  if (!Array.isArray(sections)) throw new Error(YOUTUBE_SHORTS_FORMAT_MESSAGE);
+  for (const section of sections) {
+    const items = section?.itemSectionRenderer?.contents;
+    if (!Array.isArray(items)) continue;
+    for (const item of items) {
+      if (item?.backgroundPromoRenderer?.icon?.iconType === 'EMPTY_SEARCH') empty = true;
+      const cards = item?.gridShelfViewModel?.contents;
+      if (!Array.isArray(cards)) continue;
+      for (const card of cards) {
+        const model = card?.shortsLockupViewModel;
+        const id = model?.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId;
+        // Build both URLs from the validated id, ignoring remote links and tracking parameters.
+        const clip = narrowSearchEntry({id, title: model?.overlayMetadata?.primaryText?.content, is_short: true});
+        if (!clip || seen.has(clip.id)) continue;
+        seen.add(clip.id);
+        results.push(clip);
+        if (results.length === SEARCH_MAX_RESULTS) return results;
+      }
+    }
+  }
+  if (!results.length && !empty) throw new Error(YOUTUBE_SHORTS_FORMAT_MESSAGE);
+  return results;
 }
 export function youtubeThumbnail(raw: Record<string, unknown>, id: string): string | null {
   const safe = (value: unknown): string | null => {
@@ -536,6 +573,22 @@ export class YtdlpWorker {
           this.log(`search failed code=${result.code}`); throw new Error(YOUTUBE_SEARCH_FAILED_MESSAGE);
         }
         if (invalid) { this.log('search returned invalid JSON'); throw new Error(YOUTUBE_SEARCH_FAILED_MESSAGE); }
+        // yt-dlp can skip every grid shelf yet emit a handful of standalone
+        // Shorts. Keep mixed corpora on the existing orientation-filter path.
+        if (mode === 'shorts' && (!filtered(results).length ||
+            (entries < SEARCH_PAGE_SIZE && results.every(item => item.isShort)))) {
+          const {bytes} = await fetchBounded(
+            (url, {signal}) => this.fetcher(url, {signal, redirect: 'error'}),
+            target, 4 * 1024 * 1024, context.signal, this.metadataTimeoutMs,
+            response => response.ok ? null : 'status',
+          ).catch(error => {
+            if (error?.thumbnailReason === 'oversize') throw new Error(SEARCH_RESULTS_TOO_LARGE_MESSAGE);
+            throw error;
+          });
+          context.check();
+          collected = shortsSearchResults(bytes.toString('utf8'));
+          return this.searchPage(query, page, collected);
+        }
         collected = results;
         return this.searchPage(query, page, filtered(results));
       }

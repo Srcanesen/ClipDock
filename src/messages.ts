@@ -110,6 +110,7 @@ export function isSharedResourceMessage(message: string): boolean {
     || message === DOWNLOAD_FOLDER_GONE_MESSAGE;
 }
 
+export const YOUTUBE_SHORTS_FORMAT_MESSAGE = "Couldn't read YouTube Shorts results.";
 export const YOUTUBE_SEARCH_FAILED_MESSAGE = "Couldn't search YouTube.";
 export const SEARCH_RESULTS_TOO_LARGE_MESSAGE = 'Search results were too large.';
 export const YOUTUBE_METADATA_FAILED_MESSAGE = "Couldn't load the video details.";
@@ -151,7 +152,7 @@ export const DOWNLOAD_FAILURE_MESSAGES: readonly string[] = [
 ];
 
 export function isYoutubeSearchErrorMessage(message: string): boolean {
-  return message === YOUTUBE_SEARCH_FAILED_MESSAGE || message === SEARCH_RESULTS_TOO_LARGE_MESSAGE;
+  return message === YOUTUBE_SEARCH_FAILED_MESSAGE || message === YOUTUBE_SHORTS_FORMAT_MESSAGE || message === SEARCH_RESULTS_TOO_LARGE_MESSAGE;
 }
 export function isYoutubeMetadataErrorMessage(message: string): boolean {
   return message === YOUTUBE_METADATA_FAILED_MESSAGE || message === YOUTUBE_METADATA_FORMAT_MESSAGE || message === YOUTUBE_METADATA_MISMATCH_MESSAGE;

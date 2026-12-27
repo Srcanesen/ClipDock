@@ -1,0 +1,40 @@
+{
+  "contents": {
+    "twoColumnSearchResultsRenderer": {
+      "primaryContents": {
+        "sectionListRenderer": {
+          "contents": [
+            {
+              "itemSectionRenderer": {
+                "contents": [
+                  {
+                    "gridShelfViewModel": {
+                      "contents": [
+                        {
+                          "shortsLockupViewModel": {
+                            "onTap": {
+                              "innertubeCommand": {
+                                "reelWatchEndpoint": {
+                                  "videoId": "JGEJR9nqACg"
+                                }
+                              }
+                            },
+                            "overlayMetadata": {
+                              "primaryText": {
+                                "content": "POV: You're lying in the middle of the Indian Ocean #shorts #drone #indonesia"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
