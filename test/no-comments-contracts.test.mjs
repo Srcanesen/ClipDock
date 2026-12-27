@@ -45,7 +45,7 @@ for (const scenario of ['replacement', 'protected media']) {
     const record = history.add({ ...historyInput(media), subtitle: { filePath: subtitle } });
     if (scenario === 'replacement') { fs.renameSync(media, `${media}.original`); fs.writeFileSync(media, 'replacement'); }
     const result = history.delete(record.id, scenario === 'protected media' ? [media] : []);
-    assert.deepEqual(result, { deleted: false, removed: true, ...(scenario === 'replacement' ? { warning: 'The file changed or was replaced, so it was kept.' } : {}) });
+    assert.deepEqual(result, { deleted: false, removed: true, ...(scenario === 'replacement' ? { reason: 'replaced', warning: 'The file changed or was replaced, so it was kept.' } : {}) });
     assert.equal(fs.readFileSync(media, 'utf8'), scenario === 'replacement' ? 'replacement' : 'original media');
     assert.equal(fs.readFileSync(subtitle, 'utf8'), 'captions');
   });

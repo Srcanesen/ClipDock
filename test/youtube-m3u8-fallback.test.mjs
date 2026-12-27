@@ -114,13 +114,13 @@ function refuseMedia({formatId = '396', progress = [], partial = true, stderr = 
   };
 }
 
-function succeed({ext = 'mp4', height = 360, formatId = '605', progress = [], subtitle = false, onSpawn} = {}) {
+function succeed({ext = 'mp4', height = 360, formatId = '605', duration = 10, progress = [], subtitle = false, onSpawn} = {}) {
   return (child, args, call) => {
     const dir = path.dirname(args[args.indexOf('-o') + 1]);
     const template = args[args.indexOf('-o') + 1];
     const file = materialize(template, ext);
     onSpawn?.({dir, args, call, file});
-    child.stdout.emit('data', Buffer.from(S_LINE(formatId)));
+    child.stdout.emit('data', Buffer.from(`S|${formatId}|100|150|${duration}\n`));
     if (args.includes('before_dl:H|%(height)s') && height !== null) child.stdout.emit('data', Buffer.from(`H|${height}\n`));
     for (const line of progress) child.stdout.emit('data', Buffer.from(line));
     writeFileSync(file, 'media');
@@ -150,6 +150,59 @@ function panel(worker, {jobId, quality = '360p', profile = 'original', options =
   });
   const result = handlers.youtube({sender: {}}, url, quality, profile, jobId, options);
   return {result, history, cards, events, shutdown: () => handlers.shutdown()};
+}
+
+for (const [name, setTrim] of [
+  ['blank Out', session => session.setManualRange('3:00', '', true)],
+  ['Out typed at the end', session => session.setManualRange('3:00', '3:32', true)],
+  ['Out handle at the end', session => {
+    session.setManualRange('3:00', '3:30', true);
+    session.stepRangeHandle('out', 'End');
+  }],
+  ['last chapter', session => session.toggleChapter(0, true)],
+]) {
+  test(`YouTube end trim accepts the measured 31.5 seconds with ${name}`, async t => {
+    const metadataValue = { ...metadata, duration: 212, chapters: [{ start: 180, end: 212, title: 'Ending' }] };
+    const session = new ItemOutputSession();
+    session.setSource(metadataValue);
+    setTrim(session);
+    assert.equal(session.range.lengthText, '0:32');
+    const selection = session.range.sections[0];
+    assert.equal(selection?.start, 180);
+    assert.equal(selection?.end, 212);
+    const { worker, downloads } = harness(t, { runs: [succeed({ duration: 212 })], probeDuration: '31.5' });
+    const run = panel(worker, { jobId: 'end-trim', metadataValue, options: { ...baseOptions, selection } });
+    t.after(run.shutdown);
+    const result = await run.result;
+    assert.equal(existsSync(run.history[0].filePath), true);
+    assert.equal(result.cardId, 'card-1');
+    assert.equal(run.history[0].selection.end, 212);
+    const args = downloads[0].args;
+    assert.equal(args[args.indexOf('--download-sections') + 1], '*180.000-212.000');
+  });
+}
+
+for (const [name, start, end, duration, accepts] of [
+  ['inside the rounding allowance', 180, 212, '30.934', true],
+  ['outside the rounding allowance', 180, 212, '30.933', false],
+  ['half the requested duration', 180, 212, '16', false],
+  ['half a short end trim', 211, 212, '0.5', false],
+  ['longer than the existing tolerance at the end', 180, 212, '32.1', false],
+  ['shorter than the existing tolerance before the end', 180, 211, '30.9', false],
+]) {
+  test(`YouTube validates a cut ${name}`, async t => {
+    const { worker } = harness(t, { runs: [succeed({ duration: 212 })], probeDuration: duration });
+    const selection = { start, end, label: 'Cut' };
+    const run = panel(worker, { jobId: 'trim-limit', metadataValue: { ...metadata, duration: 212 }, options: { ...baseOptions, selection } });
+    t.after(run.shutdown);
+    if (accepts) {
+      assert.equal((await run.result).cardId, 'card-1');
+      assert.equal(existsSync(run.history[0].filePath), true);
+    } else {
+      await assert.rejects(run.result, { message: 'The trimmed clip does not match the In and Out times.' });
+      assert.deepEqual(run.history, []);
+    }
+  });
 }
 
 test('YouTube range 403 switches once to m3u8 with literal arguments, progress floor, cleanup and log', async t => {

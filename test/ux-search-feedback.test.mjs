@@ -719,7 +719,7 @@ test('a delete whose file is missing reports a problem and leaves the passing me
   h.downloads[0].resolve({ cardId: 'card-a', fileName: 'a.mp4' });
   await settle(h);
   const passing = messageState(h);
-  h.api.queueDelete = async () => ({ deleted: false, message: 'File is missing from disk.' });
+  h.api.queueDelete = async () => ({ deleted: false, reason: 'missing', message: 'Delete found no file.' });
   h.elements.get('surface-nav-queue').click();
   downloadButton(h, 'Delete file').click();
   await settle(h);

@@ -14,35 +14,13 @@ import { mainFixture } from './helpers/files-main.mjs';
 import { createHarness } from './helpers/renderer-harness.mjs';
 
 const require = createRequire(import.meta.url);
-const { DownloadQueue } = require('../dist/renderer-state/queue-model.js');
-const { ItemOutputSession, sourceQualityChoices } = require('../dist/renderer-state/item-output-session.js');
 const { SearchSession } = require('../dist/renderer-state/search-session.js');
 
 const defaults = { profile: 'original', quality: 'best', mediaMode: 'video', audioFormat: 'mp3', intent: 'download', targetBin: 'active', subtitles: false, subtitleLanguage: 'en', selection: null };
 const youtubeMeta = (id = 'a') => ({ id, title: id, channel: 'Creator', duration: 60, heights: [1080, 720], thumbnailUrl: 'thumb', formatSummary: [], chapters: [] });
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-function queueInput(id = 'a', overrides = {}) {
-  const session = new ItemOutputSession();
-  const meta = youtubeMeta(id);
-  session.select({ provider: 'youtube' });
-  session.edit('defaults', { ...defaults, ...overrides });
-  return { provider: 'youtube', metadata: meta, output: session.output(undefined, { choices: sourceQualityChoices('youtube', meta.heights) }), source: '', thumbnailDataUrl: 'thumb' };
-}
-function queueWith(deleteFile) {
-  let ids = 0;
-  const queue = new DownloadQueue({
-    newId: () => `id-${++ids}`,
-    download: async () => ({ cardId: 'card-1', fileName: 'first.mp4' }),
-    cancel: async () => true,
-    transfer: async () => ({ ok: true, message: 'ok' }),
-    deleteFile,
-  });
-  queue.add(queueInput());
-  return queue;
-}
-
-test('1a: the real History replacement warning reaches the Downloads row as a missing file', async (t) => {
+test('1a: a replaced file is kept and stays available in Downloads', async (t) => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wording-round2-delete-')));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const root = ManagedRoot.prepare(path.join(base, 'managed'));
@@ -56,21 +34,49 @@ test('1a: the real History replacement warning reaches the Downloads row as a mi
   const card = ledger.register({ path: media, historyId: recorded.record.id }, root);
   fs.renameSync(media, `${media}.original`);
   fs.writeFileSync(media, 'user replacement');
-  const writerResult = ledger.deleteCard(card);
-  assert.equal(writerResult.deleted, false, 'the real writer keeps a replaced file');
-  assert.match(writerResult.message, /changed or was replaced, so it was kept/);
-  const queue = queueWith(async () => writerResult);
-  await flush();
-  const item = queue.items[0];
+  const h = createHarness();
+  await h.fireReady();
+  const meta = youtubeMeta('dQw4w9WgXcQ');
+  assert.equal(h.test.enqueueStagedSelection({
+    key: `youtube:${meta.id}`, provider: 'youtube', resultId: meta.id, source, title: meta.title,
+    thumbnailDataUrl: null, snapshot: defaults, overrides: {},
+  }, meta), 1);
+  h.downloads[0].resolve({ cardId: card, fileName: 'first.mp4' });
+  await h.flush();
+  const item = h.test.queue()[0];
   assert.equal(item.status, 'completed');
-  await queue.deleteFile(item.queueId);
-  assert.equal(item.fileMissing, true, 'the real reader marks the row missing');
-  assert.equal(item.message, 'This file is missing from disk. Remove from list, or download it again.');
+  let hostResult;
+  h.api.queueDelete = async id => (hostResult = ledger.deleteCard(id));
 
-  const legacy = queueWith(async () => ({ deleted: false, message: 'Media changed or was replaced; preserved.' }));
-  await flush();
-  await legacy.deleteFile(legacy.items[0].queueId);
-  assert.equal(legacy.items[0].fileMissing, true, 'the old host warning is still accepted');
+  h.api.historyList = async () => { throw new Error('History list unavailable'); };
+  await h.test.deleteQueueFile(item);
+  await h.flush();
+  assert.equal(h.elements.get('message').textContent, 'History list unavailable');
+  assert.equal(hostResult, undefined, 'failed confirmation does not attempt to delete');
+  assert.notEqual(item.fileMissing, true);
+
+  let historyLookups = 0;
+  h.api.historyList = async id => {
+    if (id === card && ++historyLookups > 1) throw new Error('History list unavailable');
+    return ledger.listHistory(id);
+  };
+  await h.test.deleteQueueFile(item);
+  await h.flush();
+  assert.equal(hostResult.deleted, false, 'the real writer keeps a replaced file');
+  assert.notEqual(item.fileMissing, true, 'the real reader keeps the actions available');
+  assert.equal(item.message, 'The file changed or was replaced, so it was kept.');
+  assert.equal(hostResult.reason, 'replaced');
+  assert.equal(historyLookups, 1, 'confirmation reads History once; delete reporting needs no second read');
+  assert.equal(fs.readFileSync(media, 'utf8'), 'user replacement');
+
+  fs.unlinkSync(media);
+  historyLookups = 0;
+  await h.test.deleteQueueFile(item);
+  await h.flush();
+  assert.equal(hostResult.reason, 'missing');
+  assert.equal(item.fileMissing, true);
+  assert.equal(item.message, 'This file is missing from disk. Remove from list, or download it again.');
+  assert.equal(historyLookups, 1);
 });
 
 test('1b: the real main-process key-save failure keeps its reason in the real SearchSession reader', async (t) => {

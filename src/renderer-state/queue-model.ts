@@ -1,5 +1,6 @@
 import { formatTimecode, isStock, normalizeSourceOutput, resolvePexelsRendition, renditionHeight, resolveSourceSelection, transitionSourceSelection, type OutputDefaults } from './output-model';
-import { DOWNLOADING_MESSAGE, DOWNLOAD_COMPLETE_MESSAGE, WAITING_MESSAGE, MISSING_FILE_MESSAGE, HISTORY_FILE_DELETED_MESSAGE, deleteResultMeansFileMissing } from '../messages';
+import { DOWNLOADING_MESSAGE, DOWNLOAD_COMPLETE_MESSAGE, WAITING_MESSAGE, MISSING_FILE_MESSAGE, HISTORY_FILE_DELETED_MESSAGE } from '../messages';
+import type { QueueDeleteResult } from '../shared';
 
 export type TargetBin = 'active' | 'clipdock';
 export type TimelinePlacement = 'end' | 'playhead';
@@ -119,7 +120,7 @@ export interface QueueAdapter {
   download(item: Readonly<QueueItem>): Promise<DownloadResult>;
   cancel(item: Readonly<QueueItem>): Promise<boolean>;
   transfer(cardId: string, bin: TargetBin, action: 'import' | TimelinePlacement): Promise<{ ok: boolean; message: string }>;
-  deleteFile(cardId: string): Promise<{ deleted: boolean; message: string }>;
+  deleteFile(cardId: string): Promise<QueueDeleteResult>;
   revealCard?(cardId: string, kind: 'file' | 'subtitle'): Promise<{ ok: boolean; message: string }>;
 }
 export type QueueChange = { item?: Readonly<QueueItem>; progress?: boolean; settled?: boolean; action?: boolean };
@@ -279,7 +280,7 @@ export class DownloadQueue {
         item.message = result.message || HISTORY_FILE_DELETED_MESSAGE;
         item.actionError = undefined;
         this.remove(id);
-      } else if (result && deleteResultMeansFileMissing(result.message)) {
+      } else if (result?.reason === 'missing') {
         item.fileMissing = true;
         item.message = MISSING_FILE_MESSAGE;
         item.actionError = undefined;

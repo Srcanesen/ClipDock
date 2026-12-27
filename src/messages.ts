@@ -16,18 +16,10 @@ export const HISTORY_DELETE_FILE_WARNING = 'File deleted, but History could not 
 export const HISTORY_FILE_DELETED_MESSAGE = 'File deleted.';
 export const HISTORY_FILE_CHANGED_WARNING = 'The file changed or was replaced, so it was kept.';
 export const HISTORY_SUBTITLE_DELETE_WARNING = 'File deleted, but its subtitle file could not be deleted.';
-export const HISTORY_FILE_CHANGED_WARNING_LEGACY = 'Media changed or was replaced; preserved.';
 export const MISSING_FILE_MESSAGE = 'This file is missing from disk. Remove from list, or download it again.';
-export const MISSING_FILE_LEGACY_MESSAGE = 'The file is no longer available. It remains in the queue.';
 
 export function hasHistoryWriteFailure(warning: string | undefined): boolean {
   return !!warning && warning.includes(HISTORY_NOT_UPDATED_WARNING);
-}
-
-export function deleteResultMeansFileMissing(message: string | undefined): boolean {
-  if (!message) return false;
-  if (message === MISSING_FILE_MESSAGE || message === HISTORY_FILE_CHANGED_WARNING || message === HISTORY_FILE_CHANGED_WARNING_LEGACY || message === MISSING_FILE_LEGACY_MESSAGE) return true;
-  return /no longer available|missing from disk|media changed or was replaced/i.test(message);
 }
 
 export const REVEAL_NO_HISTORY_PREFIX = 'No History entry';

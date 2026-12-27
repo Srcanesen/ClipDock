@@ -1,5 +1,5 @@
 // Persistent, main-process-only download history. Public records intentionally omit paths.
-import { existsSync, readFileSync, readdirSync, renameSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, renameSync, statSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute } from 'node:path';
 import { canonicalRoot, regularFile } from './path-boundary';
 import { ManagedRoot } from './managed-root';
@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { tryAcquireFileLock } from './file-lock';
 import { validatePinterestUrl, validateSocialUrl } from './ytdlp-url';
 import { HistoryThumbnails, type HistoryThumbnailOptions } from './history-thumbnails';
-import type { HistoryDeleteResult } from './shared';
+import type { DeleteFileReason, HistoryDeleteResult } from './shared';
 import type { MediaProfile } from './media-prep';
 import { admitDownloadRoot } from './settings';
 import { HISTORY_FILE_CHANGED_WARNING, HISTORY_NOT_UPDATED_WARNING, HISTORY_SUBTITLE_DELETE_WARNING } from './messages';
@@ -33,6 +33,13 @@ const preparationFailure = (value: unknown): { profile: MediaProfile } | undefin
 const SUBTITLE_EXTENSIONS = new Set(['.srt']);
 const inside = (root: ManagedRoot, target: string): boolean => { try { return root.contains(target); } catch { return false; } };
 const regular = (file: string): string | null => regularFile(file);
+
+// Only a confirmed absence should disable actions in Downloads. A symlink
+// or an unverifiable path can still name an entry that was kept.
+export function deletePathIsMissing(path: string): boolean {
+  try { lstatSync(path); return false; }
+  catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT'; }
+}
 const supportedSubtitlePath = (file: string): boolean => SUBTITLE_EXTENSIONS.has(extname(file).toLowerCase());
 /** Validate a companion subtitle exactly like media: regular file, no symlink, supported extension. Missing/invalid input fails closed to null. */
 const regularSubtitle = (file: unknown): string | null => (typeof file === 'string' && supportedSubtitlePath(file) ? regular(file) : null);
@@ -395,8 +402,12 @@ export class DownloadHistory {
       const safe = regular(filePath);
       const { media, subtitle } = files;
       const protectedSet = new Set([...protectedPaths].flatMap((p) => { const resolved = regular(p); return resolved ? [resolved] : []; }));
-      if (!trustedRoot || !trustedRoot.resolve(filePath) || !safe || !inside(trustedRoot, safe) || protectedSet.has(safe) || this.records.some((r) => regular(r.filePath) === safe)) return { deleted: false, removed: false };
-      if (!media || media.path !== safe || removeOwned(media) !== 'removed') return {deleted: false, removed: false, warning: HISTORY_FILE_CHANGED_WARNING};
+      if (!trustedRoot || !trustedRoot.resolve(filePath) || !safe || !inside(trustedRoot, safe) || protectedSet.has(safe) || this.records.some((r) => regular(r.filePath) === safe)) {
+        return { deleted: false, removed: false, ...(!safe && deletePathIsMissing(filePath) ? { reason: 'missing' } : {}) };
+      }
+      const outcome = media && media.path === safe ? removeOwned(media) : 'replaced';
+      if (outcome === 'missing') return { deleted: false, removed: false, reason: 'missing' };
+      if (outcome === 'replaced') return { deleted: false, removed: false, reason: 'replaced', warning: HISTORY_FILE_CHANGED_WARNING };
       let warning: string | undefined;
       const companion = subtitlePath ? regularSubtitle(subtitlePath) : null;
       if (subtitle && !companion) warning = HISTORY_SUBTITLE_DELETE_WARNING;
@@ -416,12 +427,13 @@ export class DownloadHistory {
     this.assertNotPreparing(id);
     const index = typeof id === 'string' ? this.records.findIndex((r) => r.id === id) : -1; if (index < 0) return { deleted: false, removed: false };
     const r = this.records[index]; const protectedSet = new Set([...protectedPaths].flatMap((p) => { const safe = regular(p); return safe ? [safe] : []; }));
-    let deleted = false; let warning: string | undefined; const safe = this.safePath(r, r.filePath);
+    let deleted = false; let warning: string | undefined; let reason: DeleteFileReason | undefined; const safe = this.safePath(r, r.filePath);
     const trustedRoot = this.recordRoot(r);
     if (this.canRemoveMedia(r, safe, protectedSet)) {
       const owned = this.identities.get(r.id)?.media;
-      if (owned && owned.path === safe && removeOwned(owned) === 'removed') deleted = true;
-      else warning = HISTORY_FILE_CHANGED_WARNING;
+      const outcome = owned && owned.path === safe ? removeOwned(owned) : 'replaced';
+      if (outcome === 'removed') deleted = true;
+      else reason = outcome;
     }
     if (deleted && r.subtitlePath) {
       const companion = regular(r.subtitlePath);
@@ -429,11 +441,14 @@ export class DownloadHistory {
       const companionInside = companion && (trustedRoot && inside(trustedRoot, companion));
       if (companion && companionInside && !protectedSet.has(companion) && this.records.filter((x) => x.subtitlePath === r.subtitlePath).length === 1) { try { const owned = this.identities.get(r.id)?.subtitle; if (!owned || owned.path !== companion || removeOwned(owned) !== 'removed') throw new Error('Subtitle replaced.'); } catch { warning = HISTORY_SUBTITLE_DELETE_WARNING; } }
     }
-    if (r.managed && !safe && this.identities.get(r.id)?.media) warning = HISTORY_FILE_CHANGED_WARNING;
-    if (preserveOnFailure && !deleted) return warning ? { deleted: false, removed: false, warning } : { deleted: false, removed: false };
+    if (!safe && deletePathIsMissing(r.filePath)) reason = 'missing';
+    else if (r.managed && !safe && this.identities.get(r.id)?.media) reason = 'replaced';
+    if (reason === 'replaced') warning = HISTORY_FILE_CHANGED_WARNING;
+    const report = { ...(reason ? { reason } : {}), ...(warning ? { warning } : {}) };
+    if (preserveOnFailure && !deleted) return { deleted: false, removed: false, ...report };
     this.records.splice(index, 1);
     this.thumbnails.remove(r.id);
     try { this.save(); } catch (error) { if (deleted) return { deleted: true, removed: true, historyWriteFailed: true, ...(warning ? { warning } : {}) }; throw error; }
-    return warning ? { deleted, removed: true, warning } : { deleted, removed: true };
+    return { deleted, removed: true, ...report };
   }
 }

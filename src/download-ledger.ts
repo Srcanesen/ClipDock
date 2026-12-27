@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { canonicalMediaPath } from './path-boundary';
 import { ManagedRoot } from './managed-root';
 import { AnchoredDir, captureFile, matchesStored, removeOwned, storedIdentity, verifyFile, type OwnedFile, type StoredIdentity } from './safe-fs';
-import { DownloadHistory, historySourceUrl, recordHistory, type HistoryInput, type HistoryRecord } from './history';
+import { DownloadHistory, deletePathIsMissing, historySourceUrl, recordHistory, type HistoryInput, type HistoryRecord } from './history';
 import type { HistoryThumbnailOptions } from './history-thumbnails';
 import { PendingArtifacts } from './pending-artifacts';
 import { ProviderJobCancelledError, ProviderJobRejectedError } from './provider-job';
 import type { createMediaPrep } from './media-prep';
 import type { TimelineAutomation } from './transfer';
-import type { HistoryDeleteResult, MediaProfile } from './shared';
-import { HISTORY_DELETE_FILE_WARNING, HISTORY_FILE_DELETED_MESSAGE } from './messages';
+import type { HistoryDeleteResult, MediaProfile, QueueDeleteResult } from './shared';
+import { HISTORY_DELETE_FILE_WARNING, HISTORY_FILE_DELETED_MESSAGE, MISSING_FILE_MESSAGE } from './messages';
 
 export type Card = Readonly<{ path: string; profile?: string; automation?: TimelineAutomation; historyId?: string; trustedRoot?: ManagedRoot; passive?: boolean; subtitlePath?: string; ownerPath?: string; ownedMedia?: OwnedFile; ownedSubtitle?: OwnedFile }>;
 
@@ -255,16 +255,27 @@ export class DownloadLedger {
     }
     return count;
   }
-  deleteCard(cardId: unknown): { deleted: boolean; message: string } {
+  deleteCard(cardId: unknown): QueueDeleteResult {
     const card = this.resolve(cardId);
-    if (typeof cardId !== 'string' || !card) return { deleted: false, message: "File wasn't deleted because its History entry is missing. It is still in Downloads." };
+    if (typeof cardId !== 'string' || !card) {
+      const registered = typeof cardId === 'string' ? this.cards.get(cardId) : undefined;
+      if (registered && deletePathIsMissing(registered.path)) return { deleted: false, reason: 'missing', message: MISSING_FILE_MESSAGE };
+      return { deleted: false, message: "File wasn't deleted because its History entry is missing. It is still in Downloads." };
+    }
     try {
       const recorded = !card.ownerPath && card.historyId && this.history.get(card.historyId);
       const protectedPaths = this.protectedPaths(cardId, card.historyId ? this.historyCards.get(card.historyId) : undefined);
       const result = recorded && card.historyId
         ? this.history.delete(card.historyId, protectedPaths, (this.mediaPathsInUse?.() ?? this.mediaInUse()), true)
         : this.history.deleteUnrecorded(card.path, card.trustedRoot, protectedPaths, { media: card.ownedMedia ?? null, subtitle: card.ownedSubtitle ?? null }, (this.mediaPathsInUse?.() ?? this.mediaInUse()), card.subtitlePath);
-      if (!result.deleted) return { deleted: false, message: result.warning ?? "File wasn't deleted safely. It is still in Downloads. Try again after other uses or active work finish." };
+      if (!result.deleted) {
+        if (result.reason === 'missing') return { deleted: false, reason: 'missing', message: MISSING_FILE_MESSAGE };
+        return {
+          deleted: false,
+          ...(result.reason ? { reason: result.reason } : {}),
+          message: result.warning ?? "File wasn't deleted safely. It is still in Downloads. Try again after other uses or active work finish.",
+        };
+      }
       this.cards.delete(cardId);
       if (card.historyId && !card.ownerPath) this.unbind(card.historyId);
       for (const [id, companion] of this.cards) if (companion.ownerPath === card.path) this.cards.delete(id);

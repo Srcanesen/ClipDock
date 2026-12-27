@@ -20,7 +20,8 @@ export { PLUGIN_ID, DOWNLOAD_INTENTS, MEDIA_PROFILES, DIST_REQUIRED_FILES, REQUI
 export type HistoryPreparationProgress = { id: string; percent: number | null };
 export type HistoryPreparationResult = { cancelled: true } | { cancelled: false; profile: Exclude<MediaProfile, 'original'>; originalKept?: true };
 /** History deletion also invalidates any session cards bound to the removed record. */
-export type HistoryDeleteResult = { deleted: boolean; removed: boolean; historyWriteFailed?: true; warning?: string; removedCardIds?: string[] };
+export type DeleteFileReason = 'missing' | 'replaced';
+export type HistoryDeleteResult = { deleted: boolean; removed: boolean; reason?: DeleteFileReason; historyWriteFailed?: true; warning?: string; removedCardIds?: string[] };
 
 /** Result of selecting a local file. The absolute path NEVER crosses IPC: only a cardId. */
 export type SelectFileResult = { canceled: true } | { canceled: false; cardId: string; fileName: string };
@@ -55,7 +56,7 @@ export type PinterestSearchItem = { id: string; title: string; creator: string |
 export type PinterestSearchPage = { query: string; page: number; pageSize: 10; results: PinterestSearchItem[]; hasPrevious: boolean; hasNext: boolean; totalResults: number; pageCount: number; thumbnailDiagnostic?: { failed: number; total: number; reason: string; node: string } };
 export type SocialMetadata = { id: string; platform: SocialPlatform; source: string; title: string; duration: number | null; channel: string | null; thumbnailDataUrl: string | null; heights: number[]; formatSummary: string[] };
 export type DownloadArtifact = { cardId: string; fileName: string; quality?: string };
-export type QueueDeleteResult = { deleted: boolean; message: string };
+export type QueueDeleteResult = { deleted: boolean; message: string; reason?: DeleteFileReason };
 export type YoutubeChapter = { start: number; end: number; title: string };
 export type SubtitleCue = { start: number; end: number; text: string };
 export type YoutubeMetadata = { id: string; title: string; duration: number | null; channel: string | null; thumbnailUrl: string | null; heights: number[]; formatSummary: string[]; chapters: YoutubeChapter[] };

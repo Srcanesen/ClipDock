@@ -117,7 +117,7 @@ test('after a restart unchanged media and subtitle companion are deleted', t => 
 test('after a restart replaced media is kept and only the History entry goes', t => {
   const f = restartFixture(t); replace(f.media);
   const { ledger } = f.restart();
-  assert.deepEqual(ledger.deleteHistory(f.id), { deleted: false, removed: true, warning: PRESERVED, removedCardIds: [] });
+  assert.deepEqual(ledger.deleteHistory(f.id), { deleted: false, removed: true, reason: 'replaced', warning: PRESERVED, removedCardIds: [] });
   assert.equal(fs.readFileSync(f.media, 'utf8'), 'USER REPLACEMENT');
   assert.equal(fs.readFileSync(f.subtitle, 'utf8'), 'original subtitle');
   assert.deepEqual(ledger.listHistory(), []);
@@ -151,7 +151,7 @@ test('a record written by 0.4.0 lists and reuses as before, never gains an ident
   assert.equal(listed.subtitle.available, true);
   assert.equal(ledger.reuseHistory(f.id).fileName, 'first.mp4');
   assert.equal('identity' in f.stored()[0], false);
-  assert.deepEqual(ledger.deleteCard(listed.cardId), { deleted: false, message: PRESERVED });
+  assert.deepEqual(ledger.deleteCard(listed.cardId), { deleted: false, reason: 'replaced', message: PRESERVED });
   const result = f.restart().ledger.deleteHistory(f.id);
   assert.equal(result.deleted, false);
   assert.equal(result.removed, true);
@@ -265,7 +265,7 @@ for (const origin of ['recorded', 'relinked']) {
       history.setManagedRoot(ManagedRoot.capture(folder));
       const result = ledger.deleteHistory(id);
       if (state === 'replaced') {
-        assert.deepEqual(result, { deleted: false, removed: true, warning: PRESERVED, removedCardIds: [] });
+        assert.deepEqual(result, { deleted: false, removed: true, reason: 'replaced', warning: PRESERVED, removedCardIds: [] });
         assert.equal(fs.readFileSync(f.media, 'utf8'), 'USER REPLACEMENT');
         assert.equal(fs.readFileSync(f.subtitle, 'utf8'), 'USER REPLACEMENT');
       } else {
@@ -285,6 +285,6 @@ test('a direct-compatible retry on a replaced file grants its new record no righ
   const added = history.replacePreparedArtifact(f.id, { filePath: f.media, profile: 'fast' });
   assert.equal(added.originalKept, true);
   assert.equal(history.delete(f.id, []).removed, true);
-  assert.deepEqual(history.delete(added.id, []), { deleted: false, removed: true, warning: PRESERVED });
+  assert.deepEqual(history.delete(added.id, []), { deleted: false, removed: true, reason: 'replaced', warning: PRESERVED });
   assert.equal(fs.readFileSync(f.media, 'utf8'), 'USER REPLACEMENT');
 });

@@ -696,6 +696,7 @@ export class YtdlpWorker {
     const knownDuration = 'videoId' in valid ? this.metadataStore.youtube.get(valid.videoId)?.duration : this.metadataStore.social.get(valid.url)?.metadata.duration;
     // Full input duration bounds section cutting and audio conversion as well.
     let mediaSeconds = knownDuration ?? 3600;
+    let downloadDuration: number | undefined;
     const stallMs = () => Math.max(10 * 60 * 1000, mediaSeconds * (selection || options.mediaMode === 'audio' ? 4000 : 500));
     let output: string | null = null;
     let failureDetail = '';
@@ -743,6 +744,7 @@ export class YtdlpWorker {
       const runDownload = (loaded: boolean, m3u8 = false) => {
         const attempt = ++attemptNumber;
         postprocessing = false;
+        downloadDuration = undefined;
         const sort = m3u8 ? m3u8Sort : formatSort;
         return this.begin([...BASE, '--quiet', '--progress', '--progress-delta', '0.25', '--newline', '--progress-template', 'download:C|%(progress.status)s|%(progress._percent).1f|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.speed)s|%(progress.eta)s|%(info.format_id)s', '--progress-template', 'postprocess:Q|%(progress.status)s', '--print', 'before_dl:S|%(format_id)s|%(requested_formats.:.filesize)l|%(filesize,filesize_approx)s|%(duration)s', '--print', 'after_move:P|%(filepath)s', ...(m3u8 && options.mediaMode === 'video' ? ['--print', 'before_dl:H|%(height)s'] : []), '--no-overwrites', '--windows-filenames', '--ffmpeg-location', literalPath(ffmpegPath, this.platform), ...(selection ? ['--download-sections', `*${selection.start.toFixed(3)}-${selection.end.toFixed(3)}`, '--force-keyframes-at-cuts'] : []), ...(combinedSubtitles ? ['--write-subs', '--write-auto-subs', '--sub-langs', subtitleLanguage, '--sub-format', 'srt/vtt', '--ignore-errors'] : []), ...conversion, '-f', selectedFormat, ...sort, '-o', literalPath(join(jobDir.replace(/%/g, '%%'), selection ? `%(title).120B [%(id)s] [${selection.label.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 50)}].%(ext)s` : '%(title).150B [%(id)s].%(ext)s'), this.platform, true), ...(loaded ? ['--load-info-json', literalPath(infoPath, this.platform)] : [valid.url])], { jobDir, kind: 'download', emit, jobId, stallMs, maxBytes: () => postprocessing ? null : MAX_MEDIA_BYTES }, (line) => {
           if (line.startsWith('Q|')) { postprocessing = true; emitAttempt(attempt, {jobId, state: 'processing', percent: null, message: CONVERTING_MESSAGE}); return; }
@@ -755,7 +757,10 @@ export class YtdlpWorker {
           if (fields[0] === 'S' && fields.length >= 4) {
             if (attempt === 1) firstFormatId = fields[1].trim() || null;
             const duration = Number(fields[4]);
-            if (Number.isFinite(duration) && duration > 0) mediaSeconds = duration;
+            if (Number.isFinite(duration) && duration > 0) {
+              mediaSeconds = duration;
+              downloadDuration = duration;
+            }
             streams = fields[1].trim().split('+').filter(Boolean);
             const sizes = (streams.length > 1 ? fields[2].split(',') : [fields[3]]).map(size => Number(size.trim()));
             weights = sizes.length === streams.length && sizes.every(size => Number.isFinite(size) && size > 0) ? sizes : streams.map(() => 1);
@@ -833,8 +838,14 @@ export class YtdlpWorker {
         const [numerator, denominator] = (video?.avg_frame_rate ?? '').split('/').map(Number);
         const fps = numerator / denominator;
         const tolerance = Number.isFinite(fps) && fps > 0 ? Math.max(0.02, 2 / fps) : 0.05;
-        const duration = Number(media.format?.duration);
-        if (!Number.isFinite(duration) || Math.abs(duration - (selection.end - selection.start)) > tolerance || (video?.start_time !== undefined && Math.abs(Number(video.start_time)) > tolerance)) throw new Error(TRIMMED_CLIP_MISMATCH_MESSAGE);
+        const expected = selection.end - selection.start;
+        const shortfall = expected - mediaDuration;
+        const sourceDuration = downloadDuration ?? knownDuration;
+        // Whole-second YouTube metadata can overstate the source by up to one second.
+        // Relax only the lower bound at that endpoint, and reject half-length output.
+        const roundedEnd = 'videoId' in valid && Number.isInteger(sourceDuration) && selection.end === sourceDuration;
+        const roundedEndMatch = roundedEnd && shortfall > 0 && shortfall <= 1 + tolerance && mediaDuration > expected / 2;
+        if ((!roundedEndMatch && Math.abs(shortfall) > tolerance) || (video?.start_time !== undefined && Math.abs(Number(video.start_time)) > tolerance)) throw new Error(TRIMMED_CLIP_MISMATCH_MESSAGE);
       }
       let subtitlePath: string | undefined;
       const subtitlePreserved: string[] = [];

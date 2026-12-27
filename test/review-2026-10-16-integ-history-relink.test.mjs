@@ -43,7 +43,7 @@ test('transaction reloads and relinking another record never admit restored medi
   fs.writeFileSync(media, 'restored a'); fs.writeFileSync(other, 'restored b');
   assert.equal(history.reuse(b.id).record.available, true);
   assert.equal(history.relink(a.id, media).available, true);
-  assert.deepEqual(history.delete(b.id, [], false, true), {deleted: false, removed: false, warning: 'The file changed or was replaced, so it was kept.'});
+  assert.deepEqual(history.delete(b.id, [], false, true), {deleted: false, removed: false, reason: 'replaced', warning: 'The file changed or was replaced, so it was kept.'});
   assert.equal(fs.readFileSync(other, 'utf8'), 'restored b');
   assert.deepEqual(history.delete(a.id, [], false, true), {deleted: true, removed: true});
 });

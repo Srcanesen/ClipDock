@@ -270,7 +270,7 @@ test('M33: Downloads delete confirmation names the file', async () => {
 
 test('M34: a delete that finds the file missing marks the row and drops actions that need the file', async () => {
   const h = createHarness(); await h.fireReady();
-  h.api.queueDelete = async () => ({ deleted: false, message: 'The file is no longer available. It remains in the queue.' });
+  h.api.queueDelete = async () => ({ deleted: false, reason: 'missing', message: 'Delete found no file.' });
   h.window.confirm = () => true;
   queue(h, 'aaaaaaaaaaa');
   h.downloads[0].resolve({ cardId: 'card-1', fileName: 'clip.mp4' }); await h.flush();
