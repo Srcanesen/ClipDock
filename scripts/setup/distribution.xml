@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Template: scripts/package-installers.mjs fills in the @...@ parts. -->
+<installer-gui-script minSpecVersion="2">
+  <title>ClipDock</title>
+  <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+  <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+  <background file="icon.png" alignment="bottomleft" scaling="none"/>
+  <background-darkAqua file="icon.png" alignment="bottomleft" scaling="none"/>
+  <welcome file="welcome.html" mime-type="text/html"/>
+  <conclusion file="conclusion.html" mime-type="text/html"/>
+  <installation-check script="check()"/>
+  <volume-check><allowed-os-versions><os-version min="12.3"/></allowed-os-versions></volume-check>
+  <!-- An early answer for the common cases. setup.sh decides again, with every rule. -->
+  <script><![CDATA[
+    var messages = @MESSAGES@;
+    function stop(code) {
+      my.result.type = 'Fatal';
+      my.result.title = 'ClipDock cannot be installed yet';
+      my.result.message = messages[code];
+      return false;
+    }
+    function check() {
+      if (system.compareVersions(system.version.ProductVersion, '12.3') < 0) return stop(18);
+      var running = system.applications.fromIdentifier('com.blackmagic-design.DaVinciResolve');
+      if (running && running.length !== 0) return stop(10);
+      if (!system.files.fileExistsAtPath('/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Workflow Integrations/Examples/SamplePlugin/WorkflowIntegration.node')) return stop(11);
+      return true;
+    }
+  ]]></script>
+  <choices-outline><line choice="clipdock"/></choices-outline>
+  <choice id="clipdock" title="ClipDock"><pkg-ref id="com.clipdock.app.setup"/></choice>
+  <pkg-ref id="com.clipdock.app.setup" version="@VERSION@" onConclusion="none">clipdock.pkg</pkg-ref>
+</installer-gui-script>

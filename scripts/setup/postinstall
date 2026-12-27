@@ -1,0 +1,43 @@
+#!/bin/sh
+# Runs setup.sh inside ClipDock-<version>.pkg. The macOS Installer shows only
+# "The installation failed" and a fixed last page, so the reason of a failure
+# and the missing helper tools go into a small window of our own.
+here=$(dirname "$0")
+user=$(stat -f %Su /dev/console)
+home=$(dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | sed 's/^NFSHomeDirectory: *//')
+
+# show <text> <button to copy with, or empty> <text to copy>
+show() {
+  if [ -n "${COMMAND_LINE_INSTALL:-}" ] || [ "$user" = root ]; then return; fi
+  launchctl asuser "$(id -u "$user")" sudo -u "$user" osascript - "$@" >/dev/null 2>&1 <<'EOF'
+on run {body, copyButton, copyText}
+  if copyButton is "" then
+    display dialog body with title "ClipDock" buttons {"OK"} default button "OK" with icon caution giving up after 300
+  else
+    display dialog body with title "ClipDock" buttons {copyButton, "OK"} default button "OK" with icon note giving up after 300
+    if button returned of result is copyButton then set the clipboard to copyText
+  end if
+end run
+EOF
+}
+
+if ! reason=$(sh "$here/setup.sh" install 2>&1); then
+  echo "$reason"
+  show "$(echo "$reason" | tail -n 1)" '' ''
+  exit 1
+fi
+echo "$reason"
+
+missing=$(sh "$here/setup.sh" tools /opt/homebrew/bin /usr/local/bin "$home/bin" "$home/.deno/bin" | tr '\n' ' ' | sed 's/ $//')
+if [ -n "$missing" ]; then
+  # In the background: the last page of the Installer must not wait for it,
+  # nor for the output it would hold open.
+  show "ClipDock is installed. These helper tools are missing: $missing.
+
+To add them, paste this line into Terminal:
+
+brew install $missing
+
+The line needs Homebrew (brew.sh). You do not need deno when you have Node.js 22 or newer." 'Copy the line' "brew install $missing" </dev/null >/dev/null 2>&1 &
+fi
+exit 0

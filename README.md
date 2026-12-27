@@ -51,7 +51,7 @@ available and shows the same state.
 
 - **DaVinci Resolve Studio.** Workflow Integrations do not run in the free edition.
   Tested on macOS with Resolve Studio 21 and on Windows 11 with Resolve Studio 21.2.
-- **Node.js 18+** to build and install the plugin.
+- **Node.js 18+** only to build and install from source. The installers and the zip do not need it.
 - **Deno 2.3+ or Node.js 22+** for yt-dlp's YouTube challenge solving.
   ClipDock skips older versions of these runtimes.
 - **yt-dlp, ffmpeg and ffprobe** for YouTube and social downloads and media preparation.
@@ -81,12 +81,45 @@ ClipDock looks on `PATH` and in common install locations. See
 
 ## Install
 
-### From the release zip
+### With the installer
+
+Download the installer for your system from the
+[latest release](https://github.com/Srcanesen/ClipDock/releases/latest). You need no
+terminal, no Node.js and no build step. Quit Resolve before you start; the same installer
+also updates an older ClipDock. Your downloads, settings, History and keys stay as they are.
+
+Both installers are unsigned, so macOS and Windows warn you the first time. Continue only
+if you downloaded the file from the release page above.
+
+**macOS 12.3 or newer:** `ClipDock-<version>.pkg` (on an older Mac, use the zip below)
+
+1. Double-click the file. macOS says that it cannot check the file. Close that message.
+2. Open **System Settings › Privacy & Security**, scroll down to **Security** and click
+   **Open Anyway**. The button stays there for about an hour after step 1.
+3. Confirm with **Open** or **Open Anyway** and your password, then follow the installer.
+
+**Windows:** `ClipDock-<version>-Setup.exe`
+
+1. Double-click the file. If **Windows protected your PC** appears, click **More info**,
+   then **Run anyway**.
+2. Allow the administrator prompt, then follow the installer.
+
+If Smart App Control is on in Windows 11, it can block unsigned installers and offers no
+**Run anyway**. Use the zip below in that case.
+
+The installer copies `WorkflowIntegration.node` from your own Resolve, checks every
+installed file and names the [helper tools](#requirements) that are missing; it does not
+install them. Restart Resolve afterwards.
+
+**Remove ClipDock:** on Windows, uninstall ClipDock in **Settings › Apps › Installed apps**.
+On macOS, quit Resolve and delete the `com.clipdock.app` folder in the
+[plugin folder](#plugin-folder). Your downloads and settings stay on both systems.
+
+### By hand, from the release zip
 
 Download `ClipDock-<version>.zip` from the
 [latest release](https://github.com/Srcanesen/ClipDock/releases/latest), unzip it and
-follow the `INSTALL.txt` inside. The zip holds the built plugin, so you need neither
-Node.js nor a build step: you copy the plugin folder and Resolve's own
+follow the `INSTALL.txt` inside: you copy the plugin folder and Resolve's own
 `WorkflowIntegration.node` into Resolve's plugin folder, then restart Resolve.
 On Windows, quit Resolve and open PowerShell as Administrator before following
 the copy steps. If the example native module path is missing, look in
@@ -130,6 +163,8 @@ the copy steps. If the example native module path is missing, look in
    ```
 
 5. Restart Resolve completely so it discovers the installed panel.
+
+### Plugin folder
 
 | OS | Plugin folder |
 |---|---|
