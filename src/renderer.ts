@@ -138,9 +138,18 @@ searchSession.subscribe((event) => {
   } else if (event.kind === 'clear-selection') {
     clearResultSelection();
   } else if (event.kind === 'direct-url') {
-    ($(event.provider === 'pinterest' ? 'pinterest-url' : 'youtube-url') as HTMLInputElement).value = event.url;
+    if (event.provider === 'pinterest') {
+      const pin = document.getElementById('pinterest-url') as HTMLInputElement | null;
+      if (pin) pin.value = event.url;
+    } else {
+      const legacy = document.getElementById('youtube-url') as HTMLInputElement | null;
+      if (legacy) legacy.value = event.url;
+      const search = document.getElementById('youtube-search-input') as HTMLInputElement | null;
+      if (search && routeSearchInput(search.value, 'youtube').kind !== 'search') search.value = event.url;
+    }
   } else if (event.kind === 'provider-leaving') {
     if (inspectorOpen) setInspectorOpen(false);
+    if (isStock(event.previous)) clearStockKeyFields(event.previous);
     writePreference('source', event.next);
   } else if (event.kind === 'provider-changed') {
     clearTransientSearchMessages();
@@ -163,18 +172,21 @@ searchSession.subscribe((event) => {
     setInspectorError(null);
     restoreBrowserState();
   } else if (event.kind === 'stock-setup-required') {
-    showYoutubeStatus(`Connect a ${stockLabel(event.source)} API key for this session.`);
-    openSettings();
-    const setup = $(`${event.source}-setup`) as HTMLDetailsElement;
-    if (!setup.open) { setup.open = true; ($(`${event.source}-api-key`) as HTMLInputElement).focus(); }
+    renderStartScreen();
+    const label = stockLabel(event.source);
+    const panel = document.getElementById('stock-key-setup');
+    if (panel) { panel.classList.remove('hidden'); panel.hidden = false; }
+    const inlineInput = document.getElementById('stock-key-input') as HTMLInputElement | null;
+    inlineInput?.focus?.();
+    setOptionalText('youtube-search-status', `Add a ${label} API key to search ${label}.`);
   } else if (event.kind === 'stock-key-clear') {
-    ($(`${event.source}-api-key`) as HTMLInputElement).value = '';
+    clearStockKeyFields(event.source);
   } else if (event.kind === 'stock-connection') {
     const conn = view.stockConnections[event.source];
     renderPexelsConnection(conn.status, conn.error, event.source);
   } else if (event.kind === 'stock-setup') {
     setPexelsSetupOpen(event.open, event.source);
-    if (event.focus === 'summary') ($(`${event.source}-setup-summary`) as HTMLElement).focus();
+    if (event.focus === 'summary' && currentSurface === 'settings') ($(`${event.source}-setup-summary`) as HTMLElement).focus();
   } else if (event.kind === 'metadata-start') {
     if (!inspectorOpen) openInspectorForSelection(false);
     const req = buildClipLoadRequest(event.provider, event.url);
@@ -571,6 +583,7 @@ function focusSurface(surface: Surface): void {
   heading.focus?.();
 }
 function setSurface(next: Surface, focus = true): void {
+  if (next !== currentSurface) clearStockKeyFields();
   if (next !== 'search') stopPreview();
   if (next === 'settings' && currentSurface !== 'settings') previousSurface = currentSurface;
   currentSurface = next;
@@ -713,6 +726,132 @@ function renderPexelsConnection(status: PexelsConnectionStatus | null, error = '
   ($(`${source}-connect-btn`) as HTMLButtonElement).disabled = conn.connecting || conn.connected;
   ($(`${source}-disconnect-btn`) as HTMLButtonElement).disabled = conn.connecting || !conn.connected;
   input.disabled = conn.connecting;
+  renderStartScreen();
+}
+function clearStockKeyFields(source?: StockProvider): void {
+  const sources: StockProvider[] = source ? [source] : ['pexels', 'pixabay'];
+  for (const item of sources) {
+    const field = document.getElementById(`${item}-api-key`) as HTMLInputElement | null;
+    if (field) field.value = '';
+  }
+  const inline = document.getElementById('stock-key-input') as HTMLInputElement | null;
+  if (inline) inline.value = '';
+}
+function renderStockInline(source: StockProvider = 'pexels'): void {
+  const panel = document.getElementById('stock-key-setup');
+  if (!panel) return;
+  const view = searchSession.view;
+  const activeStock = isStock(view.provider) && view.provider === source;
+  const conn = view.stockConnections[source];
+  const show = activeStock && !conn.connected;
+  const state = stockStatusView(conn.status, conn.connecting, conn.error);
+  const status = document.getElementById('stock-key-status');
+  if (status) { status.textContent = state.text; status.dataset.state = state.state; }
+  panel.classList.toggle('hidden', !show);
+  panel.hidden = !show;
+  if (!show) return;
+  const label = stockLabel(source);
+  setOptionalText('stock-key-why', `${label} needs a free API key to search its ${source === 'pixabay' ? 'videos' : 'photos and videos'} from ClipDock.`);
+  setOptionalText('stock-key-label', `${label} API key`);
+  setOptionalText('stock-key-link', `Get a free ${label} API key`);
+  const input = document.getElementById('stock-key-input') as HTMLInputElement | null;
+  if (input) { input.placeholder = `Paste your ${label} API key`; input.disabled = conn.connecting; }
+  const connect = document.getElementById('stock-key-connect-btn') as HTMLButtonElement | null;
+  if (connect) connect.disabled = conn.connecting || conn.connected;
+  panel.dataset.source = source;
+}
+function renderResolveDestinationCard(): void {
+  const projectEl = document.getElementById('resolve-card-project');
+  if (!projectEl) return;
+  const statusEl = document.getElementById('resolve-card-status');
+  const statusText = document.getElementById('resolve-card-status-text');
+  const help = document.getElementById('resolve-card-help');
+  const destination = document.getElementById('resolve-card-destination');
+  const phase = hostStatus?.phase ?? 'loading';
+  const connected = hostStatus?.bridge?.connected === true;
+  const projectName = hostStatus?.project.loaded ? (hostStatus.project.name?.trim() || 'Untitled project') : null;
+  const timelineName = hostStatus?.timeline.loaded ? (hostStatus.timeline.name?.trim() || 'Untitled timeline/comp') : null;
+  let state = 'checking';
+  let project = 'Project…';
+  let label = 'Checking Resolve connection…';
+  let helpText = '';
+  if (hostStatus && phase === 'ready' && connected && projectName && timelineName) {
+    state = 'ready'; project = projectName; label = `Connected · ${timelineName}`;
+  } else if (hostStatus && phase === 'no-timeline' && connected && projectName) {
+    state = 'no-timeline'; project = projectName; label = 'Connected · No timeline';
+    helpText = hostStatus.refreshHint || 'Open or create a timeline in Resolve, then click Retry.';
+  } else if (hostStatus && (phase === 'no-project' || (connected && !projectName))) {
+    // The top strip shows what to do for these two states; the card carries only state and target.
+    state = 'no-project'; project = 'No project open'; label = 'Connected · No project';
+  } else if (hostStatus) {
+    state = 'bridge-error'; project = 'Resolve not connected'; label = 'Not connected';
+  }
+  projectEl.textContent = project;
+  if (statusEl) statusEl.dataset.state = state;
+  if (statusText) statusText.textContent = label;
+  if (help) {
+    help.textContent = helpText;
+    help.classList.toggle('hidden', !helpText);
+    help.hidden = !helpText;
+  }
+  if (destination) {
+    const defaults = outputSession.defaults;
+    const bin = defaults.targetBin === 'clipdock' ? 'ClipDock bin' : 'Active Media Pool bin';
+    destination.textContent = defaults.intent === 'import' ? bin
+      : defaults.intent === 'end' ? 'End of active timeline'
+      : defaults.intent === 'playhead' ? 'Timeline at playhead'
+      : 'Save file only';
+  }
+}
+function renderStartScreen(): void {
+  if (!document.getElementById('search-start')) return;
+  const view = searchSession.view;
+  const source: StockProvider = view.provider === 'pixabay' ? 'pixabay' : 'pexels';
+  let title = 'Start with a search or link above.';
+  let lead = 'ClipDock downloads online media, converts it if needed, and drops it right into your Resolve project.';
+  let steps = [
+    ['Search or paste a video link', 'Use the box above for keywords or direct YouTube, Pinterest, Instagram, X, and Facebook links.'],
+    ['Trim & pick edit-ready formats', 'Preview clips, mark In/Out points, switch to Audio only, or convert to H.264 MP4 / ProRes 422 LT.'],
+    ['Send directly to Resolve', 'Click Add to Media Pool or append straight to your active timeline.'],
+  ];
+  let showSteps = true;
+  if (view.provider === 'pinterest') {
+    title = 'Search Pinterest or paste a Pin link.';
+    lead = 'Search Pinterest above, or load a public Pinterest Pin URL or pin.it link with the box above. ClipDock downloads it into your Resolve project.';
+    showSteps = false;
+  } else if (isStock(view.provider)) {
+    const label = stockLabel(source);
+    const connected = view.stockConnections[source].connected;
+    if (!connected) {
+      title = `Search ${label} with a free key.`;
+      lead = '';
+      showSteps = false;
+    } else {
+      title = `Search ${label} for free stock ${source === 'pixabay' ? 'videos.' : 'photos and videos.'}`;
+      lead = `Use the box above to search free ${label} clips, then send them straight to your Resolve project.`;
+      steps = [
+        [`Search ${label}`, `Type a keyword in the box above and press Search to browse free ${label} ${source === 'pixabay' ? 'videos' : 'photos and videos'}.`],
+        ['Pick a size or format', 'Choose the source size, keep the original, or convert to H.264 MP4 / ProRes 422 LT.'],
+        ['Send directly to Resolve', 'Click Add to Media Pool or append straight to your active timeline.'],
+      ];
+    }
+  } else if (view.provider === 'social') {
+    title = 'Paste a public video link above.';
+    lead = 'ClipDock loads one public Instagram reel or post, X status, or Facebook video and drops it right into your Resolve project.';
+    showSteps = false;
+  }
+  setOptionalText('search-start-title', title);
+  setOptionalText('search-start-lead', lead);
+  const leadEl = document.getElementById('search-start-lead');
+  if (leadEl) { leadEl.classList.toggle('hidden', !lead); leadEl.hidden = !lead; }
+  for (const [index, [heading, text]] of steps.entries()) {
+    setOptionalText(`search-start-step${index + 1}-title`, heading);
+    setOptionalText(`search-start-step${index + 1}-text`, text);
+  }
+  const stepsEl = document.getElementById('search-start-steps');
+  if (stepsEl) { stepsEl.classList.toggle('hidden', !showSteps); stepsEl.hidden = !showSteps; }
+  renderStockInline(source);
+  renderResolveDestinationCard();
 }
 // Just-in-time disclosure: the credential details element is opened only when setup or
 // recovery is required, never persisted, and focus moves only from a failed search or a successful connect.
@@ -811,6 +950,7 @@ function refresh(): void {
     { const bridgeDot = document.getElementById('bridge-state'); if (bridgeDot) { const stateText = s.bridge.connected ? 'Connected' : 'Not connected'; bridgeDot.setAttribute('aria-label', stateText); bridgeDot.setAttribute('title', stateText); } const pill = document.querySelector('.bridge-pill') as HTMLElement | null; if (pill) { const projectText = s.project.loaded ? (s.project.name?.trim() || 'Untitled project') : 'No project open'; const timelineText = s.timeline.loaded ? (s.timeline.name?.trim() || 'Untitled timeline/comp') : (s.project.loaded ? 'No active timeline/comp' : 'No timeline'); const pillText = `${projectText} - ${timelineText}`; pill.setAttribute('aria-label', pillText); pill.setAttribute('title', pillText); } }
     if (Date.now() >= actionResultUntil) setText('message', s.message);
     setText('refresh-hint', s.refreshHint ?? ''); setText('last-updated', `Updated ${new Date().toLocaleTimeString()}`);
+    renderResolveDestinationCard();
     if (hostChanged) { if (queue.length) renderQueue(); else updateControls(); renderPlacementWarning(); renderCommonOutputControls(); refreshHistoryHostState(); }
   }).catch((err) => { if (statusSession.accepts(flight)) { setText('message', `Renderer call failed: ${(err as Error).message}`); if (bannerRetryBusy) setBannerFeedback('Still not connected.'); } }).finally(() => {
     if (!statusSession.holds(flight)) return;
@@ -1026,7 +1166,7 @@ function renderCommonOutputControls(): void {
   const setValue = (id: string, value: string): void => { const control = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null; if (control) control.value = value; };
   setValue('common-profile', outputSession.defaults.profile); setValue('common-quality', outputSession.defaults.quality); setValue('common-media-mode', outputSession.defaults.mediaMode); setValue('common-audio-format', outputSession.defaults.audioFormat); setValue('common-intent', outputSession.defaults.intent); setValue('common-target-bin', outputSession.defaults.targetBin); setValue('common-subtitle-language', outputSession.defaults.subtitleLanguage);
   const subtitles = document.getElementById('common-subtitles') as HTMLInputElement | null; if (subtitles) subtitles.checked = outputSession.defaults.subtitles;
-  const audio = outputSession.defaults.mediaMode === 'audio'; document.getElementById('common-audio-format')?.classList.toggle('hidden', !audio); document.getElementById('common-audio-format-label')?.classList.toggle('hidden', !audio); document.getElementById('common-profile-label')?.classList.toggle('hidden', audio); document.getElementById('common-quality-label')?.classList.toggle('hidden', audio); const language = document.getElementById('common-subtitle-language') as HTMLSelectElement | null; if (language) language.disabled = !outputSession.defaults.subtitles; document.getElementById('common-subtitle-language-label')?.classList.toggle('hidden', !outputSession.defaults.subtitles); renderCommonOutputSummary();
+  const audio = outputSession.defaults.mediaMode === 'audio'; document.getElementById('common-audio-format')?.classList.toggle('hidden', !audio); document.getElementById('common-audio-format-label')?.classList.toggle('hidden', !audio); document.getElementById('common-profile-label')?.classList.toggle('hidden', audio); document.getElementById('common-quality-label')?.classList.toggle('hidden', audio); const language = document.getElementById('common-subtitle-language') as HTMLSelectElement | null; if (language) language.disabled = !outputSession.defaults.subtitles; document.getElementById('common-subtitle-language-label')?.classList.toggle('hidden', !outputSession.defaults.subtitles); renderCommonOutputSummary(); renderResolveDestinationCard();
 }
 function updateCommonQualityOptions(values: string[]): void {
   const select = document.getElementById('common-quality') as HTMLSelectElement | null;
@@ -1049,7 +1189,7 @@ function renderSearchState(): void {
   const name = providerLabel(view.provider);
   const query = (page?.query ?? (document.getElementById('youtube-search-input') as HTMLInputElement | null)?.value ?? '').trim();
   let title = 'Nothing on the sheet yet.';
-  let hint = view.provider === 'pixabay' ? (view.stockConnections.pixabay.connected ? 'Search free Pixabay stock videos, free to use.' : 'Connect a free Pixabay API key in Settings, then search.') : view.provider === 'pexels' ? (view.stockConnections.pexels.connected ? 'Search free Pexels stock: videos and photos, free to use.' : 'Connect a free Pexels API key in Settings, then search.') : view.provider === 'pinterest' ? 'Search Pinterest, or paste a Pin link into the search box.' : 'Search YouTube, or paste a link to a single video.';
+  let hint = view.provider === 'pixabay' ? (view.stockConnections.pixabay.connected ? 'Search free Pixabay stock videos, free to use.' : 'Add a Pixabay API key to search Pixabay.') : view.provider === 'pexels' ? (view.stockConnections.pexels.connected ? 'Search free Pexels stock: videos and photos, free to use.' : 'Add a Pexels API key to search Pexels.') : view.provider === 'pinterest' ? 'Search Pinterest, or paste a Pin link into the search box.' : 'Search YouTube, or paste a link to a single video.';
   if (state === 'empty') { title = `No frames for “${query}” on ${name}.`; hint = 'Try fewer words, or look on another source.'; }
   if (state === 'error' || state === 'hint') {
     if (view.searchValidation) {
@@ -1063,6 +1203,7 @@ function renderSearchState(): void {
   setOptionalText('search-empty-title', title); setOptionalText('search-empty-hint', hint);
   const pageCount = page && 'pageCount' in page ? (page as { pageCount: number }).pageCount : 0;
   setOptionalText('search-page-label', page ? `Page ${page.page}${pageCount ? ` of ${pageCount}` : ''}` : '');
+  renderStartScreen();
 }
 function setSearchBusy(busy: boolean): void {
   if (busy) stopPreview();
@@ -1901,8 +2042,9 @@ function openStockCard(key: string, event: Event): void {
   const current = searchSession.result(key) as PexelsAsset | undefined;
   if (!current || searchSession.view.searchBusy) return;
   outputSession.select({ key, resultId: String(current.id), thumbnailDataUrl: current.thumbnailUrl });
-  ($('youtube-url') as HTMLInputElement).value = '';
-  searchSession.setLinkInput('youtube', '');
+  const legacy = document.getElementById('youtube-url') as HTMLInputElement | null;
+  if (legacy) legacy.value = '';
+  searchSession.clearYoutubeLink();
   openInspectorForSelection((event as MouseEvent).detail === 0);
   applyDetailOutput(); renderPexelsSearchResults();
   void loadPexels(current.id);
@@ -1911,7 +2053,8 @@ function openYoutubeCard(key: string, event: Event): void {
   const current = searchSession.result(key) as YoutubeSearchItem | undefined;
   if (!current || searchSession.view.searchBusy) return;
   outputSession.select({ key, resultId: current.id, thumbnailDataUrl: current.thumbnailUrl });
-  ($('youtube-url') as HTMLInputElement).value = current.url;
+  const legacy = document.getElementById('youtube-url') as HTMLInputElement | null;
+  if (legacy) legacy.value = current.url;
   searchSession.setLinkInput('youtube', current.url);
   openInspectorForSelection((event as MouseEvent).detail === 0);
   applyDetailOutput(); renderSearchResults();
@@ -2050,7 +2193,7 @@ function renderStockSearchStatus(): void {
       : page.results.length
         ? `${prefix}${label} ${view.stockKind}s · page ${page.page}`
         : `${prefix}No ${label} results found.`
-    : `Connect ${label} and search.`;
+    : view.stockConnections[source].connected ? `Search ${label} to find clips.` : `Add a ${label} API key to search ${label}.`;
   setText('youtube-search-status', status);
 }
 function renderSearchQueryContext(): void {
@@ -2555,7 +2698,7 @@ function wireMetadataPrefetch(row: HTMLElement, keyOrUrl: string): void {
   row.addEventListener('focusin', start); row.addEventListener('focusout', cancel);
 }
 
-function loadYoutube(url = ($('youtube-url') as HTMLInputElement).value): Promise<void> {
+function loadYoutube(url = (document.getElementById('youtube-url') as HTMLInputElement | null)?.value ?? ''): Promise<void> {
   const route = routeSearchInput(url, 'youtube');
   if (route.kind === 'youtube-url') return searchSession.loadYoutubeLink(route.url);
   if (route.kind === 'message') {
@@ -3028,7 +3171,6 @@ function paintProviderChrome(next: Provider): void {
   $('pexels-kind-switch').classList.toggle('hidden', next !== 'pexels');
   $('stock-source-switch').classList.toggle('hidden', !isStock(next));
   for (const source of ['pexels', 'pixabay'] as const) $(`stock-source-${source}`).setAttribute('aria-pressed', String(next === source));
-  $('youtube-paste-url').classList.toggle('hidden', next !== 'youtube');
   $('social-url-panel').classList.toggle('hidden', next !== 'social');
   document.getElementById('pinterest-url-panel')?.classList.toggle('hidden', next !== 'pinterest');
   $('youtube-search-form').classList.toggle('hidden', next === 'social');
@@ -3037,7 +3179,7 @@ function paintProviderChrome(next: Provider): void {
   $('pexels-credit').classList.toggle('hidden', !isStock(next));
   // Pixabay requires naming the result source wherever results are shown.
   if (isStock(next)) { setOptionalText('stock-credit-lead', next === 'pixabay' ? 'Results from' : 'Media provided by'); setOptionalText('pexels-link', stockLabel(next)); }
-  ($('youtube-search-input') as HTMLInputElement).placeholder = isStock(next) ? `Search ${stockLabel(next)}` : next === 'pinterest' ? 'Search Pinterest or paste a Pin URL' : 'Search permitted sources';
+  ($('youtube-search-input') as HTMLInputElement).placeholder = isStock(next) ? `Search ${stockLabel(next)}` : next === 'pinterest' ? 'Search Pinterest or paste a Pin link' : next === 'social' ? 'Paste an Instagram, X or Facebook link' : 'Search YouTube or paste a video link';
   $('metadata-verified').textContent = isStock(next) ? stockLabel(next) : next === 'social' ? 'Social' : next === 'pinterest' ? 'Pinterest' : 'Verified metadata';
 }
 function setProvider(next: Provider): void {
@@ -3051,9 +3193,18 @@ function setProvider(next: Provider): void {
 function setPexelsKind(next: PexelsKind): void {
   searchSession.setPexelsKind(next, ($('youtube-search-input') as HTMLInputElement).value);
 }
-async function connectPexels(source: StockProvider = 'pexels'): Promise<void> {
-  const input = $(`${source}-api-key`) as HTMLInputElement; const key = input.value;
-  await searchSession.connectStock(source, key);
+async function connectPexels(source: StockProvider = 'pexels', inline = false): Promise<void> {
+  const input = (inline ? document.getElementById('stock-key-input') : document.getElementById(`${source}-api-key`)) as HTMLInputElement | null;
+  if (!input) return;
+  const key = input.value;
+  const connected = await searchSession.connectStock(source, key);
+  if (!connected) { input.focus?.(); return; }
+  const searchSurface = document.getElementById('search-surface') as HTMLElement | null;
+  const searchInput = document.getElementById('youtube-search-input') as HTMLInputElement | null;
+  const onSearchPage = currentSurface === 'search' && !searchSurface?.hidden;
+  if (!onSearchPage || !searchInput) return;
+  if (searchInput.value.trim().length > 0) submitSourceSearch();
+  searchInput.focus?.();
 }
 async function disconnectPexels(source: StockProvider = 'pexels'): Promise<void> {
   const disconnectBtn = document.getElementById(`${source}-disconnect-btn`) as HTMLButtonElement | null;
@@ -3468,7 +3619,7 @@ window.addEventListener('DOMContentLoaded', () => {
     setText('project-name', 'No project open', false); setText('timeline-name', 'No timeline', false);
     setText('message', hostStatus.message); setText('refresh-hint', hostStatus.refreshHint ?? '');
     updateControls();
-    renderPlacementWarning(); renderCommonOutputControls();
+    renderPlacementWarning(); renderCommonOutputControls(); renderResolveDestinationCard();
     if (queue.length) renderQueue();
     refreshHistoryHostState();
     scheduleHostRefresh();
@@ -3476,7 +3627,9 @@ window.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('focus', scheduleHostRefresh);
   document.addEventListener?.('visibilitychange', onHostVisibilityChange);
   if (document.visibilityState === 'visible') startHostPolling();
+  window.addEventListener('pagehide', () => clearStockKeyFields());
   window.addEventListener('beforeunload', () => {
+    clearStockKeyFields();
     searchSession.dispose(); unsubscribeHistoryPreparation(); unsubscribeYoutubeSearch(); unsubscribeResolveQuit(); unsubscribeYoutubePreview();
     window.removeEventListener('focus', scheduleHostRefresh);
     document.removeEventListener?.('visibilitychange', onHostVisibilityChange);
@@ -3512,7 +3665,20 @@ window.addEventListener('DOMContentLoaded', () => {
   document.addEventListener?.('pointerdown', (event) => { if (openHistoryMenu && event.target instanceof Node && !openHistoryMenu.contains(event.target) && event.target !== historyMenuTrigger) closeHistoryActions(); });
   document.addEventListener?.('pointerdown', (event) => { const common = document.getElementById('common-output') as HTMLDetailsElement | null; if (common?.open && event.target instanceof Node && !common.contains(event.target)) common.open = false; });
   ($('youtube-search-input') as HTMLInputElement).addEventListener('input', () => {
-    searchSession.setQuery(($('youtube-search-input') as HTMLInputElement).value);
+    const input = $('youtube-search-input') as HTMLInputElement;
+    const value = input.value;
+    searchSession.setQuery(value);
+    const route = routeSearchInput(value, 'youtube');
+    if (searchSession.view.provider === 'youtube' && (route.kind !== 'search' || value.trim() === '')) {
+      searchSession.setLinkInput('youtube', value);
+      clearResultSelection();
+      updateControls();
+      if (searchSession.view.linkEdited) {
+        showYoutubeStatus('Press Search to use this link.');
+        setText('youtube-search-status', 'Press Search to use this link.');
+      }
+      return;
+    }
     renderSearchState();
     renderSearchQueryContext();
   });
@@ -3552,15 +3718,18 @@ window.addEventListener('DOMContentLoaded', () => {
     if (next !== current) { event.preventDefault(); rows[next].focus(); }
   });
   $('youtube-search-prev').addEventListener('click', () => searchPageRelative(-1)); $('youtube-search-next').addEventListener('click', () => searchPageRelative(1));
-  $('load-youtube-btn').addEventListener('click', () => { clearResultSelection(); void loadYoutube(); });
+  document.getElementById('load-youtube-btn')?.addEventListener('click', () => { clearResultSelection(); void loadYoutube(); });
   document.getElementById('load-pinterest-btn')?.addEventListener('click', () => { clearResultSelection(); void loadPinterest(); });
-  $('youtube-url').addEventListener('input', () => onLinkInput('youtube'));
+  document.getElementById('youtube-url')?.addEventListener('input', () => onLinkInput('youtube'));
   document.getElementById('pinterest-url')?.addEventListener('input', () => onLinkInput('pinterest'));
-  clickButtonOnPlainEnter('youtube-url', 'load-youtube-btn');
+  if (document.getElementById('youtube-url') && document.getElementById('load-youtube-btn')) clickButtonOnPlainEnter('youtube-url', 'load-youtube-btn');
   clickButtonOnPlainEnter('social-url', 'load-social-btn');
   if (document.getElementById('pinterest-url') && document.getElementById('load-pinterest-btn')) clickButtonOnPlainEnter('pinterest-url', 'load-pinterest-btn');
   clickButtonOnPlainEnter('pexels-api-key', 'pexels-connect-btn');
   clickButtonOnPlainEnter('pixabay-api-key', 'pixabay-connect-btn');
+  clickButtonOnPlainEnter('stock-key-input', 'stock-key-connect-btn');
+  document.getElementById('stock-key-connect-btn')?.addEventListener('click', () => { const source: StockProvider = searchSession.view.provider === 'pixabay' ? 'pixabay' : 'pexels'; void connectPexels(source, true); });
+  document.getElementById('stock-key-link')?.addEventListener('click', () => { const source: StockProvider = searchSession.view.provider === 'pixabay' ? 'pixabay' : 'pexels'; void stockApi(source).open(stockApi(source).keyPage); });
   document.getElementById('search-subtitles-btn')?.addEventListener('click', () => { void searchSubtitles(); });
   document.getElementById('subtitle-search-query')?.addEventListener('input', () => { outputSession.setCueFilter((document.getElementById('subtitle-search-query') as HTMLInputElement | null)?.value ?? ''); renderSubtitleCues(); });
   document.getElementById('range-full-btn')?.addEventListener('click', () => { outputSession.clearRange(); applyDetailOutput(); renderSelectionToolbar(); });

@@ -30,8 +30,8 @@ ClipDock runs as a Workflow Integration panel inside DaVinci Resolve Studio.
 | Source | What you get | Needs |
 |---|---|---|
 | YouTube | Search and single-video links; full clips, ranges, audio and subtitles | yt-dlp, ffmpeg, ffprobe and a supported JavaScript runtime |
-| Pexels | Search stock photos and videos | A free [Pexels API key](https://www.pexels.com/api/); saved in macOS Keychain |
-| Pixabay | Search stock videos (no photos) | A free [Pixabay API key](https://pixabay.com/api/docs/); saved in macOS Keychain |
+| Pexels | Search stock photos and videos | A free [Pexels API key](https://www.pexels.com/api/); paste it on the Search page or in Settings; saved in macOS Keychain |
+| Pixabay | Search stock videos (no photos) | A free [Pixabay API key](https://pixabay.com/api/docs/); paste it on the Search page or in Settings; saved in macOS Keychain |
 | Pinterest | Search or public Pin links; images, videos and carousel items | gallery-dl 1.28+; videos also need the yt-dlp Python module and ffmpeg |
 | Instagram / X / Facebook | Public video links | yt-dlp, ffmpeg and ffprobe |
 
@@ -40,7 +40,12 @@ Social sources accept links; they do not have search in ClipDock.
 Pexels and Pixabay share the **Stock** tab; switch between them with its source toggle.
 
 **Pixabay key:** while logged in to Pixabay, open the [API docs](https://pixabay.com/api/docs/);
-your key appears under **Parameters → `key`**. Paste it in ClipDock **Settings**.
+your key appears under **Parameters → `key`**. Paste it in the key panel on the **Search** page
+under **Stock**, or in ClipDock **Settings**.
+
+Enabling the key on the Search page connects the source in place: the search you already typed
+runs, and an empty search moves focus to the search box. The **Settings** connection section stays
+available and shows the same state.
 
 ## Requirements
 
@@ -139,7 +144,10 @@ and is not included in this repository.
 
 1. Open a project and timeline in Resolve Studio.
 2. Open **Workspace › Workflow Integrations › ClipDock**.
-3. Search a source or paste a supported public link, then select the media.
+3. Search a source or paste a supported public link. The Search box takes YouTube videos and
+   supported YouTube, Pinterest and social links; Pinterest and Social also keep their own link
+   boxes. On the first screen, the destination card shows the open Resolve project, timeline and
+   current default target.
 4. For YouTube, set an In/Out range if needed. Choose quality and a video profile
    where available; YouTube also offers audio-only downloads and subtitles.
 5. Click **Add to Media Pool** to import into the active bin, or choose **At playhead**,
@@ -163,8 +171,9 @@ Completed files appear in the panel and can be reused from **History**.
   or Node.js 22+ is discoverable. Use `CLIPDOCK_DENO_PATH` for a specific Deno executable.
 - **Pinterest reports gallery-dl missing** → Install gallery-dl 1.28+ or set
   `CLIPDOCK_GALLERYDL_PATH`. Only public Pins are supported.
-- **Pexels or Pixabay search is disconnected** → Enter a valid API key for that source in **Settings**.
-  If secure storage fails, check the connection message before trying again.
+- **Pexels or Pixabay search is disconnected** → Paste a valid API key for that source in the key
+  panel shown on the **Search** page, or in **Settings**. If secure storage fails, check the
+  connection message before trying again.
 
 ## Settings and files
 

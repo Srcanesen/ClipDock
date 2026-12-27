@@ -259,6 +259,29 @@ export function stockLabel(source: StockProvider): string {
   return source === 'pixabay' ? 'Pixabay' : 'Pexels';
 }
 
+// Keep the host's real cause, never the typed key, another credential or a raw path/stack.
+// The host separates no-response failures ("request failed.", "request timed out.") from
+// service answers ("request failed (500).", quota, invalid data, too large).
+function stockConnectFailureReason(source: StockProvider, key: string, error: unknown): string {
+  const label = stockLabel(source);
+  let raw = errorMessage(error).trim();
+  if (key) raw = raw.split(key).join('[redacted]');
+  const serviceError = `${label} couldn't complete the connection check. Try again later.`;
+  if (/rejected/i.test(raw)) return `${label} rejected the API key. Check the key and try again.`;
+  if (/valid[^.]*api key|api key[^.]*valid|\bempty\b/i.test(raw)) return `Enter a valid ${label} API key.`;
+  if (/could not save/i.test(raw)) return raw.replace(/[A-Za-z0-9_-]{20,}/g, '[redacted]').replace(/^Error:\s*/i, '');
+  if (/request failed\s*\(\d+\)|quota|rate limit|invalid api data|too large|request cancelled/i.test(raw)) return serviceError;
+  if (/timed? ?out|request failed\.?$|\bnetwork\b|failed to fetch|\bfetch\b|offline|unreachable|could not be reached/i.test(raw)) return `${label} could not be reached. Check your internet connection and try again.`;
+  return serviceError;
+}
+
+function stockConnectErrorMessage(source: StockProvider, reason: string, existingConnection: boolean): string {
+  const label = stockLabel(source);
+  const base = `Couldn't connect to ${label}: ${reason}`;
+  if (!existingConnection || /existing connection was kept/i.test(reason)) return base;
+  return `${base} Your existing connection was kept.`;
+}
+
 export function stockStatusView(
   status: PexelsConnectionStatus | null,
   connecting = false,
@@ -637,6 +660,12 @@ export class SearchSession {
     }
   }
 
+  clearYoutubeLink(): void {
+    this.#youtubeUrl = '';
+    this.#record('youtube').query = '';
+    this.#loadedLinks.delete('youtube');
+  }
+
   setProvider(next: Provider, snapshot?: { query?: string; socialUrl?: string; pinterestUrl?: string }): void {
     if (this.#provider === next) return;
     const previous = this.#provider;
@@ -712,6 +741,7 @@ export class SearchSession {
       return;
     }
     if (route.kind === 'youtube-url') {
+      record.query = route.url;
       this.#emit({ kind: 'clear-selection' });
       await this.loadYoutubeLink(route.url);
       return;
@@ -1079,34 +1109,43 @@ export class SearchSession {
     }
   }
 
-  async #retainStockConnection(source: StockProvider, error: string): Promise<void> {
+  async #retainStockConnection(source: StockProvider, error: string | ((connected: boolean) => string)): Promise<void> {
     let status: PexelsConnectionStatus | null = null;
     try {
       status = await this.#adapter.stockKeyStatus(source);
       this.#stockConnections[source].connected = status.connected;
     } catch {}
+    const connected = this.#stockConnections[source].connected;
+    const message = typeof error === 'function' ? error(connected) : error;
     this.#stockConnections[source] = {
       status,
-      connected: this.#stockConnections[source].connected,
+      connected,
       connecting: false,
-      error,
+      error: message,
     };
     this.#emit({ kind: 'stock-connection', source });
-    if (error) this.#emit({ kind: 'stock-setup', source, open: true });
+    if (message) this.#emit({ kind: 'stock-setup', source, open: true });
   }
 
-  async connectStock(source: StockProvider, key: string): Promise<void> {
+  async connectStock(source: StockProvider, key: string): Promise<boolean> {
     this.#stockConnections[source] = { ...this.#stockConnections[source], status: null, connecting: true, error: '' };
     this.#emit({ kind: 'stock-connection', source });
     try {
       const status = await this.#adapter.setStockKey(source, key);
-      this.#emit({ kind: 'stock-key-clear', source });
-      this.#stockConnections[source] = { status, connected: status.connected, connecting: false, error: '' };
-      this.#emit({ kind: 'stock-connection', source });
-      if (status.connected) this.#emit({ kind: 'stock-setup', source, open: false, focus: 'summary' });
-    } catch {
-      this.#emit({ kind: 'stock-key-clear', source });
-      await this.#retainStockConnection(source, `The new ${stockLabel(source)} API key was rejected. Your existing connection was kept.`);
+      if (status.connected) {
+        this.#emit({ kind: 'stock-key-clear', source });
+        this.#stockConnections[source] = { status, connected: true, connecting: false, error: '' };
+        this.#emit({ kind: 'stock-connection', source });
+        this.#emit({ kind: 'stock-setup', source, open: false, focus: 'summary' });
+        return true;
+      }
+      const reason = stockConnectFailureReason(source, key, status.message || 'The connection check failed.');
+      await this.#retainStockConnection(source, (connected) => stockConnectErrorMessage(source, reason, connected));
+      return false;
+    } catch (error) {
+      const reason = stockConnectFailureReason(source, key, error);
+      await this.#retainStockConnection(source, (connected) => stockConnectErrorMessage(source, reason, connected));
+      return false;
     }
   }
 
@@ -1130,7 +1169,7 @@ export class SearchSession {
     try {
       const status = await this.#adapter.clearStockKey(source);
       this.#stockConnections[source] = { status, connected: status.connected, connecting: false, error: '' };
-      if (!status.connected) this.#clearStockState(source);
+      if (!status.connected) { this.#emit({ kind: 'stock-key-clear', source }); this.#clearStockState(source); }
       this.#emit({ kind: 'stock-connection', source });
       if (!status.connected) this.#emit({ kind: 'stock-setup', source, open: true });
     } catch {

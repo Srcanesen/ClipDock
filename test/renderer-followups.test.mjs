@@ -1075,7 +1075,7 @@ test('a stale bounds failure cannot stop a newer inspector preview', async () =>
   assertTheaterStopped(h);
 });
 
-test('regression 1: stock key input stays populated while Connect is pending and clears on settle', async () => {
+test('regression 1: stock key input stays populated while Connect is pending, stays on failure and clears on success', async () => {
   for (const accept of [true, false]) {
     const h = createFullHarness();
     let resolveKey, rejectKey;
@@ -1089,7 +1089,7 @@ test('regression 1: stock key input stays populated while Connect is pending and
     if (accept) resolveKey({ connected: true, persisted: true, message: 'Connected' });
     else rejectKey(new Error('bad key'));
     await h.flush();
-    assert.equal(input.value, '');
+    assert.equal(input.value, accept ? '' : 'secret-key');
   }
 });
 

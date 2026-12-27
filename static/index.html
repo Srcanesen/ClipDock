@@ -54,7 +54,7 @@
         <section class="feed-pane" id="feed-pane" aria-labelledby="browser-title" data-provider="youtube" data-search-state="idle">
           <div class="search-command">
             <div class="provider-switch" role="group" aria-label="Source"><button id="provider-youtube" type="button" aria-pressed="true" tabindex="0">YouTube</button><button id="provider-pinterest" type="button" aria-pressed="false" tabindex="-1">Pinterest</button><button id="provider-pexels" type="button" aria-pressed="false" tabindex="-1">Stock</button><button id="provider-social" type="button" aria-pressed="false" tabindex="-1">Social</button></div>
-            <form id="youtube-search-form" class="search-bar"><label class="field" for="youtube-search-input"><svg aria-hidden="true" focusable="false"><use href="#i-search"/></svg><span class="sr-only">Search source</span><input id="youtube-search-input" type="search" maxlength="2048" autocomplete="off" placeholder="Search permitted sources"><kbd aria-hidden="true">⌘K</kbd></label><div id="orientation-filter" class="orientation-filter" role="group" aria-label="Search orientation">
+            <form id="youtube-search-form" class="search-bar"><label class="field" for="youtube-search-input"><svg aria-hidden="true" focusable="false"><use href="#i-search"/></svg><span class="sr-only">Search source</span><input id="youtube-search-input" type="search" maxlength="2048" autocomplete="off" placeholder="Search YouTube or paste a video link"><kbd aria-hidden="true">⌘K</kbd></label><div id="orientation-filter" class="orientation-filter" role="group" aria-label="Search orientation">
               <button id="orientation-all" type="button" data-orientation="all" aria-label="All orientations" title="All orientations" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="12" y="3" width="5" height="5" rx="1"/><rect x="3" y="12" width="5" height="5" rx="1"/><rect x="12" y="12" width="5" height="5" rx="1"/></svg></button>
               <button id="orientation-vertical" type="button" data-orientation="vertical" aria-label="Vertical orientation" title="Vertical orientation" aria-pressed="false"><span class="orientation-glyph orientation-glyph-vertical" aria-hidden="true"></span></button>
               <button id="orientation-horizontal" type="button" data-orientation="horizontal" aria-label="Horizontal orientation" title="Horizontal orientation" aria-pressed="false"><span class="orientation-glyph orientation-glyph-horizontal" aria-hidden="true"></span></button>
@@ -69,10 +69,45 @@
             <div id="youtube-search-results" class="youtube-search-results" role="list" aria-label="Search results"></div><div id="search-empty-state" class="search-empty-state" role="status" aria-live="polite"><span class="ghosts" aria-hidden="true"><i></i><i></i><i></i></span><svg class="err-mark" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg><span id="search-empty-title" class="search-empty-title">Nothing on the sheet yet.</span><span id="search-empty-hint" class="search-empty-hint">Search for a shot, or paste an Instagram, X or Facebook link.</span><button id="search-retry-btn" class="btn sm search-retry" type="button"><svg aria-hidden="true" focusable="false"><use href="#i-retry"/></svg>Try again</button></div>
             <div class="search-loading" aria-hidden="true"><span class="ghost-card"><i></i><b></b><b></b></span><span class="ghost-card"><i></i><b></b><b></b></span><span class="ghost-card"><i></i><b></b><b></b></span><span class="ghost-card"><i></i><b></b><b></b></span><span class="ghost-card"><i></i><b></b><b></b></span><span class="ghost-card"><i></i><b></b><b></b></span></div>
             <div class="social-paste-info"><div class="social-platform-indicators" role="status" aria-live="polite" aria-label="Detected platform"><span id="social-platform-instagram" data-state="idle">Instagram</span><span id="social-platform-twitter" data-state="idle">X</span><span id="social-platform-facebook" data-state="idle">Facebook</span></div><p class="hint social-public-hint">Public video only · Instagram reels and posts, X statuses, or Facebook watch, reels and videos. Private posts and stories can't be loaded.</p><p id="social-platform-hint" class="hint">Paste a supported public video URL.</p></div>
+            <details class="paste-url hidden" id="pinterest-url-panel" open><summary>Load a Pinterest Pin</summary><label for="pinterest-url">Pinterest Pin link or pin.it link</label><div class="row"><span class="field"><svg aria-hidden="true" focusable="false"><use href="#i-link"/></svg><input id="pinterest-url" type="url" inputmode="url" autocomplete="off" placeholder="https://pin.it/… or pinterest.com/pin/…"></span><button id="load-pinterest-btn" class="btn sm" type="button">Load</button></div><p class="hint">Public Pins only · search or load images, videos, and carousels. Boards, profiles, and private Pins are not supported.</p></details>
+            <section id="search-start" class="search-start" aria-labelledby="search-start-title">
+              <div class="p2B-body">
+                <div class="p2B-guide">
+                  <h2 id="search-start-title">Start with a search or link above.</h2>
+                  <p id="search-start-lead" class="lead">ClipDock downloads online media, converts it if needed, and drops it right into your Resolve project.</p>
+                  <div id="search-start-steps" class="p2B-list">
+                    <div class="p2B-row"><div class="p2B-num">1</div><div><h3 id="search-start-step1-title">Search or paste a video link</h3><p id="search-start-step1-text">Use the box above for keywords or direct YouTube, Pinterest, Instagram, X, and Facebook links.</p></div></div>
+                    <div class="p2B-row"><div class="p2B-num">2</div><div><h3 id="search-start-step2-title">Trim &amp; pick edit-ready formats</h3><p id="search-start-step2-text">Preview clips, mark In/Out points, switch to Audio only, or convert to H.264 MP4 / ProRes 422 LT.</p></div></div>
+                    <div class="p2B-row"><div class="p2B-num">3</div><div><h3 id="search-start-step3-title">Send directly to Resolve</h3><p id="search-start-step3-text">Click Add to Media Pool or append straight to your active timeline.</p></div></div>
+                  </div>
+                  <section id="stock-key-setup" class="stock-key-setup hidden" aria-labelledby="stock-key-why">
+                    <p id="stock-key-why" class="stock-key-why">Pexels needs a free API key to search its photos and videos from ClipDock.</p>
+                    <div class="stock-key-row">
+                      <label class="sr-only" for="stock-key-input" id="stock-key-label">Pexels API key</label>
+                      <span class="field"><input id="stock-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Pexels API key"></span>
+                      <button id="stock-key-connect-btn" class="btn sm primary" type="button">Connect</button>
+                    </div>
+                    <div class="stock-key-foot">
+                      <button id="stock-key-link" type="button" class="link-button">Get a free Pexels API key</button>
+                      <p id="stock-key-status" class="small stock-key-status" role="status" aria-live="polite" data-state="checking">Checking…</p>
+                    </div>
+                  </section>
+                </div>
+                <aside class="p2B-dest-card" id="resolve-destination-card" aria-labelledby="resolve-card-project">
+                  <span class="kicker">Resolve destination</span>
+                  <div class="proj" id="resolve-card-project">Project…</div>
+                  <div class="p2-dest-pill" id="resolve-card-status" data-state="checking"><span class="dot"></span><span id="resolve-card-status-text">Checking Resolve connection…</span></div>
+                  <p id="resolve-card-help" class="resolve-card-help hidden" hidden></p>
+                  <div class="p2B-kv">
+                    <div><span>Default destination</span><b id="resolve-card-destination">…</b></div>
+                    <div><span>Formats</span><b>Original, H.264, ProRes LT</b></div>
+                    <div><span>Downloads tab</span><b>Tracks live progress</b></div>
+                  </div>
+                </aside>
+              </div>
+            </section>
             <p id="pexels-credit" class="pexels-credit hidden"><span id="stock-credit-lead">Media provided by</span> <button id="pexels-link" type="button" class="link-button">Pexels</button></p>
             <div class="pager" id="search-pager"><button id="youtube-search-prev" class="btn sm ghost" type="button" disabled><svg aria-hidden="true" focusable="false"><use href="#i-back"/></svg>Previous</button><span id="search-page-label" class="mono">Page 1</span><button id="youtube-search-next" class="btn sm ghost" type="button" disabled>Next<svg aria-hidden="true" focusable="false"><use href="#i-next"/></svg></button></div>
-            <details class="paste-url" id="youtube-paste-url"><summary>Paste a single YouTube link</summary><label for="youtube-url">Single YouTube video URL</label><div class="row"><span class="field"><svg aria-hidden="true" focusable="false"><use href="#i-link"/></svg><input id="youtube-url" type="url" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…"></span><button id="load-youtube-btn" class="btn sm" type="button">Load</button></div></details>
-            <details class="paste-url hidden" id="pinterest-url-panel" open><summary>Load one Pinterest Pin</summary><label for="pinterest-url">Public Pinterest Pin URL or pin.it link</label><div class="row"><span class="field"><svg aria-hidden="true" focusable="false"><use href="#i-link"/></svg><input id="pinterest-url" type="url" inputmode="url" autocomplete="off" placeholder="https://pin.it/… or pinterest.com/pin/…"></span><button id="load-pinterest-btn" class="btn sm" type="button">Load</button></div><p class="hint">Public Pins only · search or load images, videos, and carousels. Boards, profiles, and private Pins are not supported.</p></details>
           </div>
 
           <div id="search-notices" class="search-notices">

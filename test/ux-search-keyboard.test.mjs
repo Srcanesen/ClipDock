@@ -145,11 +145,11 @@ test('M20: routing opens the linked source with the canonical link and never cal
   assert.equal(events.at(-1).statusText, 'Paste one video link, not a playlist or channel.');
 });
 
-test('M20: both link boxes normalize single video links through the same handling', async () => {
+test('M20/M49: the search box normalizes single video links and the collapsed paste box is gone', async () => {
   const h = createHarness();
   await h.fireReady();
   const video = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
-  const input = h.elements.get('youtube-url');
+  const input = h.elements.get('youtube-search-input');
   for (const variant of [
     'www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1',
     'http://www.youtube.com/watch?v=dQw4w9WgXcQ',
@@ -161,7 +161,7 @@ test('M20: both link boxes normalize single video links through the same handlin
   ]) {
     const before = h.metadataCalls.length;
     input.value = variant; fire(input, 'input');
-    h.elements.get('load-youtube-btn').click(); await h.flush();
+    fire(h.elements.get('youtube-search-form'), 'submit'); await h.flush();
     assert.equal(h.metadataCalls.length, before + 1, variant);
     assert.equal(h.metadataCalls.at(-1), video, variant);
     assert.equal(input.value, video, variant);
@@ -169,9 +169,12 @@ test('M20: both link boxes normalize single video links through the same handlin
   }
   const before = h.metadataCalls.length;
   input.value = 'https://www.youtube.com/playlist?list=PL1'; fire(input, 'input');
-  h.elements.get('load-youtube-btn').click(); await h.flush();
+  fire(h.elements.get('youtube-search-form'), 'submit'); await h.flush();
   assert.equal(h.metadataCalls.length, before);
   assert.equal(h.elements.get('youtube-search-status').textContent, 'Paste one video link, not a playlist or channel.');
+  const html = readFileSync(path.join(root, 'static', 'index.html'), 'utf8');
+  assert.equal(html.includes('id="youtube-paste-url"'), false, 'the collapsed YouTube link box is removed');
+  assert.match(html, /id="youtube-search-input"[^>]*placeholder="Search YouTube or paste a video link"/);
 });
 
 test('M22: Next and Previous page searches open the new page at the top', async () => {
@@ -229,45 +232,41 @@ test('M24: typing during a pending search keeps it running, labels its results, 
   assert.equal(h.searches[2].query, 'second search');
 });
 
-for (const box of ['search box', 'Paste a single YouTube link box']) {
-  test(`M24: a YouTube link in the ${box} replaces a pending word search`, async () => {
-    const h = createHarness();
-    await h.fireReady();
-    const calls = [];
-    const loadYoutube = h.api.loadYoutube;
-    let finishLoad;
-    const loading = new Promise((resolve) => { finishLoad = resolve; });
-    h.api.cancelYoutubeSearch = async () => { calls.push('cancel'); return true; };
-    h.api.loadYoutube = async (url) => { calls.push(url); await loading; return loadYoutube(url); };
+test('M24: a YouTube link in the search box replaces a pending word search', async () => {
+  const h = createHarness();
+  await h.fireReady();
+  const calls = [];
+  const loadYoutube = h.api.loadYoutube;
+  let finishLoad;
+  const loading = new Promise((resolve) => { finishLoad = resolve; });
+  h.api.cancelYoutubeSearch = async () => { calls.push('cancel'); return true; };
+  h.api.loadYoutube = async (url) => { calls.push(url); await loading; return loadYoutube(url); };
 
-    const searchInput = h.elements.get('youtube-search-input');
-    searchInput.value = 'ocean';
-    fire(h.elements.get('youtube-search-form'), 'submit');
-    assert.equal(h.searches[0].query, 'ocean');
-    const input = box === 'search box' ? searchInput : h.elements.get('youtube-url');
-    input.value = 'https://youtu.be/dQw4w9WgXcQ';
-    fire(input, 'input');
-    if (box === 'search box') fire(h.elements.get('youtube-search-form'), 'submit');
-    else h.elements.get('load-youtube-btn').click();
-    await h.flush();
+  const searchInput = h.elements.get('youtube-search-input');
+  searchInput.value = 'ocean';
+  fire(h.elements.get('youtube-search-form'), 'submit');
+  assert.equal(h.searches[0].query, 'ocean');
+  searchInput.value = 'https://youtu.be/dQw4w9WgXcQ';
+  fire(searchInput, 'input');
+  fire(h.elements.get('youtube-search-form'), 'submit');
+  await h.flush();
 
-    const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
-    const status = h.elements.get('youtube-search-status');
-    assert.deepEqual(calls, ['cancel', url]);
-    assert.equal(status.textContent, 'Loading YouTube clip…');
-    const visibleRows = [...rows(h)];
-    h.searches[0].entry.resolve(pageFor('ocean', 1));
-    await h.flush();
-    assert.deepEqual([...rows(h)], visibleRows);
-    assert.equal(status.textContent, 'Loading YouTube clip…');
+  const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+  const status = h.elements.get('youtube-search-status');
+  assert.deepEqual(calls, ['cancel', url]);
+  assert.equal(status.textContent, 'Loading YouTube clip…');
+  const visibleRows = [...rows(h)];
+  h.searches[0].entry.resolve(pageFor('ocean', 1));
+  await h.flush();
+  assert.deepEqual([...rows(h)], visibleRows);
+  assert.equal(status.textContent, 'Loading YouTube clip…');
 
-    finishLoad();
-    await h.flush();
-    assert.deepEqual(h.metadataCalls, [url]);
-    assert.equal(h.elements.get('youtube-title').textContent, 'B metadata');
-    assert.equal(h.elements.get('download-youtube-btn').disabled, false);
-  });
-}
+  finishLoad();
+  await h.flush();
+  assert.deepEqual(h.metadataCalls, [url]);
+  assert.equal(h.elements.get('youtube-title').textContent, 'B metadata');
+  assert.equal(h.elements.get('download-youtube-btn').disabled, false);
+});
 
 test('M20: the status line wraps whole messages at narrow widths', () => {
   const rules = Array.from(styles.matchAll(/\.feed-toolbar \.edgecode\s*\{([^}]*)\}/g), (match) => match[1]);
@@ -435,4 +434,27 @@ test('M28: Clear finished moves focus to a sensible neighbour instead of the pag
   await h.flush();
   assert.deepEqual(Array.from(h.test.queue(), (entry) => entry.queueId), ['q3']);
   assert.equal(h.activeElement, h.elements.get('open-downloads-folder-btn'));
+});
+
+test('M49: an edited but unsubmitted YouTube link in the search box protects the loaded source until Search', async () => {
+  const h = createHarness(); await h.fireReady();
+  const urlA = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
+  const urlB = 'https://www.youtube.com/watch?v=bbbbbbbbbbb';
+  const input = h.elements.get('youtube-search-input');
+  input.value = urlA; fire(input, 'input');
+  fire(h.elements.get('youtube-search-form'), 'submit'); await h.flush();
+  assert.deepEqual(h.metadataCalls, [urlA]);
+  assert.equal(h.elements.get('download-youtube-btn').disabled, false);
+  input.value = urlB; fire(input, 'input');
+  assert.equal(h.elements.get('download-youtube-btn').disabled, true);
+  assert.equal(h.elements.get('youtube-search-status').textContent, 'Press Search to use this link.');
+  h.elements.get('download-youtube-btn').click(); await h.flush();
+  assert.deepEqual(h.downloads.map((entry) => entry.url), []);
+  input.value = ` ${urlA} `; fire(input, 'input');
+  assert.equal(h.elements.get('download-youtube-btn').disabled, false);
+  input.value = urlB; fire(input, 'input');
+  fire(h.elements.get('youtube-search-form'), 'submit'); await h.flush();
+  assert.equal(h.elements.get('download-youtube-btn').disabled, false);
+  h.elements.get('download-youtube-btn').click(); await h.flush();
+  assert.deepEqual(h.downloads.map((entry) => entry.url), [urlB]);
 });

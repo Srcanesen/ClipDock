@@ -604,19 +604,19 @@ test('Pexels connection states, recovery and disclosure focus', async (t) => {
     const replacement = [elements.get('pexels-connect-btn').disabled, elements.get('pexels-disconnect-btn').disabled, elements.get('pexels-connection-status').textContent, elements.get('pexels-api-key').value, elements.get('pexels-setup').open];
     await context.disconnectPexels();
     const disconnect = [elements.get('pexels-connect-btn').disabled, elements.get('pexels-disconnect-btn').disabled, elements.get('pexels-connection-status').textContent, elements.get('pexels-setup').open];
-    if (JSON.stringify(replacement) !== JSON.stringify([true, false, 'The new Pexels API key was rejected. Your existing connection was kept.', '', true]) || JSON.stringify(disconnect) !== JSON.stringify([true, false, 'Could not disconnect Pexels. The saved credential was not removed.', true]) || statusCalls !== 2 || JSON.stringify([replacement, disconnect]).includes(TEST_KEY) || JSON.stringify([replacement, disconnect]).includes('/private/')) throw new Error('renderer connection recovery lied about state, kept the disclosure closed, or exposed an error detail');
+    if (JSON.stringify(replacement) !== JSON.stringify([true, false, "Couldn't connect to Pexels: Pexels rejected the API key. Check the key and try again. Your existing connection was kept.", 'candidate_key_123456789012345', true]) || JSON.stringify(disconnect) !== JSON.stringify([true, false, 'Could not disconnect Pexels. The saved credential was not removed.', true]) || statusCalls !== 2 || JSON.stringify([replacement, disconnect]).includes(TEST_KEY) || JSON.stringify([replacement, disconnect]).includes('/private/')) throw new Error('renderer connection recovery lied about state, kept the disclosure closed, or exposed an error detail');
   });
-  await pexelsTest('renderer disclosure is just-in-time: disconnected search opens/focuses and successful connect closes with summary focus', async () => {
+  await pexelsTest('renderer stock setup stays on Search; a successful connect with no text focuses the search box', async () => {
     const makeElement = (id) => ({ id, textContent: '', value: '', open: false, disabled: false, dataset: {}, classList: { toggle() {} }, focus() { active = this; } });
     const elements = new Map(['pexels-setup','pexels-setup-summary','pexels-api-key','pexels-connect-btn','pexels-disconnect-btn','pexels-connection-status','youtube-search-input','youtube-search-status','youtube-status','youtube-progress'].map((id) => [id, makeElement(id)]));
     let active = null;
     const context = { window: { addEventListener: () => undefined, matchMedia: () => ({ matches: false }), clipdockAPI: { pexelsKeyStatus: async () => ({ connected: false, persisted: false, message: 'Disconnected' }), pixabayKeyStatus: async () => ({ connected: false, persisted: false, message: 'Disconnected' }), onPixabayEvent: () => () => undefined, setPexelsKey: async () => ({ connected: true, persisted: true, message: 'Connected · saved securely' }), searchPexels: async () => { throw new Error('not used'); } } }, document: { get activeElement() { return active; }, getElementById: (id) => elements.get(id) ?? null }, console, Date, Intl, setTimeout, clearTimeout, queueMicrotask, crypto: { randomUUID: () => 'id' } };
     runInNewContext(renderer, context);
     await context.searchPexels(1);
-    const revealed = [elements.get('pexels-setup').open, active === elements.get('pexels-api-key'), elements.get('youtube-status').textContent];
+    const revealed = [elements.get('pexels-setup').open, active === elements.get('pexels-api-key'), elements.get('youtube-status').textContent, elements.get('search-surface')?.hidden];
     await context.connectPexels();
-    const connected = [elements.get('pexels-setup').open, active === elements.get('pexels-setup-summary'), elements.get('pexels-api-key').value, elements.get('pexels-connection-status').textContent, elements.get('pexels-connect-btn').disabled];
-    if (JSON.stringify(revealed) !== JSON.stringify([true, true, 'Connect a Pexels API key for this session.']) || JSON.stringify(connected) !== JSON.stringify([false, true, '', 'Connected · saved securely', true])) throw new Error(`disclosure JIT contract broken: ${JSON.stringify([revealed, connected])}`);
+    const connected = [elements.get('pexels-setup').open, active === elements.get('youtube-search-input'), elements.get('pexels-api-key').value, elements.get('pexels-connection-status').textContent, elements.get('pexels-connect-btn').disabled];
+    if (JSON.stringify(revealed) !== JSON.stringify([false, false, '', undefined]) || JSON.stringify(connected) !== JSON.stringify([false, true, '', 'Connected · saved securely', true])) throw new Error(`stock setup contract broken: ${JSON.stringify([revealed, connected])}`);
   });
 });
 
