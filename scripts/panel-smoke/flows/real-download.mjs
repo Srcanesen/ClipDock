@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { clickAfterScroll, expectEqual, expectIncludes, expectNear, expectTrue, ffprobeJson, mediaFiles, startPanel, typeRange } from './helpers.mjs';
+import { clickAfterScroll, expectEqual, expectIncludes, expectNear, expectTrue, ffprobeJson, mediaFiles, setIntent, startPanel, typeRange } from './helpers.mjs';
 
 const URL = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
 
@@ -27,6 +27,8 @@ export default {
       await driver.waitFor(`document.querySelector('#youtube-quality')?.value === '360p'`, { equals: true, timeoutMs: 5000, label: '360p selected' });
       await typeRange(ctx, '0', '2');
       await driver.waitFor(`document.querySelector('#range-mode')?.textContent === 'Custom trim'`, { equals: true, timeoutMs: 5000, label: '2 second range set' });
+      await setIntent(ctx, 'download');
+      expectEqual('action label', 'Download only', await driver.text('#download-youtube-btn'));
       await driver.click('#download-youtube-btn');
       await driver.click('#surface-nav-queue');
       await driver.waitFor(`(() => { const card = document.querySelector('#youtube-download-queue .download-card'); return !!card && card.dataset.state === 'completed'; })()`, { equals: true, timeoutMs: 150000, label: 'real download completed' });
