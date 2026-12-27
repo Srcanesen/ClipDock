@@ -41,7 +41,14 @@ export function createFakeDom({ onFocus = () => {}, onReplaceChildren = () => {}
     replaceChildren(...children) { onReplaceChildren(this); this.children = []; this.append(...children); },
     remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((child) => child !== this); },
     querySelector(selector) { return selector === 'button' ? this.children.find((child) => child.tagName === 'BUTTON') ?? null : null; },
-    focus() { activeElement = this; onFocus(this); },
+    focus() {
+      if (this.disabled) return;
+      for (let element = this; element; element = element.parentElement) {
+        if (element.hidden || element.classList?.contains?.('hidden')) return;
+      }
+      activeElement = this;
+      onFocus(this);
+    },
     getBoundingClientRect() { return { left: 0, top: 0, right: 140, bottom: 79, width: 140, height: 79, ...bounds }; },
     click() { return this.listeners.click?.({ target: this, detail: 1, preventDefault() {}, stopPropagation() {} }); },
     };

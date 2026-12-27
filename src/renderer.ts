@@ -192,7 +192,7 @@ searchSession.subscribe((event) => {
   } else if (event.kind === 'metadata-start') {
     const req = buildClipLoadRequest(event.provider, event.url);
     const sameClipReload = inspectorOpen && lastClipRequest?.id === req.id;
-    if (!inspectorOpen) openInspectorForSelection(false);
+    if (!inspectorOpen) { setInspectorError(null); openInspectorForSelection(false); }
     if (!sameClipReload) {
       syncMoreOptionsForClip(null, false);
     }
@@ -221,7 +221,7 @@ searchSession.subscribe((event) => {
     bindLoadedLink();
     setInspectorError(null);
     setLoadingMessage(null);
-    if (lastClipRequest) resolveSearchProblem(lastClipRequest.id);
+    if (lastClipRequest) dismissSearchProblem(lastClipRequest.id);
     if (event.provider === 'youtube') {
       outputSession.setSource(view.youtube); setInspectorLoading(false); renderMetadata(); setInspectorPrompt(event.statusText, true); renderRangeUi();
     } else if (event.provider === 'social') {
@@ -279,7 +279,7 @@ searchSession.subscribe((event) => {
     } else {
       if (key) {
         pendingCardRetries.delete(key);
-        resolveSearchProblem(`card:${key}`);
+        dismissSearchProblem(`card:${key}`);
       }
       if (event.tone === 'success' && inspectorNotice?.kind === 'action') {
         inspectorNotice = null;
@@ -340,6 +340,14 @@ const downloadQueue = new DownloadQueue({
 });
 const queue = downloadQueue.items;
 downloadQueue.subscribe(({ item, progress, settled, action }) => {
+  if (passingMessage?.queueCounts) {
+    const active = queue.filter((entry) => entry.status === 'downloading' || entry.status === 'preparing' || entry.status === 'transferring').length;
+    const waiting = queue.filter((entry) => entry.status === 'queued').length;
+    if (active !== passingMessage.queueCounts.active || waiting !== passingMessage.queueCounts.waiting) {
+      passingMessage = null;
+      renderPassingMessage();
+    }
+  }
   scheduleQueueRender(!progress, item);
   if (item && settled) {
     if (inspectorNotice && (!inspectorOpen || queueItemMatchesInspector(item))) inspectorNotice = null;
@@ -390,13 +398,14 @@ let workspaceResultTimer: number | null = null;
 type PassingTone = 'info' | 'success' | 'working';
 const MESSAGE_ICONS: Record<PassingTone, string> = { info: '#i-alert', success: '#i-check', working: '#i-retry' };
 interface SearchMessageAction { label: string; run: () => void }
-interface PassingMessage { text: string; tone: PassingTone; action?: SearchMessageAction; fileName?: string; queueIds?: string[] }
+interface PassingMessage { text: string; tone: PassingTone; action?: SearchMessageAction; fileName?: string; queueIds?: string[]; queueCounts?: { active: number; waiting: number } }
 interface SearchProblem { id: string; name: string; reason: string; actionLabel: 'Try again' | 'Show in Downloads'; runAction: () => void }
 interface ClipLoadRequest { id: string; name: string; provider: Provider; url?: string; resultId?: string | null; key?: string | null; thumbnailDataUrl?: string | null }
 let passingMessage: PassingMessage | null = null;
 let loadingMessage: PassingMessage | null = null;
 let searchProblems: SearchProblem[] = [];
 let problemsDrawerOpen = false;
+let pendingSearchFocus: { target: HTMLElement } | null = null;
 let searchMessageAction: (() => void) | null = null;
 let searchProblemAction: (() => void) | null = null;
 const pendingCardRetries = new Map<string, () => void>();
@@ -674,17 +683,20 @@ function placeSearchMessage(): void {
   const narrow = window.matchMedia?.('(max-width: 759px)')?.matches ?? false;
   const destination = narrow && inspectorOpen ? foot : feed;
   if (notices.parentElement === destination) return;
+  const active = document.activeElement as HTMLElement | null;
+  const keepFocus = active && isWithin(active, notices) ? active : null;
   if (destination === foot) foot.prepend(notices);
   else if (typeof feed.insertBefore === 'function') feed.insertBefore(notices, document.getElementById('selection-toolbar'));
   else feed.append(notices);
+  if (keepFocus && document.activeElement !== keepFocus) keepFocus.focus?.();
 }
 function setInspectorOpen(open: boolean, restoreFocus = false): void {
   if (!open) stopPreview();
   inspectorOpen = open;
-  placeSearchMessage();
   document.getElementById('search-surface')?.classList.toggle('detail-open', inspectorOpen);
   const workspace = document.getElementById('workspace');
   workspace?.classList.toggle('inspector-open', inspectorOpen);
+  placeSearchMessage();
   const inspector = document.getElementById('inspector-pane');
   inspector?.setAttribute('aria-hidden', String(!inspectorOpen));
   const back = document.getElementById('back-to-results');
@@ -703,7 +715,11 @@ function setInspectorOpen(open: boolean, restoreFocus = false): void {
 function openInspectorForSelection(keyboardActivation = false): void {
   captureResultViewport();
   const narrow = window.matchMedia?.('(max-width: 759px)').matches ?? false;
-  returnFocusToResult = keyboardActivation || narrow;
+  const active = document.activeElement as HTMLElement | null;
+  const problems = document.getElementById('search-problems');
+  const problemList = document.getElementById('search-problems-list');
+  const problemControl = active && ((problems && isWithin(active, problems)) || (problemList && isWithin(active, problemList))) ? active : null;
+  returnFocusToResult = problemControl ? false : keyboardActivation || narrow;
   setInspectorOpen(true);
   if (returnFocusToResult) (document.getElementById('back-to-results') as HTMLElement | null)?.focus?.();
 }
@@ -1318,6 +1334,7 @@ function setSearchBusy(busy: boolean): void {
   searchButtons.forEach((button) => { (button as HTMLButtonElement).setAttribute('aria-disabled', String(blocked)); });
   renderSearchPagerContext();
   updateInlineCardStates(); renderSearchState();
+  restorePendingSearchFocus();
 }
 function onLinkInput(target: Exclude<Provider, StockProvider> = searchSession.view.provider as Exclude<Provider, StockProvider>): void {
   if (!isStock(target)) {
@@ -1561,7 +1578,8 @@ function buildClipLoadRequest(provider: Provider, url?: string): ClipLoadRequest
   return { id, name, provider, url, resultId, key: selectedKey, thumbnailDataUrl: outputSession.selected?.thumbnailDataUrl ?? null };
 }
 function postPassingMessage(text: string, tone: PassingTone = 'info', action?: SearchMessageAction, fileName?: string, queueIds?: string[]): void {
-  passingMessage = { text, tone, action, fileName, queueIds };
+  const counts = /(\d+) downloading, (\d+) waiting\./.exec(text);
+  passingMessage = { text, tone, action, fileName, queueIds, queueCounts: counts ? { active: Number(counts[1]), waiting: Number(counts[2]) } : undefined };
   loadingMessage = null;
   renderPassingMessage();
 }
@@ -1648,7 +1666,27 @@ function fitPassingMessage(): void {
 }
 function refreshSearchNoticeLayout(): void {
   fitPassingMessage();
-  updateProblemDetailsVisibility();
+  renderSearchProblems();
+}
+function matchingSearchProblemId(entry: SearchProblem): string | undefined {
+  if (entry.id.startsWith('card:')) return `load:${entry.id.slice(5)}`;
+  if (entry.id.startsWith('load:')) return `card:${entry.id.slice(5)}`;
+  return undefined;
+}
+function problemCoveredByClipPanel(entry: SearchProblem): boolean {
+  if (!inspectorOpen || inspectorError === null) return false;
+  const narrow = window.matchMedia?.('(max-width: 759px)')?.matches ?? false;
+  if (!narrow || !lastClipRequest || entry.reason !== inspectorError) return false;
+  return entry.id === lastClipRequest.id || matchingSearchProblemId(entry) === lastClipRequest.id;
+}
+function visibleSearchProblems(): SearchProblem[] {
+  return searchProblems.filter((entry, index) => {
+    if (problemCoveredByClipPanel(entry)) return false;
+    const matchingId = matchingSearchProblemId(entry);
+    // The later failure owns the retry action.
+    return !matchingId || !searchProblems.some((other, otherIndex) =>
+      otherIndex > index && other.id === matchingId && other.reason === entry.reason);
+  });
 }
 function announceProblem(problem: SearchProblem | null): void {
   const live = document.getElementById('search-problems-live');
@@ -1660,9 +1698,9 @@ function addSearchProblem(problem: SearchProblem): void {
   announceProblem(problem);
   renderSearchProblems();
 }
-function resolveSearchProblem(id: string): void {
-  if (id.startsWith('card:')) clearCardErrorState(id.slice(5));
-  const next = searchProblems.filter((entry) => entry.id !== id);
+function resolveSearchProblem(...ids: string[]): void {
+  for (const id of ids) if (id.startsWith('card:')) clearCardErrorState(id.slice(5));
+  const next = searchProblems.filter((entry) => !ids.includes(entry.id));
   if (next.length === searchProblems.length) return;
   searchProblems = next;
   if (!searchProblems.length) {
@@ -1673,40 +1711,90 @@ function resolveSearchProblem(id: string): void {
 }
 function dismissSearchProblem(id?: string): void {
   if (id === undefined) {
-    if (!searchProblems.length && !cardErrors.size) return;
-    searchProblems = [];
-    problemsDrawerOpen = false;
-    announceProblem(null);
-    const keys = [...cardErrors.keys()];
-    cardErrors.clear();
-    for (const key of keys) updateCardErrorDom(key);
-    renderSearchProblems();
+    resolveSearchProblem(...searchProblems.filter((entry) => !problemCoveredByClipPanel(entry)).map((entry) => entry.id));
     return;
   }
-  resolveSearchProblem(id);
+  const entry = searchProblems.find((problem) => problem.id === id);
+  const matchingId = entry && matchingSearchProblemId(entry);
+  if (matchingId && searchProblems.some((other) => other.id === matchingId && other.reason === entry.reason)) {
+    resolveSearchProblem(id, matchingId);
+  } else resolveSearchProblem(id);
 }
 function setProblemsDrawerOpen(open: boolean, restoreFocus = false): void {
-  const next = open && searchProblems.length > 0;
+  const next = open && visibleSearchProblems().length > 0;
   if (problemsDrawerOpen === next) return;
   problemsDrawerOpen = next;
   renderSearchProblems();
   if (!next && restoreFocus) (document.getElementById('search-problems-details-btn') as HTMLElement | null)?.focus?.();
 }
+function canTakeFocus(element: HTMLElement | null): boolean {
+  if (!element) return false;
+  for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+    if (node.hidden || node.classList?.contains?.('hidden')) return false;
+  }
+  return !(element as HTMLButtonElement).disabled;
+}
+function focusIfPossible(element: HTMLElement | null): boolean {
+  if (!element) return false;
+  if (!canTakeFocus(element)) { element.focus?.(); return false; }
+  element.focus?.();
+  return document.activeElement === element;
+}
+function focusProblemFallback(): HTMLElement | null {
+  if (inspectorOpen) {
+    const back = document.getElementById('back-to-results');
+    if (focusIfPossible(back)) return back;
+  }
+  const results = document.getElementById('youtube-search-results');
+  const rows = results ? Array.from(results.children) as HTMLElement[] : [];
+  const selectedId = outputSession.selected?.resultId;
+  const row = rows.find((candidate) => selectedId != null && candidate.dataset?.resultId === String(selectedId))
+    ?? rows.find((candidate) => canTakeFocus(candidate))
+    ?? null;
+  if (focusIfPossible(row)) return row;
+  for (const id of ['surface-nav-search', 'youtube-search-btn']) {
+    const control = document.getElementById(id) as HTMLElement | null;
+    if (focusIfPossible(control)) return control;
+  }
+  return null;
+}
+function focusSearchOrFallback(): void {
+  const input = document.getElementById('youtube-search-input') as HTMLInputElement | null;
+  if (focusIfPossible(input)) { pendingSearchFocus = null; return; }
+  const fallback = focusProblemFallback();
+  pendingSearchFocus = fallback ? { target: fallback } : null;
+}
+function restorePendingSearchFocus(): void {
+  const pending = pendingSearchFocus;
+  if (!pending) return;
+  const input = document.getElementById('youtube-search-input') as HTMLInputElement | null;
+  const active = document.activeElement as HTMLElement | null;
+  if (active !== pending.target) { pendingSearchFocus = null; return; }
+  if (!input || !canTakeFocus(input)) return;
+  if (focusIfPossible(input)) pendingSearchFocus = null;
+}
+function settleProblemActionFocus(): void {
+  const input = document.getElementById('youtube-search-input') as HTMLInputElement | null;
+  const active = document.activeElement as HTMLElement | null;
+  if (active && active !== document.body && active !== input && canTakeFocus(active)) return;
+  focusSearchOrFallback();
+}
 function updateProblemDetailsVisibility(): void {
   const detailsBtn = document.getElementById('search-problems-details-btn') as HTMLButtonElement | null;
   const reasonEl = document.getElementById('search-problems-reason');
   if (!detailsBtn) return;
-  if (searchProblems.length === 0) {
+  const visible = visibleSearchProblems();
+  if (visible.length === 0) {
     detailsBtn.hidden = true;
     detailsBtn.classList?.add?.('hidden');
     return;
   }
-  let showDetails = searchProblems.length > 1;
-  if (!showDetails && searchProblems.length === 1) {
+  let showDetails = visible.length > 1;
+  if (!showDetails && visible.length === 1) {
     // Measure at the width available without the Details control itself.
     detailsBtn.hidden = true;
     detailsBtn.classList?.add?.('hidden');
-    const reason = searchProblems[0].reason;
+    const reason = visible[0].reason;
     const overflow = reasonEl && reasonEl.clientHeight > 0 ? reasonEl.scrollHeight > reasonEl.clientHeight + 1 : reason.length > 140;
     showDetails = overflow || problemsDrawerOpen;
   }
@@ -1724,7 +1812,41 @@ function renderSearchProblems(): void {
   const list = document.getElementById('search-problems-list');
   const dismissBtn = document.getElementById('search-problems-dismiss');
   if (!root || !headingEl || !reasonEl) return;
-  const count = searchProblems.length;
+  const activeControl = document.activeElement as HTMLElement | null;
+  let focusedRowId: string | null = null;
+  let focusedRowIndex = -1;
+  let focusedButton: 'action' | 'dismiss' | null = null;
+  if (list) {
+    let row: HTMLElement | null = activeControl;
+    while (row && row.parentElement !== list) row = row.parentElement;
+    if (row && row.parentElement === list) {
+      focusedRowId = row.dataset?.problemId ?? null;
+      focusedRowIndex = (Array.from(list.children) as HTMLElement[]).indexOf(row);
+      focusedButton = activeControl?.classList?.contains('search-problem-item-action') ? 'action' : activeControl?.classList?.contains('search-problem-item-dismiss') ? 'dismiss' : null;
+    }
+  }
+  const focusedSummary = activeControl && activeControl === actionBtn ? 'action' : activeControl && activeControl === dismissBtn ? 'dismiss' : null;
+  const restoreProblemFocus = (): void => {
+    const rows = list ? Array.from(list.children) as HTMLElement[] : [];
+    const findButton = (row: HTMLElement, kind: 'action' | 'dismiss'): HTMLElement | null => findResultDescendant(row, (element) => element.classList?.contains(kind === 'action' ? 'search-problem-item-action' : 'search-problem-item-dismiss'));
+    if (focusedRowId && focusedButton) {
+      const sameRow = rows.find((row) => row.dataset?.problemId === focusedRowId);
+      const target = sameRow ? findButton(sameRow, focusedButton) : null;
+      if (target) { target.focus?.(); return; }
+      const neighbour = rows[focusedRowIndex] ?? rows[focusedRowIndex - 1] ?? null;
+      const neighbourButton = neighbour ? findButton(neighbour, focusedButton) : null;
+      if (neighbourButton) { neighbourButton.focus?.(); return; }
+      focusSearchOrFallback();
+      return;
+    }
+    if (focusedSummary) {
+      const control = focusedSummary === 'action' ? actionBtn : dismissBtn;
+      if (root.hidden !== true && control && !control.hidden && !control.classList?.contains('hidden')) { control.focus?.(); return; }
+      focusSearchOrFallback();
+    }
+  };
+  const entries = visibleSearchProblems();
+  const count = entries.length;
   root.dataset.count = String(count);
   if (count === 0) {
     problemsDrawerOpen = false;
@@ -1738,13 +1860,14 @@ function renderSearchProblems(): void {
     if (drawer) { drawer.hidden = true; drawer.classList?.add?.('hidden'); }
     list?.replaceChildren?.();
     updateProblemDetailsVisibility();
+    restoreProblemFocus();
     return;
   }
   root.hidden = false;
   root.removeAttribute?.('hidden');
   root.classList?.remove?.('hidden');
   if (count === 1) {
-    const entry = searchProblems[0];
+    const entry = entries[0];
     headingEl.textContent = entry.name;
     reasonEl.textContent = entry.reason;
     reasonEl.hidden = false;
@@ -1777,7 +1900,7 @@ function renderSearchProblems(): void {
   if (list) {
     list.replaceChildren();
     if (problemsDrawerOpen) {
-      for (const entry of searchProblems) {
+      for (const entry of entries) {
         const row = document.createElement('li');
         row.className = 'search-problem-item';
         row.dataset.problemId = entry.id;
@@ -1792,9 +1915,9 @@ function renderSearchProblems(): void {
         copy.append(name, reason);
         const actions = document.createElement('div');
         actions.className = 'search-problem-item-actions';
-        const act = button(entry.actionLabel, () => entry.runAction());
+        const act = button(entry.actionLabel, () => { entry.runAction(); settleProblemActionFocus(); });
         act.className = 'btn sm search-problem-item-action';
-        const dismiss = button('×', () => dismissSearchProblem(entry.id));
+        const dismiss = button('×', () => { dismissSearchProblem(entry.id); settleProblemActionFocus(); });
         dismiss.className = 'icon-btn search-problem-item-dismiss';
         dismiss.setAttribute('aria-label', `Dismiss problem for ${entry.name}`);
         dismiss.title = 'Dismiss';
@@ -1804,6 +1927,7 @@ function renderSearchProblems(): void {
       }
     }
   }
+  restoreProblemFocus();
 }
 function resultRowForKey(key: string): HTMLElement | null {
   const list = document.getElementById('youtube-search-results');
@@ -1902,11 +2026,13 @@ function wireSearchMessage(): void {
   });
   document.getElementById('search-message-action')?.addEventListener('click', () => { searchMessageAction?.(); });
   document.getElementById('search-message-dismiss')?.addEventListener('click', () => { dismissPassingMessage(); });
-  document.getElementById('search-problems-action')?.addEventListener('click', () => { searchProblemAction?.(); });
+  document.getElementById('search-problems-action')?.addEventListener('click', () => { searchProblemAction?.(); settleProblemActionFocus(); });
   document.getElementById('search-problems-details-btn')?.addEventListener('click', () => { setProblemsDrawerOpen(!problemsDrawerOpen); });
   document.getElementById('search-problems-dismiss')?.addEventListener('click', () => {
-    if (searchProblems.length === 1) dismissSearchProblem(searchProblems[0].id);
+    const visible = visibleSearchProblems();
+    if (visible.length === 1) dismissSearchProblem(visible[0].id);
     else dismissSearchProblem();
+    settleProblemActionFocus();
   });
 }
 const SELECTION_PROMPT = 'Select clips to download together.';
@@ -2019,7 +2145,7 @@ function clearPreviewState(restoreFocus = false): void {
   if (stoppedProvider === 'pexels' && pexelsOverlay && pexelsVideo) { pexelsVideo.pause(); pexelsVideo.removeAttribute('src'); pexelsVideo.load(); pexelsOverlay.classList.remove('interactive'); pexelsOverlay.classList.add('hidden'); pexelsOverlay.setAttribute('aria-hidden', 'true'); }
   document.getElementById('workspace')?.classList.remove('theater');
   updatePreviewButton();
-  if (restoreFocus) ($('preview-selected-btn') as HTMLButtonElement).focus();
+  if (restoreFocus && !focusIfPossible($('preview-selected-btn') as HTMLButtonElement)) focusIfPossible(document.getElementById('back-to-results'));
 }
 function stopPreview(restoreFocus = false): void {
   if (previewSession.stop()) clearPreviewState(restoreFocus);
@@ -3179,6 +3305,7 @@ let inspectorError: string | null = null;
 let lastClipRequest: ClipLoadRequest | null = null;
 let moreOptionsClipKey: string | null = null;
 function setInspectorError(message: string | null): void {
+  const changed = inspectorError !== message;
   inspectorError = message;
   const box = document.getElementById('inspector-error');
   const title = document.getElementById('inspector-error-title');
@@ -3190,6 +3317,7 @@ function setInspectorError(message: string | null): void {
   if (box) { box.classList.toggle('hidden', message === null); (box as HTMLElement).hidden = message === null; }
   const empty = document.getElementById('inspector-empty');
   if (empty) empty.classList.toggle('hidden', inspectorLoading || message !== null);
+  if (changed) renderSearchProblems();
 }
 function retryClipLoadRequest(request: ClipLoadRequest | null = lastClipRequest): void {
   if (!request) return;
@@ -3208,7 +3336,9 @@ function retryClipLoadRequest(request: ClipLoadRequest | null = lastClipRequest)
   }
 }
 function retryLastClipLoad(): void {
+  if (lastClipRequest) dismissSearchProblem(lastClipRequest.id);
   retryClipLoadRequest(lastClipRequest);
+  settleProblemActionFocus();
 }
 function setInspectorLoading(loading: boolean): void {
   inspectorLoading = loading;
@@ -3662,7 +3792,7 @@ async function enqueueSelected(): Promise<void> {
       const metadata = await searchSession.fetchStageMetadata(stage);
       const count = enqueueStagedSelection(outputSession.staged.get(stage.key) ?? stage, metadata);
       added += count;
-      if (count) resolveSearchProblem(`card:${stage.key}`);
+      if (count) dismissSearchProblem(`card:${stage.key}`);
       outputSession.unstage(stage.key);
     } catch (error) {
       const reason = (error as Error).message;
@@ -3721,7 +3851,7 @@ function enqueue(again = false): void {
       }
       inspectorRequest = { settings, items };
       resolveSearchProblem(problemId);
-      if (clipReq.key) resolveSearchProblem(`card:${clipReq.key}`);
+      if (clipReq.key) dismissSearchProblem(`card:${clipReq.key}`);
       if (!passingMessage || passingMessage.queueIds?.some((id) => previous?.items.has(id))) postPassingMessage(downloadsConfirmation(addedIds.length), 'success', SHOW_DOWNLOADS_ACTION, undefined, addedIds);
     } else if (duplicate) {
       setInspectorNotice('Already in downloads.', false, undefined, 'action', { queueId: duplicate, statuses: DOWNLOADED_DUPLICATE_STATUSES });

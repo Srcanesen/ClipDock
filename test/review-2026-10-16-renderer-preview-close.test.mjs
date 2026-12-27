@@ -44,10 +44,40 @@ for (const replacement of ['youtube', 'pexels']) {
     assert.equal(h.elements.get('preview-selected-btn').getAttribute('aria-pressed'), 'true');
     assert.equal(h.elements.get('workspace').classList.contains('theater'), true);
     assert.equal(h.previewCalls.close, 1);
-    if (replacement === 'youtube') {
-      h.previewState({ state: 'closed', reason: 'escape' });
-      assert.equal(h.elements.get('preview-selected-btn').getAttribute('aria-pressed'), 'false');
-      assert.equal(h.activeElement, h.elements.get('preview-selected-btn'));
-    }
   });
 }
+
+test('Escape focuses Results when another card is loading during a preview', async () => {
+  const h = createHarness();
+  const back = h.elements.get('back-to-results');
+  back.classList.add('hidden');
+  await h.fireReady();
+  const input = h.elements.get('youtube-search-input');
+  input.focus();
+  back.focus();
+  assert.equal(h.activeElement, input);
+  input.value = 'shots';
+  fire(h.elements.get('youtube-search-form'), 'submit');
+  await h.flush();
+  h.searches.at(-1).entry.resolve(h.page);
+  await h.flush();
+  const [first, second] = h.elements.get('youtube-search-results').children;
+  find(first, el => el.dataset.cardAction === 'advanced').click();
+  await h.flush();
+  assert.equal(back.classList.contains('hidden'), false);
+  const preview = h.elements.get('preview-selected-btn');
+  preview.click();
+  await h.flush();
+  assert.equal(preview.getAttribute('aria-pressed'), 'true');
+  const pending = deferred();
+  h.api.loadYoutube = () => pending.promise;
+  h.elements.get('common-intent').value = 'download';
+  fire(h.elements.get('common-intent'), 'change');
+  const add = find(second, el => el.dataset.cardAction === 'enqueue');
+  add.focus();
+  add.click();
+  h.keydown({ key: 'Escape' });
+  assert.equal(preview.disabled, true);
+  assert.equal(preview.getAttribute('aria-pressed'), 'false');
+  assert.equal(h.activeElement, back);
+});
