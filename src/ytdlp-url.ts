@@ -32,6 +32,11 @@ export function validateYoutubeUrl(input: unknown): ValidYoutubeUrl | null {
 export const PIN_ID = /^(?:\d{1,40}|e1_[A-Za-z0-9_-]{40,100})$/;
 /** pinterest.com, www.pinterest.com, or a two-letter country subdomain such as tr.pinterest.com. */
 export const pinterestPinHost = (host: string): boolean => /^(?:(?:www|[a-z]{2})\.)?pinterest\.com$/.test(host);
+const PINTEREST_PIN_PATH = /^\/pin\/([^/]+)(?:\/sent)?\/?$/;
+export function pinterestPinId(pathname: string): string | null {
+  const match = pathname.match(PINTEREST_PIN_PATH);
+  return match && PIN_ID.test(match[1]) ? match[1] : null;
+}
 const PINTEREST_SHORT_TOKEN = /^[A-Za-z0-9_-]{1,80}$/;
 
 /** Validate and normalize one anonymous Pinterest search query. */
@@ -60,9 +65,9 @@ export function validatePinterestUrl(input: unknown): ValidPinterestUrl | null {
   const host = parsed.hostname.toLowerCase();
   const authority = input.match(/^https:\/\/([^/?#]*)/i)?.[1] ?? '';
   if (parsed.protocol !== 'https:' || !pinterestPinHost(host) || authority.toLowerCase() !== host || parsed.port || parsed.username || parsed.password || parsed.hash) return null;
-  const match = parsed.pathname.match(/^\/pin\/([^/]+)(?:\/sent)?\/?$/);
-  if (!match || !PIN_ID.test(match[1])) return null;
-  return { url: `https://www.pinterest.com/pin/${match[1]}/`, pinId: match[1] };
+  const pinId = pinterestPinId(parsed.pathname);
+  if (!pinId) return null;
+  return { url: `https://www.pinterest.com/pin/${pinId}/`, pinId };
 }
 
 function secureUrl(input: unknown): URL | null {

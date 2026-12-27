@@ -206,6 +206,8 @@ searchSession.subscribe((event) => {
       renderedSubtitleCues = null; document.getElementById('subtitle-results')?.replaceChildren(); renderMetadata();
     } else if (event.provider === 'social') {
       previewSession.invalidate();
+      const socialInput = document.getElementById('social-url') as HTMLInputElement | null;
+      if (event.url && socialInput) socialInput.value = event.url;
       renderSocialPlatform(view.socialPlatform, view.socialPlatform ? 'loading' : 'invalid');
       renderSocialMetadata();
     } else if (event.provider === 'pinterest') {
@@ -274,8 +276,6 @@ searchSession.subscribe((event) => {
           id: `status:${Date.now()}`,
           name: event.label || 'Clip',
           reason: event.reason ?? event.text,
-          actionLabel: 'Try again',
-          runAction: () => undefined,
         });
       }
     } else {
@@ -379,6 +379,7 @@ const queueProgressViews = new Map<string, {row: HTMLElement; status: HTMLElemen
 const dirtyQueueProgress = new Set<string>();
 let previewBoundsTimer: number | null = null;
 const previewSession = new PreviewSession<HTMLElement>();
+let activeYoutubePreview: { id: string; startAt?: number; resultKey: string | null } | null = null;
 const statusSession = new StatusRefreshSession();
 let statusRefreshTimer: number | null = null;
 let hostStatus: StatusSnapshot | null = null;
@@ -391,8 +392,8 @@ type PassingTone = 'info' | 'success' | 'working';
 const MESSAGE_ICONS: Record<PassingTone, string> = { info: '#i-alert', success: '#i-check', working: '#i-retry' };
 interface SearchMessageAction { label: string; run: () => void }
 interface PassingMessage { text: string; tone: PassingTone; action?: SearchMessageAction; fileName?: string; queueIds?: string[]; queueCounts?: { active: number; waiting: number } }
-interface SearchProblem { id: string; name: string; reason: string; actionLabel: 'Try again' | 'Show in Downloads'; runAction: () => void }
-interface ClipLoadRequest { id: string; name: string; provider: Provider; url?: string; resultId?: string | null; key?: string | null; thumbnailDataUrl?: string | null }
+interface SearchProblem { id: string; name: string; reason: string; actionLabel?: 'Try again' | 'Show in Downloads'; runAction?: () => void }
+interface ClipLoadRequest { id: string; name: string; provider: Provider; url?: string; resultId?: string | null; key?: string | null; thumbnailDataUrl?: string | null; pexelsKind?: PexelsKind }
 let passingMessage: PassingMessage | null = null;
 let loadingMessage: PassingMessage | null = null;
 let searchProblems: SearchProblem[] = [];
@@ -1270,6 +1271,17 @@ function applyCommonDefaultsFromControls(patch: RawItemOutput): void {
   if (accepted.intent !== undefined) writePreference('timeline-placement', placementForIntent(accepted.intent));
   renderCommonOutputSummary(); renderSelectionToolbar();
 }
+function positionCommonOutputPanel(): void {
+  const common = document.getElementById('common-output') as HTMLDetailsElement | null;
+  if (!common?.open) return;
+  const panel = common.querySelector('.common-output-panel') as HTMLElement | null;
+  if (!panel) return;
+  const anchor = common.getBoundingClientRect();
+  const width = Math.min(360, window.innerWidth - 32);
+  const left = Math.max(16, Math.min(anchor.left, window.innerWidth - width - 16));
+  panel.style.left = `${left - anchor.left}px`;
+  panel.style.right = 'auto';
+}
 function renderCommonOutputControls(): void {
   const setValue = (id: string, value: string): void => { const control = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null; if (control) control.value = value; };
   setValue('common-profile', outputSession.defaults.profile); setValue('common-quality', outputSession.defaults.quality); setValue('common-media-mode', outputSession.defaults.mediaMode); setValue('common-audio-format', outputSession.defaults.audioFormat); setValue('common-intent', outputSession.defaults.intent); setValue('common-target-bin', outputSession.defaults.targetBin); setValue('common-subtitle-language', outputSession.defaults.subtitleLanguage);
@@ -1565,7 +1577,7 @@ function buildClipLoadRequest(provider: Provider, url?: string): ClipLoadRequest
           : `load:${provider}`;
   const cardTitle = currentClipLabel();
   const name = selectedKey ? cardTitle : (cleanUrl || `${providerLabel(provider)} clip`);
-  return { id, name, provider, url, resultId, key: selectedKey, thumbnailDataUrl: outputSession.selected?.thumbnailDataUrl ?? null };
+  return { id, name, provider, url, resultId, key: selectedKey, thumbnailDataUrl: outputSession.selected?.thumbnailDataUrl ?? null, pexelsKind: provider === 'pexels' ? searchSession.view.stockKind : undefined };
 }
 function postPassingMessage(text: string, tone: PassingTone = 'info', action?: SearchMessageAction, fileName?: string, queueIds?: string[]): void {
   const counts = /(\d+) downloading, (\d+) waiting\./.exec(text);
@@ -1860,13 +1872,21 @@ function renderSearchProblems(): void {
     reasonEl.textContent = entry.reason;
     reasonEl.hidden = false;
     reasonEl.classList?.remove?.('hidden');
-    searchProblemAction = entry.runAction;
+    const action = entry.actionLabel && entry.runAction ? { label: entry.actionLabel, run: entry.runAction } : null;
+    searchProblemAction = action?.run ?? null;
     if (actionBtn) {
-      actionBtn.textContent = entry.actionLabel;
-      actionBtn.hidden = false;
-      actionBtn.removeAttribute?.('hidden');
-      actionBtn.classList?.remove?.('hidden');
-      actionBtn.title = entry.actionLabel;
+      if (action) {
+        actionBtn.textContent = action.label;
+        actionBtn.hidden = false;
+        actionBtn.removeAttribute?.('hidden');
+        actionBtn.classList?.remove?.('hidden');
+        actionBtn.title = action.label;
+      } else {
+        actionBtn.hidden = true;
+        actionBtn.classList?.add?.('hidden');
+        actionBtn.textContent = '';
+        actionBtn.title = '';
+      }
     }
     if (dismissBtn) { dismissBtn.setAttribute('aria-label', 'Dismiss problem'); dismissBtn.title = 'Dismiss'; }
   } else {
@@ -1903,13 +1923,16 @@ function renderSearchProblems(): void {
         copy.append(name, reason);
         const actions = document.createElement('div');
         actions.className = 'search-problem-item-actions';
-        const act = button(entry.actionLabel, () => { entry.runAction(); settleProblemActionFocus(); });
-        act.className = 'btn sm search-problem-item-action';
+        if (entry.actionLabel && entry.runAction) {
+          const act = button(entry.actionLabel, () => { entry.runAction?.(); settleProblemActionFocus(); });
+          act.className = 'btn sm search-problem-item-action';
+          actions.append(act);
+        }
         const dismiss = button('×', () => { dismissSearchProblem(entry.id); settleProblemActionFocus(); });
         dismiss.className = 'icon-btn search-problem-item-dismiss';
         dismiss.setAttribute('aria-label', `Dismiss problem for ${entry.name}`);
         dismiss.title = 'Dismiss';
-        actions.append(act, dismiss);
+        actions.append(dismiss);
         row.append(copy, actions);
         list.append(row);
       }
@@ -1936,6 +1959,8 @@ function updateCardErrorDom(key: string): void {
   box.setAttribute('aria-hidden', String(!reason));
   const text = findResultDescendant(box, (element) => element.dataset?.field === 'card-error-reason');
   if (text) text.textContent = reason ?? '';
+  const retry = findResultDescendant(box, (element) => element.dataset?.cardAction === 'retry');
+  if (retry) { const canRetry = pendingCardRetries.has(key); retry.hidden = !canRetry; retry.classList.toggle('hidden', !canRetry); }
   const main = findResultDescendant(row, (element) => element.dataset?.cardAction === 'enqueue') as HTMLButtonElement | null;
   if (main) {
     main.hidden = !!reason;
@@ -1955,8 +1980,7 @@ function setCardProblem(key: string, name: string, reason: string, retry?: () =>
     id: `card:${key}`,
     name,
     reason,
-    actionLabel: 'Try again',
-    runAction: () => { clearCardErrorForRetry(key); retry?.(); },
+    ...(retry ? { actionLabel: 'Try again' as const, runAction: () => { clearCardErrorForRetry(key); retry(); } } : {}),
   });
   updateCardErrorDom(key);
 }
@@ -2126,6 +2150,7 @@ function currentPreviewBounds(targetOverride: HTMLElement | null = null): Previe
 }
 function clearPreviewState(restoreFocus = false): void {
   if (previewBoundsTimer !== null) { window.clearTimeout(previewBoundsTimer); previewBoundsTimer = null; }
+  activeYoutubePreview = null;
   const { provider: stoppedProvider, closeToken } = previewSession.clear();
   if (closeToken) void window.clipdockAPI.closeYoutubePreview().then((closed) => previewSession.closeSettled(closeToken, closed)).catch(() => previewSession.closeSettled(closeToken, false));
   const pexelsOverlay = document.getElementById('pexels-preview-overlay');
@@ -2156,8 +2181,7 @@ function reportPreviewFailure(message: string, clipId = outputSession.selected?.
     id: problemId,
     name: currentClipLabel(),
     reason: message,
-    actionLabel: 'Try again',
-    runAction: retry ?? (() => { dismissSearchProblem(problemId); }),
+    ...(retry ? { actionLabel: 'Try again' as const, runAction: retry } : {}),
   });
 }
 async function startYoutubePreview(id: string, startAt?: number, resultKey: string | null = outputSession.selected?.key ?? null): Promise<void> {
@@ -2166,7 +2190,7 @@ async function startYoutubePreview(id: string, startAt?: number, resultKey: stri
     void startYoutubePreview(id, startAt, resultKey);
   };
   if (searchSession.view.searchBusy) { reportPreviewFailure('Preview is unavailable while a search is running.', id, retryPreview); return; }
-  if (!VIDEO_ID.test(id)) { reportPreviewFailure('Preview is unavailable for this clip. Use Open on YouTube instead.', id, retryPreview); return; }
+  if (!VIDEO_ID.test(id)) { reportPreviewFailure('Preview is unavailable for this clip. Use Open on YouTube instead.', id); return; }
   if (previewSession.source !== null) stopPreview();
   setInspectorOpen(true);
   const body = document.getElementById('inspector-body');
@@ -2181,7 +2205,9 @@ async function startYoutubePreview(id: string, startAt?: number, resultKey: stri
     reportPreviewFailure('The preview player is off screen. Scroll to the preview or use Open on YouTube.', id, retryPreview);
     return;
   }
-  const request = previewSession.beginYoutube(target, resultKey); updatePreviewButton();
+  const request = previewSession.beginYoutube(target, resultKey);
+  activeYoutubePreview = { id, startAt, resultKey };
+  updatePreviewButton();
   try {
     const opened = await window.clipdockAPI.openYoutubePreview(id, startAt, bounds);
     if (previewSession.isStale(request)) return;
@@ -2199,7 +2225,14 @@ async function watchYoutube(id: string, startAt?: number): Promise<void> {
 }
 function handleYoutubePreviewState(state: YoutubePreviewState): void {
   if (previewSession.receiveYoutubeState(state) !== 'ended') return;
-  if (state.state === 'failed') { reportPreviewFailure('YouTube preview could not play here. Use Open on YouTube.'); }
+  const preview = activeYoutubePreview;
+  if (state.state === 'failed') {
+    const retryPreview = preview ? () => {
+      dismissSearchProblem(`preview:${preview.id}`);
+      void startYoutubePreview(preview.id, preview.startAt, preview.resultKey);
+    } : undefined;
+    reportPreviewFailure('YouTube preview could not play here. Use Open on YouTube.', preview?.id ?? outputSession.selected?.resultId ?? 'preview', retryPreview);
+  }
   clearPreviewState(state.reason === 'escape');
 }
 function startPexelsPreview(asset: PexelsAsset, resultKey: string | null = outputSession.selected?.key ?? null): void {
@@ -3324,6 +3357,7 @@ function setInspectorError(message: string | null): void {
 function retryClipLoadRequest(request: ClipLoadRequest | null = lastClipRequest): void {
   if (!request) return;
   setProvider(request.provider);
+  if (request.provider === 'pexels' && request.pexelsKind) setPexelsKind(request.pexelsKind);
   outputSession.select(request.key && request.resultId ? { key: request.key, resultId: request.resultId, thumbnailDataUrl: request.thumbnailDataUrl ?? null } : null);
   if (request.provider === 'youtube') {
     const url = request.url ?? searchSession.view.youtubeUrl;
@@ -3887,12 +3921,6 @@ function enqueue(again = false): void {
       id: problemId,
       name: metadata.title,
       reason,
-      actionLabel: 'Try again',
-      runAction: () => {
-        dismissSearchProblem(problemId);
-        if (!inspectorOpen) setInspectorOpen(true);
-        (document.getElementById('range-in') as HTMLElement | null)?.focus?.();
-      },
     });
   }
 }
@@ -3942,7 +3970,9 @@ async function connectPexels(source: StockProvider = 'pexels', inline = false): 
   const input = (inline ? document.getElementById('stock-key-input') : document.getElementById(`${source}-api-key`)) as HTMLInputElement | null;
   if (!input) return;
   const key = input.value;
+  const providerBefore = searchSession.view.provider;
   const connected = await searchSession.connectStock(source, key);
+  if (searchSession.view.provider !== providerBefore) return;
   if (!connected) { input.focus?.(); return; }
   const searchSurface = document.getElementById('search-surface') as HTMLElement | null;
   const searchInput = document.getElementById('youtube-search-input') as HTMLInputElement | null;
@@ -4405,11 +4435,12 @@ window.addEventListener('DOMContentLoaded', () => {
     dialog?.removeAttribute?.('open');
     focusAfterFirstUse();
   });
-  window.addEventListener('resize', () => { if (openHistoryMenu) closeHistoryActions(); fitAllCardActionLabels(); });
+  window.addEventListener('resize', () => { if (openHistoryMenu) closeHistoryActions(); fitAllCardActionLabels(); positionCommonOutputPanel(); });
   document.fonts?.ready?.then?.(() => { fitAllCardActionLabels(); }).catch?.(() => undefined);
   wirePreviewControls();
   document.addEventListener?.('pointerdown', (event) => { if (openHistoryMenu && event.target instanceof Node && !openHistoryMenu.contains(event.target) && event.target !== historyMenuTrigger) closeHistoryActions(); });
   document.addEventListener?.('pointerdown', (event) => { const common = document.getElementById('common-output') as HTMLDetailsElement | null; if (common?.open && event.target instanceof Node && !common.contains(event.target)) common.open = false; });
+  document.getElementById('common-output')?.addEventListener('toggle', () => positionCommonOutputPanel());
   ($('youtube-search-input') as HTMLInputElement).addEventListener('input', () => {
     const input = $('youtube-search-input') as HTMLInputElement;
     const value = input.value;

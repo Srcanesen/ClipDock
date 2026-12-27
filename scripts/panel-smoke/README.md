@@ -124,8 +124,8 @@ panel in its own temporary folder.
   MP4 and Edit-ready to ProRes/PCM MOV.
 - `L` — at 560 px wide the tabs and main action button are reachable and
   clickable.
-- `M` — Pexels and Pixabay without a key show their message and open Setup;
-  Pinterest shows its paste/search state without calling the network.
+- `M` — Pexels and Pixabay without a key show their message and the key field
+  on Search; Pinterest shows its paste/search state without calling the network.
 - `error-state` — when the host stops, Refresh shows the error state.
 
 Resolve-only assertions are skipped by name in `--no-resolve`, never silently

@@ -1,4 +1,5 @@
 import { isStock, type PexelsKind, type Provider, type ResultSelection, type StagedSelection, type StockProvider } from './output-model';
+import { pinterestPinHost, pinterestPinId } from '../ytdlp-url';
 import { SEARCH_MIN_CHARS_MESSAGE, SEARCH_MAX_CHARS_MESSAGE, STOCK_CONNECTED_SAVED_MESSAGE, STOCK_EXISTING_CONNECTION_KEPT, classifyStockConnectFailure, stockConnectErrorMessageBase, stockConnectErrorKeepsExisting, stockValidKeyMessage, stockRejectedKeyReason, stockServiceErrorReason, stockUnreachableReason } from '../messages';
 import {
   resultKeyFor,
@@ -380,9 +381,14 @@ export function pinterestUrlFromSearch(input: string): string | null {
     const short = parsed.pathname.match(/^\/([A-Za-z0-9_-]{1,80})\/?$/);
     return short ? `https://pin.it/${short[1]}` : null;
   }
-  if (host !== 'pinterest.com' && host !== 'www.pinterest.com') return null;
-  const match = parsed.pathname.match(/^\/pin\/(\d{1,40}|e1_[A-Za-z0-9_-]{40,100})\/?$/);
-  return match ? `https://www.pinterest.com/pin/${match[1]}/` : null;
+  if (!pinterestPinHost(host)) return null;
+  const pinId = pinterestPinId(parsed.pathname);
+  return pinId ? `https://www.pinterest.com/pin/${pinId}/` : null;
+}
+
+export function socialUrlFromSearch(input: string): string | null {
+  if (!detectSocialPlatform(input)) return null;
+  return parseSearchLink(input)?.source ?? null;
 }
 
 export function detectSocialPlatform(input: string): SocialPlatform | null {
@@ -661,7 +667,8 @@ export class SearchSession {
 
   clearYoutubeLink(): void {
     this.#youtubeUrl = '';
-    this.#record('youtube').query = '';
+    const record = this.#record('youtube');
+    if (routeSearchInput(record.query, 'youtube').kind !== 'search') record.query = '';
     this.#loadedLinks.delete('youtube');
   }
 
@@ -962,13 +969,16 @@ export class SearchSession {
     this.#metadataBusy = true;
     const record = this.#record('social');
     record.social = null;
-    this.#socialPlatform = detectSocialPlatform(url);
-    this.#emit({ kind: 'metadata-start', provider: 'social', url, statusText: 'Loading the clip…' });
+    const cleanUrl = socialUrlFromSearch(url);
+    const target = cleanUrl ?? url;
+    if (cleanUrl) record.socialUrl = cleanUrl;
+    this.#socialPlatform = detectSocialPlatform(target);
+    this.#emit({ kind: 'metadata-start', provider: 'social', url: target, statusText: 'Loading the clip…' });
     try {
-      const metadata = await this.#adapter.loadSocial(url);
+      const metadata = await this.#adapter.loadSocial(target);
       if (this.#metadataGuard.isStale(request) || this.#provider !== 'social') return;
       record.social = metadata;
-      this.#loadedLinks.set('social', url.trim());
+      this.#loadedLinks.set('social', target.trim());
       void this.#adapter.loadSocialThumbnail?.(metadata.source).then((thumbnail) => {
         if (!thumbnail || this.#metadataGuard.isStale(request) || this.#provider !== 'social' || record.social?.id !== metadata.id) return;
         record.social = { ...record.social, thumbnailDataUrl: thumbnail };
@@ -997,10 +1007,11 @@ export class SearchSession {
     this.#metadataBusy = true;
     const record = this.#record('pinterest');
     record.pinterest = null;
-    if (url) record.pinterestUrl = url;
-    this.#emit({ kind: 'metadata-start', provider: 'pinterest', url, statusText: 'Loading Pinterest Pin…' });
+    const target = pinterestUrlFromSearch(url) ?? url;
+    if (target) record.pinterestUrl = target;
+    this.#emit({ kind: 'metadata-start', provider: 'pinterest', url: target, statusText: 'Loading Pinterest Pin…' });
     try {
-      const metadata = await this.#adapter.loadPinterest(url);
+      const metadata = await this.#adapter.loadPinterest(target);
       if (this.#metadataGuard.isStale(request) || this.#provider !== 'pinterest') return;
       record.pinterest = { ...metadata, thumbnailUrl: metadata.thumbnailUrl ?? posterDataUrl };
       record.pinterestUrl = metadata.source;

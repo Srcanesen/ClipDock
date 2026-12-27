@@ -852,7 +852,7 @@ export class GalleryDlWorker {
       // Artifact discovery and validation are performed from the private job directory below.
       // gallery-dl treats --filesize-max rejection as a successful skip.
       if (/file size (?:is )?larger than allowed maximum/i.test(result.stderr)) throw new Error(sizeLimitMessage(expectedKind));
-      if (result.code !== 0 || /error when extracting download urls/i.test(result.stderr)) throw new Error(mapError(result.stderr, true));
+      if (result.code !== 0 || /error when extracting download urls/i.test(result.stderr)) throw new Error(result.stderr);
       if (/no module named ['"]?yt[_-]?dlp|yt[_-]?dlp.*(?:module|required|not found|missing)|(?:module|package).*yt[_-]?dlp/i.test(result.stderr)) throw new Error(PINTEREST_YTDLP_ERROR);
       const scanned = outputFiles(jobDir);
       if (scanned.symlink || scanned.files.length > MAX_OUTPUT_FILES) throw new Error(PINTEREST_SAFETY_ERROR);

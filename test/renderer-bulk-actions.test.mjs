@@ -284,7 +284,7 @@ test('History filter chips prune hidden selections so Delete files counts only v
   assert.equal(h.elements.get('history-status').textContent, "0 deleted, 1 failed: The file couldn't be deleted safely.");
   h.elements.get('history-provider-chips').children.find(chip => chip.dataset.value === 'pexels').click();
   assert.equal(h.elements.get('history-selection-count').textContent, '0 selected');
-  assert.equal(h.elements.get('history-status').textContent, '1 clip in History.');
+  assert.equal(h.elements.get('history-status').textContent, 'Showing 1 of 3 clips in History.');
 });
 
 

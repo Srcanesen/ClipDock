@@ -52,12 +52,12 @@ export default {
 
     await ctx.step('searching History narrows the rows and clearing restores them', async () => {
       await driver.fill('#history-search-input', 'Clip 08');
-      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 1 && document.querySelector('#history-status')?.textContent === '1 clip in History.'`, { equals: true, timeoutMs: 5000, label: 'History search matches one' });
+      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 1 && document.querySelector('#history-status')?.textContent === 'Showing 1 of 3 clips in History.'`, { equals: true, timeoutMs: 5000, label: 'History search matches one' });
       const row = await driver.text('#history-list .history-row');
       const status = await driver.text('#history-status');
       expectTrue('filtered row title', row.includes('Dock Test Clip 08'));
       expectTrue('filtered row file', row.includes('Dock Test Clip 08 [ytdock00008] [Custom range].mp4'));
-      expectEqual('filtered status', '1 clip in History.', status);
+      expectEqual('filtered status', 'Showing 1 of 3 clips in History.', status);
       await driver.fill('#history-search-input', '');
       await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 3 && document.querySelector('#history-status')?.textContent === '3 clips in History.'`, { equals: true, timeoutMs: 5000, label: 'History search cleared' });
       return { expected: { filtered: 1, cleared: 3 }, actual: { row: row.slice(0, 200), status } };

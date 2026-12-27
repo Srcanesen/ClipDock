@@ -42,6 +42,7 @@ export interface HistoryRecord {
 export interface HistoryDeleteResult {
   deleted: boolean;
   removed: boolean;
+  reason?: 'missing' | 'replaced';
   historyWriteFailed?: true;
   warning?: string;
   removedCardIds?: string[];
@@ -178,8 +179,12 @@ export function filterHistoryRecords(
 export function historyStatusCopy(total: number, matches: number, visible: number): string {
   if (total === 0) return 'No downloads saved yet.';
   if (matches === 0) return 'No clips match the current search or filters.';
-  if (visible === matches) return `${matches} clip${matches === 1 ? '' : 's'} in History.`;
-  return `Showing ${visible} of ${matches} clips in History.`;
+  if (matches === total) {
+    if (visible === matches) return `${matches} clip${matches === 1 ? '' : 's'} in History.`;
+    return `Showing ${visible} of ${matches} clips in History.`;
+  }
+  if (visible === matches) return `Showing ${matches} of ${total} clips in History.`;
+  return `Showing ${visible} of ${matches} matches out of ${total} clips in History.`;
 }
 
 export function historyFileSignature(records: readonly HistoryRecord[]): string {
@@ -457,8 +462,9 @@ export class HistorySession {
   }
 
   async deleteSingle(id: string): Promise<{ result: HistoryDeleteResult; message: string; ok: boolean }> {
-    const wasMissing = this.record(id)?.available === false;
+    const listedMissing = this.record(id)?.available === false;
     const result = await this.#deleteRecord(id);
+    const wasMissing = listedMissing || result.reason === 'missing';
     const outcome = result.deleted
       ? result.removed ? 'Removed from History and deleted the file.' : 'Deleted the file; kept its History entry.'
       : result.removed

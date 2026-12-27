@@ -57,6 +57,32 @@ for (const [deleted, removed, expected] of [
   }
 }
 
+test('History does not say a file was kept when it vanished after the list was drawn', async () => {
+  const message = await deleteFromHistory({ deleted: false, removed: true, reason: 'missing' });
+  assert.equal(message.textContent, 'Removed from History. The file was already missing.');
+});
+
+test('a symlink or a folder in the file\'s place is reported as a replacement and kept', async t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'clipdock-replaced-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const root = ManagedRoot.prepare(path.join(dir, 'managed'));
+  const history = new DownloadHistory(path.join(dir, 'history.json'), root);
+  t.after(() => history.dispose());
+  const ledger = new DownloadLedger(history, () => false);
+  const outside = path.join(dir, 'outside.mp4');
+  fs.writeFileSync(outside, 'outside');
+  for (const [name, replace] of [['link.mp4', media => fs.symlinkSync(outside, media)], ['folder.mp4', media => fs.mkdirSync(media)]]) {
+    const media = path.join(root.providerPath('youtube'), name);
+    fs.writeFileSync(media, 'media');
+    const card = ledger.register({ path: media }, root);
+    fs.renameSync(media, `${media}.original`);
+    replace(media);
+    assert.deepEqual(ledger.deleteCard(card), { deleted: false, message: 'The file changed or was replaced, so it was kept.' });
+    assert.equal(fs.lstatSync(media).isSymbolicLink() || fs.lstatSync(media).isDirectory(), true);
+  }
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'outside');
+});
+
 test('History retains the specific persistence-failure diagnostic when media was deleted', async () => {
   const message = await deleteFromHistory({ deleted: true, removed: true, historyWriteFailed: true });
   assert.equal(message.textContent, 'File deleted, but History could not be updated.');

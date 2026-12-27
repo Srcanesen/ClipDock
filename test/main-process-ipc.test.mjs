@@ -58,7 +58,7 @@ const cases = {
   },
   pinterest: {
     success: [pinStart, event('downloading', 'Pinterest download complete.', 100), completed],
-    failure: [pinStart, event('failed', 'Pinterest download failed.')], failureMessage: 'Pinterest download failed.',
+    failure: [pinStart, event('failed', 'There is not enough disk space to finish the Pinterest download.')], failureMessage: 'There is not enough disk space to finish the Pinterest download.',
     before: [cancelled], mid: [pinStart, event('downloading', 'Stopping download…'), cancelled],
     busy: 'Provider job job is already active.', disposed: 'Pinterest is not available.',
   },

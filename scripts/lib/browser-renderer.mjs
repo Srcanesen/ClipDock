@@ -13,7 +13,7 @@ export function bundleBrowserRenderer(dist) {
   const rendererJsPath = path.join(dist, 'renderer.js');
   if (!existsSync(rendererJsPath)) throw new Error('Missing renderer.js');
   const stateFiles = ['output-model', 'queue-model', 'search-session', 'item-output-session', 'preview-session', 'status-session', 'history-session'];
-  const sharedFiles = ['messages'];
+  const sharedFiles = ['messages', 'ytdlp-url'];
   const resolveBindings = (source, fromRenderer) => source.replace(/require\(\s*(['"])([^'"]+)\1\s*\)/g, (_, quote, dependency) => {
     let name;
     if (fromRenderer) {

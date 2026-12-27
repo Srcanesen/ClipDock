@@ -9,7 +9,7 @@ import { ProviderJobCancelledError, ProviderJobRejectedError } from './provider-
 import type { createMediaPrep } from './media-prep';
 import type { TimelineAutomation } from './transfer';
 import type { HistoryDeleteResult, MediaProfile, QueueDeleteResult } from './shared';
-import { HISTORY_DELETE_FILE_WARNING, HISTORY_FILE_DELETED_MESSAGE, MISSING_FILE_MESSAGE } from './messages';
+import { HISTORY_DELETE_FILE_WARNING, HISTORY_FILE_CHANGED_WARNING, HISTORY_FILE_DELETED_MESSAGE, MISSING_FILE_MESSAGE } from './messages';
 
 export type Card = Readonly<{ path: string; profile?: string; automation?: TimelineAutomation; historyId?: string; trustedRoot?: ManagedRoot; passive?: boolean; subtitlePath?: string; ownerPath?: string; ownedMedia?: OwnedFile; ownedSubtitle?: OwnedFile }>;
 
@@ -260,6 +260,7 @@ export class DownloadLedger {
     if (typeof cardId !== 'string' || !card) {
       const registered = typeof cardId === 'string' ? this.cards.get(cardId) : undefined;
       if (registered && deletePathIsMissing(registered.path)) return { deleted: false, reason: 'missing', message: MISSING_FILE_MESSAGE };
+      if (registered) return { deleted: false, message: HISTORY_FILE_CHANGED_WARNING };
       return { deleted: false, message: "File wasn't deleted because its History entry is missing. It is still in Downloads." };
     }
     try {

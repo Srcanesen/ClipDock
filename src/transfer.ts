@@ -638,11 +638,11 @@ export function createTransfer(
               // Resolve's endFrame is exclusive: measured with -nogui, endFrame = frames matches a plain append, frames - 1 drops the last frame.
               appended = await (mediaPool as MediaPoolLike).AppendToTimeline([{ mediaPoolItem: clip, startFrame: 0, endFrame: frames, recordFrame }]);
             } catch (err) {
-              return { ok: false, kind: 'append-failed', message: `Couldn't add to the end of the timeline: ${msg(err)}.` };
+              return { ok: false, kind: 'append-failed', message: `Couldn't add at the playhead: ${msg(err)}.` };
             }
             const items = appendedItems(appended);
             if (!items) {
-              return { ok: false, kind: 'append-failed', message: "Couldn't add to the end of the timeline: Resolve added no clip." };
+              return { ok: false, kind: 'append-failed', message: "Couldn't add at the playhead: Resolve added no clip." };
             }
             const warning = await applyAutomation(project, timeline, clip, automation ? await itemStart(items[0]) : null, ctx.check, ctx.markerCheck, automation);
             return timelineSuccess('playhead', warning, automation);
