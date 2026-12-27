@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {EventEmitter} from 'node:events';
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {runInNewContext} from 'node:vm';
@@ -334,7 +335,7 @@ function shortsFixture() {
   return {data, items, cards: items[0].gridShelfViewModel.contents};
 }
 
-function shortsWorker(t, fetcher, entries = []) {
+function shortsWorker(t, fetcher, entries = [], extraOptions = {}) {
   const worker = new YtdlpWorker('/fixture/yt-dlp', () => {
     const child = new Child();
     queueMicrotask(() => {
@@ -342,7 +343,7 @@ function shortsWorker(t, fetcher, entries = []) {
       child.emit('close', 0);
     });
     return child;
-  }, fetcher, {sessionDir: temp(t)});
+  }, fetcher, {sessionDir: temp(t), ...extraOptions});
   t.after(() => worker.dispose());
   return worker;
 }
@@ -404,5 +405,113 @@ test('a stray Short from yt-dlp does not hide the filtered grid shelves', async 
   cards.push(second);
   const worker = shortsWorker(t, async () => new Response(shortsHtml(data)), [rawYoutube(1, 'short')]);
   const page = await worker.search('istanbul gece', 1, undefined, {orientation:'vertical'});
-  assert.deepEqual(page.results.map(item => item.id), ['JGEJR9nqACg', 'test0000001']);
+  // Keep yt-dlp's Short first and append new grid-shelf Shorts without duplicates.
+  assert.deepEqual(page.results.map(item => item.id), ['test0000001', 'JGEJR9nqACg']);
+});
+
+test('Shorts keeps yt-dlp results when the page read fails with 429', async t => {
+  const found = [1, 2, 3].map(i => rawYoutube(i, 'short'));
+  const rateLimited = shortsWorker(t, async () => new Response('Too Many Requests', {status: 429}), found);
+  const p429 = await rateLimited.search('ocean', 1, undefined, {orientation:'vertical'});
+  assert.deepEqual([p429.results.map(item => item.id), p429.totalResults], [['test0000001', 'test0000002', 'test0000003'], 3]);
+});
+
+test('Shorts keeps yt-dlp results when the page has no Shorts shelf', async t => {
+  const found = [1, 2, 3].map(i => rawYoutube(i, 'short'));
+  const noShelfHtml = shortsHtml({contents:{twoColumnSearchResultsRenderer:{primaryContents:{sectionListRenderer:{contents:[{itemSectionRenderer:{contents:[{videoRenderer:{videoId:'watch000001'}}]}}]}}}}});
+  const withoutShelf = shortsWorker(t, async () => new Response(noShelfHtml), found);
+  const pNoShelf = await withoutShelf.search('ocean', 1, undefined, {orientation:'vertical'});
+  assert.deepEqual([pNoShelf.results.map(item => item.id), pNoShelf.totalResults], [['test0000001', 'test0000002', 'test0000003'], 3]);
+});
+
+test('Shorts starts from yt-dlp results in order and adds page Shorts without repeats', async t => {
+  const found = [1, 2, 3].map(i => rawYoutube(i, 'short'));
+  const {data: d1, cards: c1} = shortsFixture();
+  const extra = structuredClone(c1[0]);
+  extra.shortsLockupViewModel.onTap.innertubeCommand.reelWatchEndpoint.videoId = 'test0000099';
+  c1.push(extra);
+  const combined = await shortsWorker(t, async () => new Response(shortsHtml(d1)), found).search('ocean', 1, undefined, {orientation:'vertical'});
+  assert.deepEqual([combined.results.map(item => item.id), combined.totalResults], [['test0000001', 'test0000002', 'test0000003', 'JGEJR9nqACg', 'test0000099'], 5]);
+});
+
+test('Shorts keeps each overlapping Short only once in yt-dlp order', async t => {
+  const found = [1, 2, 3].map(i => rawYoutube(i, 'short'));
+  const {data: d2, cards: c2} = shortsFixture();
+  const dup = structuredClone(c2[0]);
+  dup.shortsLockupViewModel.onTap.innertubeCommand.reelWatchEndpoint.videoId = 'test0000002';
+  c2.push(dup);
+  const deduped = await shortsWorker(t, async () => new Response(shortsHtml(d2)), found).search('ocean', 1, undefined, {orientation:'vertical'});
+  assert.deepEqual([deduped.results.map(item => item.id), deduped.totalResults], [['test0000001', 'test0000002', 'test0000003', 'JGEJR9nqACg'], 4]);
+});
+
+test('Shorts reports rate-limit message on 429 when yt-dlp found none', async t => {
+  const w429 = shortsWorker(t, async () => new Response('Too Many Requests', {status: 429}));
+  await assert.rejects(w429.search('ocean', 1, undefined, {orientation:'vertical'}), {message: 'YouTube rate limit reached. Try again later.'});
+});
+
+test('Shorts reports timeout message when page read times out and yt-dlp found none', async t => {
+  const wTimeoutAbort = shortsWorker(t, (_, {signal}) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), {once: true});
+  }), [], {metadataTimeoutMs: 25});
+  await assert.rejects(wTimeoutAbort.search('ocean', 1, undefined, {orientation:'vertical'}), {message: 'YouTube request timed out.'});
+
+  const wTimeoutHang = shortsWorker(t, () => new Promise(() => {}), [], {metadataTimeoutMs: 25});
+  await assert.rejects(wTimeoutHang.search('ocean', 1, undefined, {orientation:'vertical'}), {message: 'YouTube request timed out.'});
+});
+
+test('Shorts reports redirect message when page read redirects and yt-dlp found none', async t => {
+  const server = createServer((_req, res) => {
+    res.writeHead(302, {Location: 'https://consent.youtube.com/m'});
+    res.end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const {port} = server.address();
+  const wRealRedirect = shortsWorker(t, (_url, init) => fetch(`http://127.0.0.1:${port}/results`, init));
+  await assert.rejects(
+    wRealRedirect.search('ocean', 1, undefined, {orientation:'vertical'}),
+    {message: 'YouTube sent another page instead of the results. Try again later.'},
+  );
+});
+
+test('cancelling Shorts during page read after partial yt-dlp results still cancels and never caches late results', async t => {
+  let started;
+  const reading = new Promise(resolve => { started = resolve; });
+  const found = [1, 2, 3].map(i => rawYoutube(i, 'short'));
+  const worker = shortsWorker(t, (_, {signal}) => new Promise(resolve => started({signal, resolve})), found);
+  const pending = assert.rejects(worker.search('ocean', 1, undefined, {orientation:'vertical'}), /Couldn't search YouTube/);
+  const request = await Promise.race([reading, pending]);
+  await worker.cancel('youtube-search');
+  assert.equal(request.signal.aborted, true);
+  request.resolve(new Response(shortsHtml(shortsFixture().data)));
+  await pending;
+  assert.equal(worker.searchCache.get('["ocean","shorts"]'), null);
+});
+
+test('Shorts does not cache partial yt-dlp results when the page read fails, while healthy paging stays cached', async t => {
+  const {data, cards} = shortsFixture();
+  const card = videoId => {
+    const copy = structuredClone(cards[0]);
+    copy.shortsLockupViewModel.onTap.innertubeCommand.reelWatchEndpoint.videoId = videoId;
+    return copy;
+  };
+  cards.push(...Array.from({length: 11}, (_, i) => card(rawYoutube(i + 10).id)));
+  const replies = [
+    new Response('Too Many Requests', {status: 429}),
+    new Response(shortsHtml(data)),
+  ];
+  let pageReads = 0;
+  const worker = shortsWorker(t, async () => {
+    pageReads++;
+    return replies.shift();
+  }, [rawYoutube(1, 'short')]);
+
+  const first = await worker.search('ocean', 1, undefined, {orientation:'vertical'});
+  assert.deepEqual([first.results.map(item => item.id), first.totalResults, pageReads], [['test0000001'], 1, 1]);
+
+  const retried = await worker.search('ocean', 1, undefined, {orientation:'vertical'});
+  assert.deepEqual([retried.totalResults, retried.results.length, retried.results.slice(0, 2).map(item => item.id), pageReads], [13, 10, ['test0000001', 'JGEJR9nqACg'], 2]);
+
+  const page2 = await worker.search('ocean', 2, undefined, {orientation:'vertical'});
+  assert.deepEqual([page2.results.length, page2.totalResults, pageReads], [3, 13, 2]);
 });

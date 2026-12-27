@@ -113,6 +113,9 @@ export function isSharedResourceMessage(message: string): boolean {
 
 export const YOUTUBE_SHORTS_FORMAT_MESSAGE = "Couldn't read YouTube Shorts results.";
 export const YOUTUBE_SEARCH_FAILED_MESSAGE = "Couldn't search YouTube.";
+export const YOUTUBE_SEARCH_RATE_LIMIT_MESSAGE = stockRateLimitMessage('YouTube');
+export const YOUTUBE_SEARCH_TIMEOUT_MESSAGE = stockRequestTimedOutMessage('YouTube');
+export const YOUTUBE_SEARCH_REDIRECT_MESSAGE = 'YouTube sent another page instead of the results. Try again later.';
 export const SEARCH_RESULTS_TOO_LARGE_MESSAGE = 'Search results were too large.';
 export const YOUTUBE_METADATA_FAILED_MESSAGE = "Couldn't load the video details.";
 export const YOUTUBE_METADATA_FORMAT_MESSAGE = 'The video details were not in the expected format.';
@@ -153,7 +156,12 @@ export const DOWNLOAD_FAILURE_MESSAGES: readonly string[] = [
 ];
 
 export function isYoutubeSearchErrorMessage(message: string): boolean {
-  return message === YOUTUBE_SEARCH_FAILED_MESSAGE || message === YOUTUBE_SHORTS_FORMAT_MESSAGE || message === SEARCH_RESULTS_TOO_LARGE_MESSAGE;
+  return message === YOUTUBE_SEARCH_FAILED_MESSAGE
+    || message === YOUTUBE_SHORTS_FORMAT_MESSAGE
+    || message === SEARCH_RESULTS_TOO_LARGE_MESSAGE
+    || message === YOUTUBE_SEARCH_RATE_LIMIT_MESSAGE
+    || message === YOUTUBE_SEARCH_TIMEOUT_MESSAGE
+    || message === YOUTUBE_SEARCH_REDIRECT_MESSAGE;
 }
 export function isYoutubeMetadataErrorMessage(message: string): boolean {
   return message === YOUTUBE_METADATA_FAILED_MESSAGE || message === YOUTUBE_METADATA_FORMAT_MESSAGE || message === YOUTUBE_METADATA_MISMATCH_MESSAGE;
