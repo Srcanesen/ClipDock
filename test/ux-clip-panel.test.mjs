@@ -87,8 +87,8 @@ test('Audio only shows audio formats instead of quality and video output, and ch
     thumbnailDataUrl: null, heights: [2160, 1080], formatSummary: ['2160p', '1080p'], chapters: [],
   });
   await h.fireReady();
-  change(h, 'youtube-url', 'https://www.youtube.com/watch?v=aaaaaaaaaaa', 'input');
-  h.elements.get('load-youtube-btn').click();
+  change(h, 'youtube-search-input', 'https://www.youtube.com/watch?v=aaaaaaaaaaa', 'input');
+  fire(h.elements.get('youtube-search-form'), 'submit');
   await h.flush();
 
   assert.equal(h.elements.get('video-controls').classList.contains('hidden'), false);
@@ -132,8 +132,8 @@ test('More options starts closed without chapters, opens automatically with chap
     };
   };
   await h.fireReady();
-  change(h, 'youtube-url', 'https://www.youtube.com/watch?v=aaaaaaaaaaa', 'input');
-  h.elements.get('load-youtube-btn').click();
+  change(h, 'youtube-search-input', 'https://www.youtube.com/watch?v=aaaaaaaaaaa', 'input');
+  fire(h.elements.get('youtube-search-form'), 'submit');
   await h.flush();
 
   const more = h.elements.get('more-options');
@@ -154,8 +154,8 @@ test('More options starts closed without chapters, opens automatically with chap
   assert.equal(more.open, true);
 
   // Load a different clip WITH chapters -> opens automatically
-  change(h, 'youtube-url', 'https://www.youtube.com/watch?v=bbbbbbbbbbb', 'input');
-  h.elements.get('load-youtube-btn').click();
+  change(h, 'youtube-search-input', 'https://www.youtube.com/watch?v=bbbbbbbbbbb', 'input');
+  fire(h.elements.get('youtube-search-form'), 'submit');
   await h.flush();
   assert.equal(more.open, true, 'opens by itself when video has chapters');
   assert.equal(summary.textContent, 'Chapters (2) · Subtitles off · Active bin');
@@ -947,10 +947,10 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
     ['9 onLinkInput YouTube Press Load is derived and ends on restore', async () => {
       const h = createHarness();
       await h.fireReady();
-      const field = h.elements.get('youtube-url');
+      const field = h.elements.get('youtube-search-input');
       field.value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
       field.listeners.input();
-      h.elements.get('load-youtube-btn').click();
+      fire(h.elements.get('youtube-search-form'), 'submit');
       await h.flush();
       field.value = 'https://www.youtube.com/watch?v=bbbbbbbbbbb';
       field.listeners.input();

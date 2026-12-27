@@ -165,8 +165,8 @@ test('renderer setter resets paging/generation, rejects stale replies, and remem
   calls[2].resolve({...page('test0000004'),page:2}); await f.flush();
   let releaseMetadata;
   f.api.loadYoutube = () => new Promise(resolve => {releaseMetadata=resolve;});
-  f.elements.get('youtube-url').value = 'https://www.youtube.com/watch?v=test0000004';
-  f.elements.get('load-youtube-btn').click(); await f.flush();
+  const findDetails = (el) => el?.classList?.contains?.('youtube-details') ? el : (el?.children ?? []).map(findDetails).find(Boolean);
+  findDetails(f.elements.get('youtube-search-results').children[0]).click(); await f.flush();
   f.test.setOrientation('horizontal'); await f.flush();
   assert.deepEqual([calls[3].page,calls[3].options.orientation],[1,'horizontal']);
   releaseMetadata({id:'test0000004',title:'Stale detail',duration:1,channel:null,thumbnailUrl:null,heights:[],formatSummary:[],chapters:[]});

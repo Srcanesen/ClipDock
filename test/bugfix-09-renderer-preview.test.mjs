@@ -14,8 +14,9 @@ for (const provider of ['youtube', 'social', 'pinterest', 'pexels']) {
     const h = createHarness({ eventsOnly: true });
     h.api.pexelsKeyStatus = async () => ({ connected: true, persisted: false, message: '' });
     await h.fireReady();
-    h.elements.get('youtube-url').value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
-    h.elements.get('load-youtube-btn').click(); await h.flush();
+    h.elements.get('youtube-search-input').value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
+    h.elements.get('youtube-search-input').listeners.input();
+    h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} }); await h.flush();
     let finishPreview;
     h.api.openYoutubePreview = () => new Promise(resolve => { finishPreview = resolve; });
     h.elements.get('preview-selected-btn').click();
@@ -25,8 +26,9 @@ for (const provider of ['youtube', 'social', 'pinterest', 'pexels']) {
     const pendingMetadata = () => { metadataCalls++; return new Promise(() => {}); };
     if (provider === 'youtube') {
       h.api.loadYoutube = pendingMetadata;
-      h.elements.get('youtube-url').value = 'https://www.youtube.com/watch?v=bbbbbbbbbbb';
-      h.elements.get('load-youtube-btn').click();
+      h.elements.get('youtube-search-input').value = 'https://www.youtube.com/watch?v=bbbbbbbbbbb';
+      h.elements.get('youtube-search-input').listeners.input();
+      h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} });
     } else {
       h.elements.get(`provider-${provider}`).click();
       if (provider === 'pexels') {

@@ -63,9 +63,9 @@ async function boot(status = readyStatus(), preferencesInit = {}) {
 }
 
 async function loadYouTube(h) {
-  h.elements.get('youtube-url').value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
-  h.elements.get('youtube-url').listeners.input();
-  h.elements.get('load-youtube-btn').click();
+  h.elements.get('youtube-search-input').value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
+  h.elements.get('youtube-search-input').listeners.input();
+  h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} });
   await h.flush();
 }
 

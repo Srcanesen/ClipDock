@@ -22,7 +22,7 @@ for (const newer of ['social', 'youtube']) for (const outcome of ['success', 'fa
     const inline = deferred(); const detail = deferred(); let calls = 0;
     h.api.loadYoutube = () => ++calls === 1 ? inline.promise : detail.promise;
     find(h.elements.get('youtube-search-results').children[0], el => el.dataset.cardAction === 'enqueue').click();
-    assert.equal(h.elements.get('load-youtube-btn').disabled, true);
+    assert.equal(h.elements.get('youtube-search-input').disabled, true);
     if (newer === 'social') {
       h.elements.get('provider-social').click(); h.api.loadSocial = () => detail.promise;
       h.elements.get('social-url').value = 'https://www.instagram.com/reel/example/'; h.elements.get('load-social-btn').click();
@@ -30,13 +30,19 @@ for (const newer of ['social', 'youtube']) for (const outcome of ['success', 'fa
     const status = h.elements.get('youtube-status').textContent;
     if (outcome === 'success') inline.resolve(metadata()); else inline.reject(new Error('Old source failed'));
     await h.flush();
-    assert.equal(h.elements.get(`load-${newer}-btn`).disabled, true);
-    assert.equal(h.elements.get(`${newer === 'social' ? 'social' : 'youtube'}-url`).disabled, true);
+    if (newer === 'social') {
+      assert.equal(h.elements.get('load-social-btn').disabled, true);
+      assert.equal(h.elements.get('social-url').disabled, true);
+    } else {
+      assert.equal(h.elements.get('youtube-search-input').disabled, true);
+      assert.equal(h.elements.get('youtube-search-btn').disabled, true);
+    }
     assert.equal(h.elements.get('transfer-console').getAttribute('aria-busy'), 'true');
     assert.equal(h.elements.get('youtube-status').textContent, status);
     detail.resolve(newer === 'social' ? { ...metadata('social-id'), platform: 'instagram', source: 'https://www.instagram.com/reel/example/' } : metadata('bbbbbbbbbbb'));
     await h.flush();
-    assert.equal(h.elements.get(`load-${newer}-btn`).disabled, false);
+    if (newer === 'social') assert.equal(h.elements.get('load-social-btn').disabled, false);
+    else { assert.equal(h.elements.get('youtube-search-input').disabled, false); assert.equal(h.elements.get('youtube-search-btn').disabled, false); }
     assert.equal(h.elements.get('transfer-console').getAttribute('aria-busy'), 'false');
   });
 }

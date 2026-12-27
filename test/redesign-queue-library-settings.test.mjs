@@ -34,7 +34,6 @@ test('Failure reasons wrap instead of ending in an ellipsis; normal card text st
   assert.match(css, /\.download-details \.operation-status\s*\{[^}]*white-space:\s*nowrap[^}]*text-overflow:\s*ellipsis/);
   assert.match(css, /\.download-card\[data-state="failed"\] \.download-details \.operation-status,\s*\n\.download-details \.operation-status\.err,\s*\n\.status-footer #message\.err\s*\{[^}]*white-space:\s*normal[^}]*overflow-x:\s*hidden[^}]*overflow-y:\s*auto[^}]*text-overflow:\s*clip[^}]*overflow-wrap:\s*anywhere[^}]*max-height:\s*8\.4em/);
   assert.match(css, /\.download-card\[data-state="failed"\] \.status-line,\s*\n\.download-details \.status-line:has\(\.operation-status\.err\)\s*\{[^}]*align-items:\s*flex-start/);
-  assert.match(css, /\.library-download-details strong\s*\{[^}]*text-overflow:\s*ellipsis/);
 });
 
 // Lab page heads: every page title uses the Fraunces display face from the shared class.

@@ -490,8 +490,9 @@ test('M14: subtitle Preview scrolls the player into view, starts at the line, or
   monitor.closest = (selector) => selector === '.ins-body' ? body : null;
   body.getBoundingClientRect = () => ({ left: 0, top: 100 - body.scrollTop, right: 352, bottom: 700 - body.scrollTop, width: 352, height: 600 });
   monitor.getBoundingClientRect = () => ({ left: 12, top: 112 - body.scrollTop, right: 340, bottom: 296 - body.scrollTop, width: 328, height: 184 });
-  h.elements.get('youtube-url').value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
-  h.elements.get('load-youtube-btn').click();
+  h.elements.get('youtube-search-input').value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
+  h.elements.get('youtube-search-input').listeners.input();
+  h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} });
   await settle(h);
   h.elements.get('search-subtitles-btn').click();
   await settle(h);
@@ -508,8 +509,9 @@ test('M14: subtitle Preview scrolls the player into view, starts at the line, or
 
   const blocked = createHarness(); await blocked.fireReady();
   blocked.api.searchSubtitles = async () => [{ start: 5, end: 7, text: 'Hello line' }];
-  blocked.elements.get('youtube-url').value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
-  blocked.elements.get('load-youtube-btn').click();
+  blocked.elements.get('youtube-search-input').value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
+  blocked.elements.get('youtube-search-input').listeners.input();
+  blocked.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} });
   await settle(blocked);
   blocked.elements.get('search-subtitles-btn').click();
   await settle(blocked);

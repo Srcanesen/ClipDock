@@ -239,8 +239,9 @@ test('Cmd/Ctrl+K routes Settings to visible Search and subtitle language follows
 
 test('direct single-item enqueue uses the selected item handoff', async () => {
   const h = createHarness(); await h.fireReady();
-  h.elements.get('youtube-url').value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
-  h.elements.get('load-youtube-btn').click(); await h.flush();
+  h.elements.get('youtube-search-input').value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
+  h.elements.get('youtube-search-input').listeners.input();
+  h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} }); await h.flush();
   h.elements.get('youtube-intent').value = 'import';
   h.elements.get('youtube-intent').listeners.change();
   assert.equal(h.elements.get('download-youtube-btn').textContent, 'Add to Media Pool');
@@ -540,7 +541,7 @@ test('inline card overrides flow into the legacy detail Inspector and sync back 
 
 for (const [inputId, url] of [
   ['social-url', 'https://www.instagram.com/reel/new/'],
-  ['youtube-url', 'https://www.youtube.com/watch?v=bbbbbbbbbbb'],
+  ['youtube-search-input', 'https://www.youtube.com/watch?v=bbbbbbbbbbb'],
   ['pinterest-url', 'https://www.pinterest.com/pin/222/'],
 ]) {
   test(`${inputId} input clears the selected result identity and protects staged output`, async () => {

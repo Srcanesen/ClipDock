@@ -29,7 +29,7 @@ function createHarness() {
     'youtube-status', 'youtube-progress', 'youtube-metadata', 'youtube-thumbnail', 'youtube-title', 'youtube-channel', 'youtube-duration', 'metadata-verified', 'pinterest-item-list', 'pinterest-original-note',
     'workspace', 'search-surface', 'inspector-pane', 'back-to-results', 'browser-title',
     'provider-youtube', 'provider-pexels', 'provider-social', 'provider-pinterest', 'pexels-kind-switch', 'stock-source-switch', 'stock-source-pexels', 'stock-source-pixabay', 'stock-credit-lead', 'pixabay-setup', 'pixabay-setup-summary', 'pixabay-connection-status', 'pixabay-api-key', 'pixabay-connect-btn', 'pixabay-disconnect-btn', 'pixabay-key-link', 'pixabay-save-note',
-    'youtube-search-form', 'pexels-credit', 'pexels-link', 'youtube-paste-url', 'social-url-panel', 'pinterest-url-panel', 'youtube-url', 'load-youtube-btn', 'social-url', 'load-social-btn', 'pinterest-url', 'load-pinterest-btn',
+    'youtube-search-form', 'pexels-credit', 'pexels-link', 'youtube-paste-url', 'social-url-panel', 'pinterest-url-panel', 'social-url', 'load-social-btn', 'pinterest-url', 'load-pinterest-btn',
     'youtube-download-queue', 'youtube-queue-status',
     'common-profile', 'common-quality', 'common-media-mode', 'common-audio-format', 'common-intent', 'common-target-bin', 'common-subtitles', 'common-subtitle-language',
   ];

@@ -46,7 +46,7 @@ const ELEMENT_IDS = [
   'pin-on-top-btn', 'preview-selected-btn', 'source-monitor', 'preview-note',
   'youtube-search-form', 'youtube-search-input', 'youtube-search-btn',
   'youtube-search-prev', 'youtube-search-next', 'youtube-search-results',
-  'youtube-search-status', 'load-youtube-btn', 'youtube-url', 'social-url',
+  'youtube-search-status', 'social-url',
   'pexels-api-key', 'download-youtube-btn', 'youtube-target-bin', 'youtube-placement',
   'youtube-quality', 'youtube-profile', 'youtube-media-mode', 'youtube-subtitles',
   'youtube-subtitle-language', 'video-controls', 'audio-controls', 'quality-chips',

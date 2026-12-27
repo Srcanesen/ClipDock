@@ -19,8 +19,9 @@ const change = (h, id, value) => {
 };
 async function boot(api = {}) {
   const h = createHarness(); Object.assign(h.api, api); await h.fireReady();
-  h.elements.get('youtube-url').value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
-  h.elements.get('load-youtube-btn').click(); await h.flush(); return h;
+  h.elements.get('youtube-search-input').value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
+  h.elements.get('youtube-search-input').listeners.input();
+  h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} }); await h.flush(); return h;
 }
 async function loadCues(h) { h.elements.get('search-subtitles-btn').click(); await h.flush(); }
 function toggle(control) { control.focus(); control.checked = !control.checked; fire(control, 'change'); }
@@ -48,8 +49,9 @@ test('cue replies belong to the requested source and effective language', async 
     const h = await boot({ searchSubtitles: (url, language) => { requests.push({ url, language }); return new Promise((done) => { resolve = done; }); } });
     h.elements.get('search-subtitles-btn').click();
     if (edit === 'source') {
-      h.elements.get('youtube-url').value = 'https://www.youtube.com/watch?v=bbbbbbbbbbb';
-      h.elements.get('load-youtube-btn').click(); await h.flush();
+      h.elements.get('youtube-search-input').value = 'https://www.youtube.com/watch?v=bbbbbbbbbbb';
+      h.elements.get('youtube-search-input').listeners.input();
+      h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} }); await h.flush();
     } else if (edit !== 'unchanged') change(h, edit, 'tr');
     resolve([{ start: 2, end: 4, text: 'English reply' }]); await h.flush();
     assert.deepEqual(requests, [{ url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', language: 'en' }]);

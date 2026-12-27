@@ -52,7 +52,7 @@ test('M37: clicking the picture opens the clip; the checkbox and card buttons ke
   const thumb = field(row, 'thumbnail');
   fire(thumb, 'click', { target: thumb });
   await h.flush();
-  assert.equal(h.elements.get('youtube-url').value, 'https://www.youtube.com/watch?v=aaaaaaaaaaa');
+  assert.equal(h.metadataCalls[0], 'https://www.youtube.com/watch?v=aaaaaaaaaaa');
   assert.equal(h.metadataCalls.length, 1, 'picture click opens the clip');
   assert.equal(h.elements.get('inspector-pane').getAttribute('aria-hidden'), 'false');
 

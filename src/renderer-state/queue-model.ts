@@ -138,7 +138,6 @@ export class DownloadQueue {
   private listeners = new Set<(change: QueueChange) => void>();
   constructor(private adapter: QueueAdapter) {}
   get items(): readonly Readonly<QueueItem>[] { return this.queue; }
-  get completedItems(): readonly Readonly<QueueItem>[] { return this.sessionItems.filter(item => item.status === 'completed' && !item.fileDeleted); }
   get activeId(): string | null { return this.active; }
   subscribe(listener: (change: QueueChange) => void): () => void {
     this.listeners.add(listener);

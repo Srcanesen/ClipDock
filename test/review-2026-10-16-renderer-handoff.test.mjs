@@ -4,9 +4,9 @@ import { createHarness } from './helpers/renderer-harness.mjs';
 
 async function boot() {
   const h = createHarness({ eventsOnly: true }); await h.fireReady();
-  h.elements.get('youtube-url').value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
-  h.elements.get('youtube-url').listeners.input();
-  h.elements.get('load-youtube-btn').click(); await h.flush();
+  h.elements.get('youtube-search-input').value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
+  h.elements.get('youtube-search-input').listeners.input();
+  h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} }); await h.flush();
   return h;
 }
 function choose(h, intent) {

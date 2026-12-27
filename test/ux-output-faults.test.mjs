@@ -91,8 +91,8 @@ test('M40: common quality offers fixed choices and keeps the chosen value while 
   assert.match(h.elements.get('common-output-summary').textContent, /1080p/);
 
   h.api.loadYoutube = async (url) => ({ id: new URL(url).searchParams.get('v') ?? 'aaaaaaaaaaa', title: 'Clip', duration: 60, channel: null, thumbnailDataUrl: null, heights: [720, 360], formatSummary: [], chapters: [] });
-  change(h, 'youtube-url', 'https://www.youtube.com/watch?v=aaaaaaaaaaa', 'input');
-  h.elements.get('load-youtube-btn').click();
+  change(h, 'youtube-search-input', 'https://www.youtube.com/watch?v=aaaaaaaaaaa', 'input');
+  fire(h.elements.get('youtube-search-form'), 'submit');
   await h.flush();
 
   assert.deepEqual(common.children.map((option) => option.value), ['best', '2160p', '1440p', '1080p', '720p', '360p']);
@@ -260,8 +260,8 @@ test('M13: one-sided trim through the inspector queues the expected range and re
     const h = createHarness();
     h.api.loadYoutube = async () => ({ id: 'aaaaaaaaaaa', title: 'Clip', duration: 60, channel: null, thumbnailDataUrl: null, heights: [1080], formatSummary: [], chapters: [] });
     await h.fireReady();
-    change(h, 'youtube-url', 'https://www.youtube.com/watch?v=aaaaaaaaaaa', 'input');
-    h.elements.get('load-youtube-btn').click();
+    change(h, 'youtube-search-input', 'https://www.youtube.com/watch?v=aaaaaaaaaaa', 'input');
+    fire(h.elements.get('youtube-search-form'), 'submit');
     await h.flush();
     return h;
   };
@@ -330,8 +330,8 @@ test('M15: selected chapters paint 2:33 in the inspector and each Downloads row 
   ];
   h.api.loadYoutube = async () => ({ id: 'aaaaaaaaaaa', title: 'Clip', duration: 213, channel: null, thumbnailDataUrl: null, heights: [1080], formatSummary: [], chapters });
   await h.fireReady();
-  change(h, 'youtube-url', 'https://www.youtube.com/watch?v=aaaaaaaaaaa', 'input');
-  h.elements.get('load-youtube-btn').click();
+  change(h, 'youtube-search-input', 'https://www.youtube.com/watch?v=aaaaaaaaaaa', 'input');
+  fire(h.elements.get('youtube-search-form'), 'submit');
   await h.flush();
   const boxes = () => h.elements.get('chapter-list').children.map((row) => row.children[0]);
   for (const index of [0, 2]) {

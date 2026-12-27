@@ -26,7 +26,7 @@ const ELEMENT_IDS = [
   'quality-chips', 'youtube-quality', 'video-controls', 'audio-controls',
   'youtube-subtitles', 'youtube-subtitle-language', 'youtube-placement', 'youtube-target-bin',
   'youtube-search-input', 'youtube-search-btn', 'youtube-search-prev', 'youtube-search-next',
-  'youtube-search-results', 'youtube-search-status', 'load-youtube-btn', 'youtube-url',
+  'youtube-search-results', 'youtube-search-status',
   'social-url', 'pinterest-url', 'pexels-api-key', 'pexels-connection-status', 'pexels-save-note', 'pexels-connect-btn', 'pexels-disconnect-btn', 'download-youtube-btn', 'preview-selected-btn',
   'source-monitor', 'preview-note', 'youtube-download-queue', 'youtube-queue-status',
   'youtube-status', 'youtube-progress', 'youtube-metadata', 'youtube-thumbnail', 'youtube-title',
@@ -1115,7 +1115,7 @@ test('regression 2: opening a stock card clears an edited YouTube URL in session
   const findDetails = (n) => n?.classList?.contains('youtube-details') ? n : (n?.children ?? []).map(findDetails).find(Boolean);
   findDetails(h.elements.get('youtube-search-results').children[0]).click();
   await h.flush();
-  const ytUrl = h.elements.get('youtube-url');
+  const ytUrl = h.elements.get('youtube-search-input');
   ytUrl.value = 'https://youtu.be/zzzzzzzzzzz';
   ytUrl.listeners.input();
   assert.equal(h.elements.get('download-youtube-btn').disabled, true);

@@ -29,8 +29,8 @@ async function search(h) {
 }
 const card = (h, index, action) => find(h.elements.get('youtube-search-results').children[index], (el) => el.dataset.cardAction === action);
 async function load(h, url) {
-  change(h, 'youtube-url', url, 'input');
-  h.elements.get('load-youtube-btn').click();
+  change(h, 'youtube-search-input', url, 'input');
+  h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} });
   await h.flush();
 }
 
@@ -49,12 +49,12 @@ for (const order of ['card first', 'inspector first']) {
 test('an edited but unloaded link cannot download the previously loaded source', async () => {
   const h = await boot();
   await load(h, urlA);
-  change(h, 'youtube-url', urlB, 'input');
+  change(h, 'youtube-search-input', urlB, 'input');
   assert.equal(h.elements.get('download-youtube-btn').disabled, true);
   h.elements.get('download-youtube-btn').listeners.click?.({ preventDefault() {}, stopPropagation() {} });
   await h.flush();
   assert.deepEqual(h.downloads.map((entry) => entry.url), []);
-  h.elements.get('load-youtube-btn').click();
+  h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} });
   await h.flush();
   assert.equal(h.elements.get('download-youtube-btn').disabled, false);
   h.elements.get('download-youtube-btn').click();
@@ -65,8 +65,8 @@ test('an edited but unloaded link cannot download the previously loaded source',
 test('restoring the loaded link text re-enables downloading that source', async () => {
   const h = await boot();
   await load(h, urlA);
-  change(h, 'youtube-url', urlB, 'input');
-  change(h, 'youtube-url', ` ${urlA} `, 'input');
+  change(h, 'youtube-search-input', urlB, 'input');
+  change(h, 'youtube-search-input', ` ${urlA} `, 'input');
   assert.equal(h.elements.get('download-youtube-btn').disabled, false);
   h.elements.get('download-youtube-btn').click();
   await h.flush();

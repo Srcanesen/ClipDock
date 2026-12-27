@@ -19,7 +19,7 @@ import {
 import { PreviewSession } from './renderer-state/preview-session';
 import { StatusRefreshSession } from './renderer-state/status-session';
 import { ItemOutputSession, formatTimecode, sourceQualityChoices, type RawItemOutput, type OutputDefaults, type StagedSelection, type ResultSelection, cloneOutputDefaults, cloneOutputOverrides, resultOptionsId, cardQualityLabel, cardOutputSummary, profileLabel, intentLabel, isStock, type StockProvider } from './renderer-state/item-output-session';
-import { DownloadQueue, resultKeyFor, selectionRowLabel, type QueueItem as MutableQueueItem, type QueueInsertionMode, type QueueMetadata, type TargetBin, type TimelinePlacement, type YoutubeQuality, type MediaProfile, type MediaMode, type AudioFormat, type SubtitleLanguage, type YoutubeSelection, type DownloadOptions, type DownloadIntent, type SocialPlatform, type Provider, type PinterestMetadata, type PexelsKind, type PexelsAsset, type QueueState, type MediaCard, type YoutubeChapter, type YoutubeMetadata, type SocialMetadata } from './renderer-state/queue-model';
+import { DownloadQueue, resultKeyFor, selectionRowLabel, type QueueItem as MutableQueueItem, type QueueInsertionMode, type QueueMetadata, type TargetBin, type TimelinePlacement, type YoutubeQuality, type MediaProfile, type AudioFormat, type SubtitleLanguage, type DownloadOptions, type DownloadIntent, type SocialPlatform, type Provider, type PinterestMetadata, type PexelsKind, type PexelsAsset, type QueueState, type MediaCard, type YoutubeChapter, type YoutubeMetadata, type SocialMetadata } from './renderer-state/queue-model';
 import { HistorySession, filterHistoryRecords as filterHistoryRecordsFromSession, type HistoryRecord, type HistoryProviderFilter, type HistoryAvailabilityFilter } from './renderer-state/history-session';
 type QueueItem = Readonly<MutableQueueItem>;
 type Surface = 'search' | 'queue' | 'library' | 'settings';
@@ -145,8 +145,6 @@ searchSession.subscribe((event) => {
       const pin = document.getElementById('pinterest-url') as HTMLInputElement | null;
       if (pin) pin.value = event.url;
     } else {
-      const legacy = document.getElementById('youtube-url') as HTMLInputElement | null;
-      if (legacy) legacy.value = event.url;
       const search = document.getElementById('youtube-search-input') as HTMLInputElement | null;
       if (search && routeSearchInput(search.value, 'youtube').kind !== 'search') search.value = event.url;
     }
@@ -1323,7 +1321,7 @@ function setSearchBusy(busy: boolean): void {
 }
 function onLinkInput(target: Exclude<Provider, StockProvider> = searchSession.view.provider as Exclude<Provider, StockProvider>): void {
   if (!isStock(target)) {
-    const field = document.getElementById(target === 'social' ? 'social-url' : target === 'pinterest' ? 'pinterest-url' : 'youtube-url') as HTMLInputElement | null;
+    const field = document.getElementById(target === 'social' ? 'social-url' : 'pinterest-url') as HTMLInputElement | null;
     searchSession.setLinkInput(target, field?.value ?? '');
   }
   clearResultSelection(); updateControls();
@@ -1331,14 +1329,10 @@ function onLinkInput(target: Exclude<Provider, StockProvider> = searchSession.vi
 function updateControls(): void {
   const view = searchSession.view;
   const metadataBusy = view.metadataBusy;
-  const youtubeLoad = document.getElementById('load-youtube-btn') as HTMLButtonElement | null;
-  const youtubeInput = document.getElementById('youtube-url') as HTMLInputElement | null;
   const socialLoad = document.getElementById('load-social-btn') as HTMLButtonElement | null;
   const socialInput = document.getElementById('social-url') as HTMLInputElement | null;
   const pinterestLoad = document.getElementById('load-pinterest-btn') as HTMLButtonElement | null;
   const pinterestInput = document.getElementById('pinterest-url') as HTMLInputElement | null;
-  if (youtubeLoad) youtubeLoad.disabled = metadataBusy;
-  if (youtubeInput) youtubeInput.disabled = metadataBusy;
   if (socialLoad) socialLoad.disabled = metadataBusy;
   if (socialInput) socialInput.disabled = metadataBusy;
   if (pinterestLoad) pinterestLoad.disabled = metadataBusy;
@@ -2285,7 +2279,7 @@ function createResultOptionSelect(labelText: string, field: string, value: strin
   select.addEventListener('click', (event) => event.stopPropagation?.()); select.addEventListener('keydown', (event) => event.stopPropagation?.()); select.addEventListener('change', (event) => { event.stopPropagation?.(); onChange(select.value); });
   label.append(copy, select); return label;
 }
-function updateResultOption(key: string, field: string, value: string, _row: HTMLElement, photo = false): void {
+function updateResultOption(key: string, field: string, value: string): void {
   outputSession.edit(key, { [field]: value });
   renderSelectionToolbar();
   if (outputSession.selected?.key === key) applyDetailOutput();
@@ -2385,27 +2379,27 @@ function appendResultCardControls(row: HTMLElement, key: string, title: string, 
   const isStockCard = isStock(cardProvider);
   const qualityChoices: Array<[string, string]> = [['best', 'Best available']]; if (effective.quality !== 'best') qualityChoices.push([effective.quality, cardQualityLabel(effective.quality)]);
   if (isYoutubeCard || (!photo && (isStockCard || isPinterestCard))) {
-    const profileField = createResultOptionSelect('Output format', 'profile', effective.profile, [['original', 'Original'], ['fast', 'Fast'], ['editing', 'Edit-ready']], false, (value) => updateResultOption(key, 'profile', value, row, photo));
+    const profileField = createResultOptionSelect('Output format', 'profile', effective.profile, [['original', 'Original'], ['fast', 'Fast'], ['editing', 'Edit-ready']], false, (value) => updateResultOption(key, 'profile', value));
     options.append(profileField);
     if (isYoutubeCard && effective.mediaMode === 'audio') setOptionFieldHidden(profileField, true);
   }
   if (isYoutubeCard || (isStockCard && !photo)) {
-    const qualityField = createResultOptionSelect('Quality', 'quality', effective.quality, qualityChoices, false, (value) => updateResultOption(key, 'quality', value, row, photo));
+    const qualityField = createResultOptionSelect('Quality', 'quality', effective.quality, qualityChoices, false, (value) => updateResultOption(key, 'quality', value));
     options.append(qualityField);
     if (isYoutubeCard && effective.mediaMode === 'audio') setOptionFieldHidden(qualityField, true);
   }
   if (isYoutubeCard) {
-    options.append(createResultOptionSelect('Mode', 'mediaMode', effective.mediaMode, [['video', 'Video'], ['audio', 'Audio']], false, (value) => updateResultOption(key, 'mediaMode', value, row, photo)));
-    const audioField = createResultOptionSelect('Audio format', 'audioFormat', effective.audioFormat, [['wav', 'WAV'], ['mp3', 'MP3'], ['m4a', 'AAC (M4A)']], effective.mediaMode !== 'audio', (value) => updateResultOption(key, 'audioFormat', value, row, photo));
+    options.append(createResultOptionSelect('Mode', 'mediaMode', effective.mediaMode, [['video', 'Video'], ['audio', 'Audio']], false, (value) => updateResultOption(key, 'mediaMode', value)));
+    const audioField = createResultOptionSelect('Audio format', 'audioFormat', effective.audioFormat, [['wav', 'WAV'], ['mp3', 'MP3'], ['m4a', 'AAC (M4A)']], effective.mediaMode !== 'audio', (value) => updateResultOption(key, 'audioFormat', value));
     if (effective.mediaMode !== 'audio') setOptionFieldHidden(audioField, true);
     options.append(audioField);
   }
   const carousel = isPinterestCarousel(key, photo);
-  const intentField = createResultOptionSelect('After download', 'intent', '', [['', ''], ['download', 'Download only'], ['import', 'Add to Media Pool'], ['end', 'Add to timeline'], ['playhead', 'Add at playhead']], false, (value) => updateResultOption(key, 'intent', value, row, photo));
+  const intentField = createResultOptionSelect('After download', 'intent', '', [['', ''], ['download', 'Download only'], ['import', 'Add to Media Pool'], ['end', 'Add to timeline'], ['playhead', 'Add at playhead']], false, (value) => updateResultOption(key, 'intent', value));
   const intentControl = findResultDescendant(intentField, (el) => el.dataset?.field === 'intent') as HTMLSelectElement;
   syncCardIntentControl(intentControl, key, effective.intent);
   options.append(intentField);
-  const targetBinField = createResultOptionSelect('Target bin', 'targetBin', effective.targetBin, [['active', 'Active bin'], ['clipdock', 'ClipDock bin']], false, (value) => updateResultOption(key, 'targetBin', value, row, photo));
+  const targetBinField = createResultOptionSelect('Target bin', 'targetBin', effective.targetBin, [['active', 'Active bin'], ['clipdock', 'ClipDock bin']], false, (value) => updateResultOption(key, 'targetBin', value));
   options.append(targetBinField);
   if (carousel) { setOptionFieldHidden(intentField, true); setOptionFieldHidden(targetBinField, true); }
   const advanced = button('Open advanced options', openInspector); advanced.className = 'result-advanced-action advanced'; advanced.dataset.cardControl = 'true'; advanced.dataset.cardAction = 'advanced'; advanced.setAttribute('aria-label', `Open advanced options for ${title}`); options.append(advanced);
@@ -2509,8 +2503,6 @@ function openStockCard(key: string, event: Event): void {
   if (!current || searchSession.view.searchBusy) return;
   if (inspectorOpen && !inspectorError && !searchSession.view.linkEdited && outputSession.selected?.key === key) return;
   outputSession.select({ key, resultId: String(current.id), thumbnailDataUrl: current.thumbnailUrl });
-  const legacy = document.getElementById('youtube-url') as HTMLInputElement | null;
-  if (legacy) legacy.value = '';
   searchSession.clearYoutubeLink();
   openInspectorForSelection((event as MouseEvent).detail === 0);
   applyDetailOutput(); renderPexelsSearchResults();
@@ -2521,8 +2513,6 @@ function openYoutubeCard(key: string, event: Event): void {
   if (!current || searchSession.view.searchBusy) return;
   if (inspectorOpen && !inspectorError && !searchSession.view.linkEdited && outputSession.selected?.key === key) return;
   outputSession.select({ key, resultId: current.id, thumbnailDataUrl: current.thumbnailUrl });
-  const legacy = document.getElementById('youtube-url') as HTMLInputElement | null;
-  if (legacy) legacy.value = current.url;
   searchSession.setLinkInput('youtube', current.url);
   openInspectorForSelection((event as MouseEvent).detail === 0);
   applyDetailOutput(); renderSearchResults();
@@ -3273,7 +3263,7 @@ function wireMetadataPrefetch(row: HTMLElement, keyOrUrl: string): void {
   row.addEventListener('focusin', start); row.addEventListener('focusout', cancel);
 }
 
-function loadYoutube(url = (document.getElementById('youtube-url') as HTMLInputElement | null)?.value ?? ''): Promise<void> {
+function loadYoutube(url: string): Promise<void> {
   const route = routeSearchInput(url, 'youtube');
   if (route.kind === 'youtube-url') return searchSession.loadYoutubeLink(route.url);
   if (route.kind === 'message') {
@@ -4330,11 +4320,8 @@ window.addEventListener('DOMContentLoaded', () => {
     if (next !== current) { event.preventDefault(); rows[next].focus(); }
   });
   $('youtube-search-prev').addEventListener('click', () => searchPageRelative(-1)); $('youtube-search-next').addEventListener('click', () => searchPageRelative(1));
-  document.getElementById('load-youtube-btn')?.addEventListener('click', () => { clearResultSelection(); void loadYoutube(); });
   document.getElementById('load-pinterest-btn')?.addEventListener('click', () => { clearResultSelection(); void loadPinterest(); });
-  document.getElementById('youtube-url')?.addEventListener('input', () => onLinkInput('youtube'));
   document.getElementById('pinterest-url')?.addEventListener('input', () => onLinkInput('pinterest'));
-  if (document.getElementById('youtube-url') && document.getElementById('load-youtube-btn')) clickButtonOnPlainEnter('youtube-url', 'load-youtube-btn');
   clickButtonOnPlainEnter('social-url', 'load-social-btn');
   if (document.getElementById('pinterest-url') && document.getElementById('load-pinterest-btn')) clickButtonOnPlainEnter('pinterest-url', 'load-pinterest-btn');
   clickButtonOnPlainEnter('pexels-api-key', 'pexels-connect-btn');

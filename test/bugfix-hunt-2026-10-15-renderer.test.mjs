@@ -87,12 +87,13 @@ test('bug 3: full and cleared manual ranges follow later common defaults', async
 test('bug 4: URL edits clear visible chapter selection along with range state', async () => {
   const h = await boot({ chapters: [{ start: 0, end: 30, title: 'Intro' }, { start: 30, end: 200, title: 'Main' }] });
   await search(h); await open(h);
+  const input = h.elements.get('youtube-search-input');
+  const original = h.page.results[0].url;
   const chapter = h.elements.get('chapter-list').children[1].children[0];
   chapter.checked = true; fire(chapter, 'change');
   assert.equal(h.elements.get('range-in').value, '');
   assert.equal(h.elements.get('range-mode').textContent, '1 chapter');
-  const url = h.elements.get('youtube-url'), original = url.value;
-  url.value += 'x'; fire(url, 'input'); url.value = original; fire(url, 'input');
+  input.value += 'x'; fire(input, 'input'); input.value = original; fire(input, 'input');
   assert.equal(h.elements.get('chapter-list').children[1].children[0].checked, false);
   assert.equal(h.elements.get('range-in').value, '');
   fire(h.elements.get('download-youtube-btn'), 'click'); await h.flush();
@@ -149,8 +150,9 @@ test('bug 7: Library handoff uses common bin rather than inspected item bin', as
 
 test('bug 8: detached inspector edits do not persist common defaults', async () => {
   const h = await boot();
-  h.elements.get('youtube-url').value = h.page.results[0].url;
-  fire(h.elements.get('load-youtube-btn'), 'click'); await h.flush();
+  h.elements.get('youtube-search-input').value = h.page.results[0].url;
+  fire(h.elements.get('youtube-search-input'), 'input');
+  fire(h.elements.get('youtube-search-form'), 'submit'); await h.flush();
   const before = h.preferenceWrites.length;
   change(h, 'youtube-profile', 'editing'); change(h, 'youtube-target-bin', 'clipdock');
   assert.equal(h.elements.get('youtube-profile').value, 'editing');

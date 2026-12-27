@@ -184,7 +184,7 @@ export const PRELOAD_TRANSFER_METHODS = ['selectFile', 'startNativeDrag', 'impor
 
 export const SURFACE_IDS = ['surface-nav-search', 'surface-nav-queue', 'surface-nav-library', 'settings-btn', 'search-surface', 'queue-surface', 'library-surface', 'settings-panel'];
 
-export const COMMON_STAGING_IDS = ['common-output', 'common-profile', 'common-quality', 'common-media-mode', 'common-audio-format', 'common-target-bin', 'common-intent', 'selection-toolbar', 'select-all-results-btn', 'clear-selection-btn', 'selection-count', 'enqueue-selected-btn', 'completed-downloads'];
+export const COMMON_STAGING_IDS = ['common-output', 'common-profile', 'common-quality', 'common-media-mode', 'common-audio-format', 'common-target-bin', 'common-intent', 'selection-toolbar', 'select-all-results-btn', 'clear-selection-btn', 'selection-count', 'enqueue-selected-btn'];
 
 export const REQUIRED_HTML_IDS = {
   transferQueue: ['youtube-profile', 'youtube-target-bin', 'youtube-intent', 'download-youtube-btn', 'youtube-download-queue'],

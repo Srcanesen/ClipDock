@@ -90,7 +90,7 @@ test('identity-display: pasting the selected card URL repaints detached controls
   change(h, 'youtube-intent', 'end');
   const controls = () => ['profile', 'target-bin', 'intent'].map((field) => h.elements.get(`youtube-${field}`).value);
   assert.deepEqual(controls(), ['fast', 'clipdock', 'end']);
-  change(h, 'youtube-url', urlA, 'input');
+  change(h, 'youtube-search-input', urlA, 'input');
   const displayed = controls();
   await assertDownload(h);
   const item = h.test.queue()[0];
@@ -110,7 +110,7 @@ test('identity-range: pasting another card URL paints the full clip and keeps th
   await searchResults(h);
   find(h.elements.get('youtube-search-results').children[1], (el) => el.dataset.cardAction === 'advanced').click();
   await h.flush();
-  change(h, 'youtube-url', urlB, 'input');
+  change(h, 'youtube-search-input', urlB, 'input');
   assert.deepEqual(['range-in', 'range-out'].map((id) => h.elements.get(id).value), ['', '']);
   await assertDownload(h, {}, urlB);
   const again = await boot();
@@ -163,8 +163,8 @@ for (const kinds of [['video'], ['image', 'video']]) {
   });
 }
 async function load(h, url = urlA) {
-  change(h, 'youtube-url', url, 'input');
-  h.elements.get('load-youtube-btn').click();
+  change(h, 'youtube-search-input', url, 'input');
+  h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} });
   await h.flush();
   assert.equal(h.elements.get('youtube-title').textContent, 'A');
 }
@@ -178,8 +178,8 @@ const cases = [
   ['a', async (h) => { await load(h); change(h, 'youtube-target-bin', 'clipdock'); await provider(h, 'social'); change(h, 'common-quality', '720p'); await provider(h, 'youtube'); }, { quality: '720p', targetBin: 'clipdock' }],
   ['a2', async (h) => { await load(h); change(h, 'youtube-target-bin', 'clipdock'); change(h, 'common-quality', '720p'); }, { quality: '720p', targetBin: 'clipdock' }],
   ['b', async (h) => { await load(h); change(h, 'common-profile', 'editing'); change(h, 'common-quality', '720p'); change(h, 'common-media-mode', 'audio'); change(h, 'youtube-target-bin', 'clipdock'); change(h, 'common-media-mode', 'video'); }, { profile: 'editing', quality: '720p', targetBin: 'clipdock' }],
-  ['r1a', async (h) => { await load(h); change(h, 'youtube-profile', 'editing'); change(h, 'youtube-target-bin', 'clipdock'); change(h, 'youtube-intent', 'import'); h.elements.get('load-youtube-btn').click(); await h.flush(); }, { profile: 'editing', targetBin: 'clipdock', intent: 'import' }],
-  ['r1b', async (h) => { await load(h); change(h, 'youtube-media-mode', 'audio'); change(h, 'youtube-audio-format', 'wav'); change(h, 'youtube-subtitles', true); change(h, 'youtube-subtitle-language', 'tr'); h.elements.get('load-youtube-btn').click(); await h.flush(); }, { quality: 'best', mediaMode: 'audio', audioFormat: 'wav', subtitles: true, subtitleLanguage: 'tr' }],
+  ['r1a', async (h) => { await load(h); change(h, 'youtube-profile', 'editing'); change(h, 'youtube-target-bin', 'clipdock'); change(h, 'youtube-intent', 'import'); h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} }); await h.flush(); }, { profile: 'editing', targetBin: 'clipdock', intent: 'import' }],
+  ['r1b', async (h) => { await load(h); change(h, 'youtube-media-mode', 'audio'); change(h, 'youtube-audio-format', 'wav'); change(h, 'youtube-subtitles', true); change(h, 'youtube-subtitle-language', 'tr'); h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} }); await h.flush(); }, { quality: 'best', mediaMode: 'audio', audioFormat: 'wav', subtitles: true, subtitleLanguage: 'tr' }],
   ['r2', async (h) => { await load(h); await provider(h, 'social'); change(h, 'common-profile', 'editing'); change(h, 'common-target-bin', 'clipdock'); await provider(h, 'youtube'); }, { profile: 'editing', targetBin: 'clipdock' }],
   ['r2partial', async (h) => { await load(h); change(h, 'youtube-target-bin', 'clipdock'); await provider(h, 'social'); change(h, 'common-profile', 'editing'); change(h, 'common-audio-format', 'wav'); await provider(h, 'youtube'); }, { profile: 'editing', targetBin: 'clipdock', audioFormat: 'wav' }],
   ['rangeSame', async (h) => { await load(h); change(h, 'range-in', '10', 'input'); change(h, 'range-out', '20', 'input'); change(h, 'youtube-profile', 'editing'); await load(h); }, { profile: 'editing', selection: range }],
