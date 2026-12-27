@@ -193,7 +193,36 @@ export default {
           };
         });
         const finished = cards.find((card) => card.dataset.state === 'completed');
-        return { reasons: measuredReasons, finishedHeight: finished ? finished.getBoundingClientRect().height : null, viewportWidth: window.innerWidth };
+        let finishedLayout = null;
+        if (finished) {
+          const details = finished.querySelector('.download-details');
+          const actions = finished.querySelector('.operation-actions');
+          const buttons = Array.from(actions.querySelectorAll('button')).map((button) => {
+            const rect = button.getBoundingClientRect();
+            return { height: rect.height, top: rect.top, bottom: rect.bottom };
+          });
+          const rows = [];
+          for (const button of buttons) {
+            const row = rows.find((entry) => Math.abs(entry.top - button.top) < 0.5);
+            if (row) row.buttons.push(button); else rows.push({ top: button.top, buttons: [button] });
+          }
+          rows.sort((a, b) => a.top - b.top);
+          const gaps = rows.slice(1).map((row, index) => row.top - Math.max(...rows[index].buttons.map((button) => button.bottom)));
+          const round = (value) => Math.round(value * 100) / 100;
+          let scroller = finished.parentElement;
+          while (scroller.parentElement && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+          const edges = getComputedStyle(scroller);
+          finishedLayout = {
+            scrollbarWidth: round(scroller.offsetWidth - scroller.clientWidth - parseFloat(edges.borderLeftWidth) - parseFloat(edges.borderRightWidth)),
+            height: round(finished.getBoundingClientRect().height),
+            detailsHeight: round(details.getBoundingClientRect().height),
+            actionsHeight: round(actions.getBoundingClientRect().height),
+            actionRows: rows.length,
+            buttonHeights: [...new Set(buttons.map((button) => round(button.height)))],
+            rowGaps: [...new Set(gaps.map(round))],
+          };
+        }
+        return { reasons: measuredReasons, finished: finishedLayout, viewportWidth: window.innerWidth };
       })()`);
       const normalShot = await ctx.screenshot('05-three-reasons-default.png');
       await driver.setViewport(960, 900);
@@ -205,8 +234,29 @@ export default {
       const narrow = await measure();
       const narrowShot = await ctx.screenshot('06-three-reasons-560.png');
       await driver.clearViewport();
+      const DETAILS_HEIGHT = 84.78;
+      const BUTTON_HEIGHT = 28;
+      const BUTTON_GAP = 6;
+      const CARD_PADDING = 20;
+      const CARD_ROW_GAP = 4;
+      const CARD_BORDER = 1;
+      const round = (value) => Math.round(value * 100) / 100;
       for (const [width, label] of [[960, normal], [560, narrow]]) {
-        expectEqual(`${width}px finished card height`, width === 960 ? 117 : 205.78, Math.round(label.finishedHeight * 100) / 100);
+        const finished = label.finished;
+        expectTrue(`${width}px finished card exists`, finished !== null);
+        expectEqual(`${width}px finished card details height`, DETAILS_HEIGHT, finished.detailsHeight);
+        expectEqual(`${width}px finished card button heights`, [BUTTON_HEIGHT], finished.buttonHeights);
+        expectTrue(`${width}px finished card action row gaps are ${BUTTON_GAP}px (${JSON.stringify(finished.rowGaps)})`, finished.rowGaps.every((gap) => gap === BUTTON_GAP));
+        // At 560px the buttons fit two rows with overlay scrollbars; a space-taking scrollbar pushes them to three.
+        const expectedRows = width === 960 || finished.scrollbarWidth > 0 ? 3 : 2;
+        expectEqual(`${width}px finished card action rows (scrollbar ${finished.scrollbarWidth}px)`, expectedRows, finished.actionRows);
+        const actionsHeight = finished.actionRows * BUTTON_HEIGHT + (finished.actionRows - 1) * BUTTON_GAP;
+        expectEqual(`${width}px finished card actions height`, actionsHeight, finished.actionsHeight);
+        const expectedHeight = round(width === 960
+          ? Math.max(DETAILS_HEIGHT, actionsHeight) + CARD_PADDING + CARD_BORDER
+          : DETAILS_HEIGHT + actionsHeight + CARD_ROW_GAP + CARD_PADDING + CARD_BORDER);
+        expectEqual(`${width}px finished card height`, expectedHeight, finished.height);
+        if (width === 960) expectEqual('960px finished card height stays 117', 117, finished.height);
         for (const reason of label.reasons) {
           expectTrue(`${width}px reason card exists (${reason.text})`, reason.found === true);
           expectEqual(`${width}px reason text complete`, reason.text, reason.actual);
@@ -219,7 +269,18 @@ export default {
         }
       }
       return {
-        expected: { reasonCount: 3, finishedHeights: { 960: 117, 560: 205.78 }, wholeTextVisible: true, badgeOnFirstLine: true, buttonsOverlap: false },
+        expected: {
+          reasonCount: 3,
+          finished: {
+            detailsHeight: DETAILS_HEIGHT,
+            buttonHeight: BUTTON_HEIGHT,
+            buttonGap: BUTTON_GAP,
+            heights: { 960: 117, 560: { overlayScrollbar: 171.78, spaceTakingScrollbar: 205.78 } },
+          },
+          wholeTextVisible: true,
+          badgeOnFirstLine: true,
+          buttonsOverlap: false,
+        },
         actual: { normal, narrow },
         screenshots: [normalShot, normalViewportShot, narrowShot],
       };

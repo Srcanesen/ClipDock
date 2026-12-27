@@ -461,7 +461,14 @@ async function main() {
     delete electronEnv.ELECTRON_RUN_AS_NODE;
     if (abort.signal.aborted) throw abort.signal.reason;
     const mainFd = openSync(mainLogPath, 'w');
-    const electron = spawn(electronPath, [`--user-data-dir=${sc.userData}`, '--remote-debugging-port=0', '--use-mock-keychain', ENTRY], {
+    const scrollbarArgs = [];
+    const scrollbarStyle = process.env.CLIPDOCK_PANEL_SCROLLBARS;
+    if (scrollbarStyle) {
+      if (scrollbarStyle !== 'Always' && scrollbarStyle !== 'Overlay') throw new Error(`CLIPDOCK_PANEL_SCROLLBARS must be Always or Overlay, got ${scrollbarStyle}`);
+      // macOS names the overlay style WhenScrolling; an unknown value falls back to the hardware-based default.
+      scrollbarArgs.push('-AppleShowScrollBars', scrollbarStyle === 'Overlay' ? 'WhenScrolling' : scrollbarStyle);
+    }
+    const electron = spawn(electronPath, [`--user-data-dir=${sc.userData}`, '--remote-debugging-port=0', '--use-mock-keychain', ENTRY, ...scrollbarArgs], {
       env: electronEnv,
       stdio: ['ignore', mainFd, mainFd],
       detached: true,

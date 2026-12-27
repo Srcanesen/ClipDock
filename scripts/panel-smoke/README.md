@@ -37,6 +37,7 @@ npm run test:panel -- --list-scenarios
 npm run test:panel -- --real-download    # separate real yt-dlp check (needs network)
 npm run test:panel -- --keep             # keep temporary isolation folders
 node scripts/panel-smoke/run.mjs --help
+CLIPDOCK_PANEL_SCROLLBARS=Always npm run test:panel -- --no-resolve   # test Electron only: Always or Overlay scrollbars
 ```
 
 `test:panel` refuses a `dist/` that is not a completed build of the current
