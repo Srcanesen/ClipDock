@@ -5,7 +5,7 @@ const SOURCE_SPEC = { r: 30, b: 200, duration: 12 };
 
 export default {
   id: 'C',
-  title: 'Hand-typed In and Out makes one clip of that length; an invalid range shows the error and queues nothing',
+  title: 'Hand-typed In and Out makes one clip of that length; an invalid range shows the error, disables Add and queues nothing',
   async run(ctx) {
     const { driver } = ctx;
 
@@ -59,7 +59,7 @@ export default {
       };
     });
 
-    await ctx.step('an invalid range shows the error and does not queue', async () => {
+    await ctx.step('an invalid range shows the error, disables Add and does not queue', async () => {
       const beforeFiles = mediaFiles(ctx.downloadFolder);
       await driver.click('#surface-nav-search');
       await driver.fill('#range-out', '1');
@@ -73,9 +73,11 @@ export default {
       expectEqual('invalid hint', 'In and Out must be within the clip, with In before Out.', hint);
       expectEqual('invalid length', '—', length);
       expectEqual('invalid note', 'Trim not valid yet', note);
-      await driver.click('#download-youtube-btn');
-      await driver.waitFor(`document.querySelector('#youtube-status')?.textContent === 'In and Out must be within the clip, with In before Out.'`, { equals: true, timeoutMs: 5000, label: 'invalid range error status' });
-      const status = await driver.text('#youtube-status');
+      await driver.waitFor(`document.querySelector('#download-youtube-btn')?.disabled === true`, { equals: true, timeoutMs: 5000, label: 'Add disabled for invalid range' });
+      const disabled = await driver.eval(`document.querySelector('#download-youtube-btn').disabled`);
+      expectEqual('invalid Add disabled', true, disabled);
+      const visible = await driver.eval(`document.querySelector('#range-hint').checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })`);
+      expectEqual('invalid range error visible', true, visible);
       const invalidShot = await ctx.screenshot('04-invalid-range.png');
       await driver.click('#surface-nav-queue');
       const cards = await driver.eval(`document.querySelectorAll('#youtube-download-queue .download-card').length`);
@@ -83,8 +85,8 @@ export default {
       expectEqual('queue card count unchanged', 1, cards);
       expectEqual('downloaded files unchanged', beforeFiles, afterFiles);
       return {
-        expected: { mode: 'Trim not valid yet', hint: 'In and Out must be within the clip, with In before Out.', status: 'In and Out must be within the clip, with In before Out.', cards: 1 },
-        actual: { mode, hint, length, note, status, cards, files: afterFiles.map((file) => path.basename(file)) },
+        expected: { mode: 'Trim not valid yet', hint: 'In and Out must be within the clip, with In before Out.', visible: true, disabled: true, cards: 1 },
+        actual: { mode, hint, length, note, visible, disabled, cards, files: afterFiles.map((file) => path.basename(file)) },
         screenshot: invalidShot,
       };
     });

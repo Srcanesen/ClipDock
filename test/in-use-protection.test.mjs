@@ -302,3 +302,31 @@ test('cleanup excludes persisted Resolve-use files and companions from candidate
   assert.equal((await cleanupWorkspaceAsync(f.root, ledger.cleanupProtectedPaths())).deletedFileCount, 1);
   assert.equal(fs.existsSync(media), true); assert.equal(fs.existsSync(subtitle), true); assert.equal(fs.existsSync(other), false);
 });
+
+test('an offline folder is not a missing download even without a History entry', t => {
+  const f = fixture(t), media = f.file('unrecorded.mp4');
+  const card = f.ledger.register({ path: media }, f.root);
+  const folder = f.root.verify();
+  fs.renameSync(folder, folder + '.offline');
+  assert.equal(f.ledger.deleteCard(card).reason, 'folder-unavailable');
+  assert.equal(fs.readFileSync(path.join(folder + '.offline', 'youtube', 'unrecorded.mp4'), 'utf8'), 'media');
+});
+
+test('offline files and failed History writes are both reported for single and bulk removal', async t => {
+  const f = fixture(t);
+  const ids = ['one.mp4', 'two.mp4'].map(name => f.history.add(historyInput(f.file(name))).id);
+  const folder = f.root.verify();
+  fs.renameSync(folder, folder + '.offline');
+  fs.renameSync(f.store, f.store + '.saved');
+  fs.mkdirSync(f.store);
+  const { HistorySession } = await import('../dist/renderer-state/history-session.js');
+  const session = new HistorySession({ list: async () => f.ledger.listHistory(), deleteRecord: async id => f.ledger.deleteHistory(id) });
+  await session.refresh(false);
+  const reason = "The download folder can't be reached. Reconnect the drive or put the folder back, then try again. History could not be updated.";
+  await assert.rejects(session.deleteSingle(ids[0]), { message: reason });
+  session.selectAllVisible(true);
+  session.planBulkDelete();
+  const bulk = await session.executeBulkDelete();
+  assert.equal(bulk.message, '0 deleted, 2 failed: ' + reason);
+  assert.equal(f.ledger.listHistory().length, 2);
+});

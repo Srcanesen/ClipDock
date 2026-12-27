@@ -622,6 +622,29 @@ export class SearchSession {
     this.#cancelPendingYoutubeSearch();
   }
 
+  /** Cancel a running search and clear its page so the box and results stay in agreement. */
+  cancelSearch(): void {
+    this.#cancelPendingYoutubeSearch();
+    if (isStock(this.#provider)) void this.#adapter.cancelStockRequests?.(this.#provider).catch?.(() => undefined);
+    this.#searchGuard.invalidate();
+    this.#searchBusy = false;
+    this.#searchError = null;
+    this.#searchValidation = false;
+    this.#youtubeSearchFailure = null;
+    this.#beginSearchTransition();
+    const record = this.#record();
+    if (isStock(this.#provider)) record.stockPage = null;
+    else if (this.#provider === 'pinterest') record.pinterestPage = null;
+    else if (this.#provider === 'youtube') record.youtubePage = null;
+    this.#emit({ kind: 'search-state', rebuildResults: true, clearSelection: false });
+  }
+
+  #clearSearchFailure(): void {
+    this.#searchError = null;
+    this.#searchValidation = false;
+    this.#youtubeSearchFailure = null;
+  }
+
   #cancelPendingYoutubeSearch(): void {
     if (this.#youtubeSearchPending === null) return;
     this.#youtubeSearchPending = null;
@@ -936,6 +959,7 @@ export class SearchSession {
       this.#emit({ kind: 'status-message', text: 'Wait for the current search to finish.' });
       return;
     }
+    this.#clearSearchFailure();
     const target = youtubeUrlFromSearch(url) ?? url;
     const request = this.#metadataGuard.next();
     this.#metadataBusy = true;
@@ -965,6 +989,7 @@ export class SearchSession {
       this.#emit({ kind: 'status-message', text: 'Wait for the current search to finish.' });
       return;
     }
+    this.#clearSearchFailure();
     const request = this.#metadataGuard.next();
     this.#metadataBusy = true;
     const record = this.#record('social');
@@ -1003,6 +1028,7 @@ export class SearchSession {
       this.#emit({ kind: 'status-message', text: 'Wait for the current search to finish.' });
       return;
     }
+    this.#clearSearchFailure();
     const request = this.#metadataGuard.next();
     this.#metadataBusy = true;
     const record = this.#record('pinterest');
@@ -1038,6 +1064,7 @@ export class SearchSession {
       this.#emit({ kind: 'status-message', text: 'Wait for the current search to finish.' });
       return;
     }
+    this.#clearSearchFailure();
     const source: StockProvider = this.#provider === 'pixabay' ? 'pixabay' : 'pexels';
     const kind = this.#stockKindFor(source);
     const request = this.#metadataGuard.next();

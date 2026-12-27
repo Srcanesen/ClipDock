@@ -45,7 +45,7 @@ interface PreviewPinterestMetadata { pinId: string; source: string; title: strin
 interface PreviewPinterestSearchItem { id: string; title: string; creator: string | null; kind: 'image' | 'video' | 'carousel'; width: number | null; height: number | null; url: string; thumbnailUrl: string | null; }
 interface PreviewPinterestSearchPage { query: string; page: number; pageSize: 10; results: PreviewPinterestSearchItem[]; hasPrevious: boolean; hasNext: boolean; totalResults: number; pageCount: number; thumbnailDiagnostic?: { failed: number; total: number; reason: string; node: string }; }
 interface PreviewPinterestEvent { jobId: string; state: string; percent: number | null; message: string; cardId?: string; fileName?: string; warning?: string; }
-interface PreviewHistoryRecord { sentToResolve?: boolean; id: string; provider: 'youtube' | 'pexels' | 'social' | 'pinterest'; source: string; project: string | null; fileName: string; bytes: number; assetId: string | null; title: string; creator: string | null; profile: string; preparationFailed?: { profile: 'fast' | 'editing' }; preparing?: boolean; quality: string | null; mediaMode: string; selection: null; automation: { provider: 'youtube' | 'pexels' | 'social' | 'pinterest'; source: string; selection: null; chapters: [] }; createdAt: number; lastUsedAt: number; available: boolean; cardId?: string; }
+interface PreviewHistoryRecord { sentToResolve?: boolean; id: string; provider: 'youtube' | 'pexels' | 'pixabay' | 'social' | 'pinterest'; source: string; project: string | null; fileName: string; bytes: number; assetId: string | null; title: string; creator: string | null; profile: string; preparationFailed?: { profile: 'fast' | 'editing' }; preparing?: boolean; quality: string | null; mediaMode: string; selection: null; automation: { provider: 'youtube' | 'pexels' | 'pixabay' | 'social' | 'pinterest'; source: string; selection: null; chapters: [] }; createdAt: number; lastUsedAt: number; available: boolean; cardId?: string; }
 
 interface PreviewApi {
   onYoutubeSearchPage(callback: (event: { generation: number; page: Omit<PreviewYoutubeSearchPage, 'totalResults' | 'pageCount'> & { totalResults: null; pageCount: null } }) => void): () => void;
@@ -112,7 +112,7 @@ interface PreviewApi {
   historyList(cardId?: string): Promise<PreviewHistoryRecord[]>;
   historyThumbnail(id: string): Promise<string | null>;
   historyClear(): Promise<number>;
-  historyReuse(id: string): Promise<null>;
+  historyReuse(id: string): Promise<{ cardId: string; fileName: string } | null>;
   historyReveal(id: string): Promise<boolean>;
   historySource(id: string): Promise<boolean>;
   historyCopy(id: string): Promise<boolean>;
@@ -311,9 +311,29 @@ if (previewParam !== null) {
     ? [{ ...PREVIEW_HISTORY[0], id: 'preview-history-retry', title: 'Retained download', fileName: 'Retained download.webm', preparationFailed: { profile: 'editing' } }]
     : previewParam === 'history-sent'
       ? Array.from({ length: 30 }, (_, index) => ({ ...PREVIEW_HISTORY[0], id: `preview-sent-${index}`, title: `History clip ${index + 1}`, cardId: `preview-history-card-${index}`, sentToResolve: index === 0 }))
-      : [...PREVIEW_HISTORY];
+      : PREVIEW_HISTORY.map(record => ({ ...record }));
+  function markSent(cardId: string): void {
+    const record = historyRecords.find(entry => entry.cardId === cardId);
+    if (record) record.sentToResolve = true;
+  }
   let preparationListener: ((event: { id: string; percent: number | null }) => void) | null = null;
   const preparationRuns = new Map<string, { cancel: () => void }>();
+  let previewHistorySequence = 0;
+  const addPreviewHistory = (entry: Omit<PreviewHistoryRecord, 'id' | 'project' | 'createdAt' | 'lastUsedAt' | 'available' | 'selection' | 'automation'>): PreviewHistoryRecord => {
+    const now = Date.now();
+    const record: PreviewHistoryRecord = {
+      ...entry,
+      id: `preview-download-${++previewHistorySequence}`,
+      project: snapshot.project.name ?? null,
+      selection: null,
+      automation: { provider: entry.provider, source: entry.source, selection: null, chapters: [] },
+      createdAt: now,
+      lastUsedAt: now,
+      available: true,
+    };
+    historyRecords = [record, ...historyRecords];
+    return record;
+  };
   const metadata: PreviewYoutubeMetadata = { id: 'dQw4w9WgXcQ', title: 'Preview video', duration: 213, channel: 'ClipDock Preview', thumbnailUrl: SYNTHETIC_THUMBNAIL_DATA_URL, heights: [360, 720, 1080, 1440, 2160], formatSummary: ['360p', '720p', '1080p', '1440p', '2160p'] };
   const api: PreviewApi = {
     onHistoryPreparationProgress: callback => { preparationListener = callback; return () => { preparationListener = null; }; },
@@ -401,6 +421,11 @@ if (previewParam !== null) {
         if (previewDownloadJob !== jobId) throw new Error('Download stopped.');
         const fileName = options.mediaMode === 'audio' ? `Preview audio [dQw4w9WgXcQ].${options.audioFormat}` : profile === 'editing' ? 'Preview video [dQw4w9WgXcQ].resolve.mov' : profile === 'original' ? 'Preview video [dQw4w9WgXcQ].mp4' : 'Preview video [dQw4w9WgXcQ].resolve.mp4';
         const result = { cardId: `preview-download-card-${++previewDownloadSequence}`, fileName, ...(options.subtitles ? { subtitle: { cardId: `preview-subtitle-card-${previewDownloadSequence}`, fileName: 'Preview video [dQw4w9WgXcQ].en.srt' } } : {}) };
+        addPreviewHistory({
+          provider: 'youtube', source: _url.startsWith('http') ? _url : 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', fileName, cardId: result.cardId,
+          bytes: 48_000_000, assetId: 'dQw4w9WgXcQ', title: 'Preview video', creator: 'ClipDock Preview',
+          profile: options.mediaMode === 'audio' ? 'original' : profile, quality: String(_quality), mediaMode: options.mediaMode,
+        });
         youtubeListener?.({ jobId, state: 'completed', percent: 100, message: 'Download complete.', ...result });
         return result;
       } finally { if (previewDownloadJob === jobId) previewDownloadJob = null; }
@@ -413,10 +438,10 @@ if (previewParam !== null) {
       const platform = source.includes('x.com') || source.includes('twitter.com') ? 'twitter' : source.includes('facebook.com') || source.includes('fb.watch') ? 'facebook' : 'instagram';
       return { id: 'preview-social-1', platform, source, title: 'Preview public video link', duration: 42, channel: 'ClipDock Preview', thumbnailDataUrl: SYNTHETIC_THUMBNAIL_DATA_URL, heights: [720, 1080], formatSummary: ['720p', '1080p'] };
     },
-    downloadSocial: async (_url, _quality, _profile, jobId) => {
+    downloadSocial: async (_url, _quality, profile, jobId) => {
       if (previewDownloadJob) throw new Error('Preview fixture: only one backend job may be active.');
       previewDownloadJob = jobId;
-      try { socialListener?.({ jobId, state: 'downloading', percent: 50, message: 'Downloading…' }); await new Promise((resolve) => setTimeout(resolve, 60)); if (previewDownloadJob !== jobId) throw new Error('Download stopped.'); const result = { cardId: `preview-social-${++previewDownloadSequence}`, fileName: 'preview-social.mp4' }; socialListener?.({ jobId, state: 'completed', percent: 100, message: 'Download complete.', ...result }); return result; }
+      try { socialListener?.({ jobId, state: 'downloading', percent: 50, message: 'Downloading…' }); await new Promise((resolve) => setTimeout(resolve, 60)); if (previewDownloadJob !== jobId) throw new Error('Download stopped.'); const result = { cardId: `preview-social-${++previewDownloadSequence}`, fileName: 'preview-social.mp4' }; addPreviewHistory({ provider: 'social', source: _url, fileName: result.fileName, cardId: result.cardId, bytes: 3_500_000, assetId: 'instagram:preview-social-1', title: 'Preview public video link', creator: 'ClipDock Preview', profile, quality: String(_quality), mediaMode: 'video' }); socialListener?.({ jobId, state: 'completed', percent: 100, message: 'Download complete.', ...result }); return result; }
       finally { if (previewDownloadJob === jobId) previewDownloadJob = null; }
     },
     cancelSocial: async (jobId) => { if (previewDownloadJob !== jobId) return false; previewDownloadJob = null; socialListener?.({ jobId, state: 'cancelled', percent: null, message: 'Download stopped.' }); return true; },
@@ -457,6 +482,7 @@ if (previewParam !== null) {
         const image = itemIndex === 1;
         const fileName = image ? `Preview Pinterest image ${itemIndex}.jpg` : profile === 'editing' ? 'Preview Pinterest video.resolve.mov' : profile === 'fast' ? 'Preview Pinterest video.resolve.mp4' : 'Preview Pinterest video.mp4';
         const result = { cardId: `preview-pinterest-${++previewDownloadSequence}`, fileName };
+        addPreviewHistory({ provider: 'pinterest', source: _url, fileName, cardId: result.cardId, bytes: image ? 1_200_000 : 5_000_000, assetId: `preview:${itemIndex}`, title: `Preview Pinterest ${image ? 'image' : 'video'} ${itemIndex}`, creator: 'ClipDock Preview', profile: image ? 'original' : profile, quality: 'original', mediaMode: image ? 'image' : 'video' });
         pinterestListener?.({ jobId, state: 'completed', percent: 100, message: 'Download complete.', ...result });
         return result;
       } finally { if (previewDownloadJob === jobId) previewDownloadJob = null; }
@@ -477,6 +503,7 @@ if (previewParam !== null) {
         if (previewDownloadJob !== jobId) throw new Error('Download stopped.');
         if (profile !== 'original') pexelsListener?.({jobId, state: 'processing', percent: 75, message: 'Converting for Resolve…'});
         const result = {cardId: `preview-pexels-${jobId}`, fileName: asset.kind === 'video' ? 'preview-pexels.mp4' : 'preview-pexels.jpg'};
+        addPreviewHistory({ provider: 'pexels', source: asset.sourceUrl, fileName: result.fileName, cardId: result.cardId, bytes: 2_400_000, assetId: `${asset.kind}:${asset.id}`, title: asset.title, creator: asset.creator, profile, quality: _fileId, mediaMode: asset.kind === 'photo' ? 'photo' : 'video' });
         pexelsListener?.({jobId, state: 'completed', percent: 100, message: 'Download complete.', ...result});
         return result;
       } finally { if (previewDownloadJob === jobId) previewDownloadJob = null; }
@@ -498,6 +525,7 @@ if (previewParam !== null) {
         if (previewDownloadJob !== jobId) throw new Error('Download stopped.');
         if (profile !== 'original') pixabayListener?.({jobId, state: 'processing', percent: 75, message: 'Converting for Resolve…'});
         const result = {cardId: `preview-pixabay-${jobId}`, fileName: 'preview-pixabay.mp4'};
+        addPreviewHistory({ provider: 'pixabay', source: _asset.sourceUrl, fileName: result.fileName, cardId: result.cardId, bytes: 7_000_000, assetId: `video:${_asset.id}`, title: _asset.title, creator: _asset.creator, profile, quality: _fileId, mediaMode: 'video' });
         pixabayListener?.({jobId, state: 'completed', percent: 100, message: 'Download complete.', ...result});
         return result;
       } finally { if (previewDownloadJob === jobId) previewDownloadJob = null; }
@@ -506,7 +534,13 @@ if (previewParam !== null) {
     cancelPixabayRequests: async () => true,
     onPixabayEvent: (callback) => { pixabayListener = callback; return () => { if (pixabayListener === callback) pixabayListener = null; }; },
     openPixabayExternal: async () => true,
-    workspaceStatus: async () => ({ fileCount: 3, totalBytes: 48_000_000, cleanupFileCount: 2, cleanupBytes: 32_000_000 }), openWorkspace: async () => true, cleanupWorkspace: async () => ({ deletedFileCount: 2, deletedBytes: 32_000_000, fileCount: 1, totalBytes: 16_000_000 }), queueDelete: async () => previewParam === 'missing-file' ? { deleted: false, reason: 'missing', message: 'This file is missing from disk. Remove from list, or download it again.' } : { deleted: true, message: 'File deleted.' }, historyList: async cardId => historyRecords.filter(record => !cardId || record.cardId === cardId).map(record => ({ ...record, preparing: preparationRuns.has(record.id) })), historyThumbnail: async id => historyRecords.some(record => record.id === id) ? id === 'preview-history-2' ? PREVIEW_HISTORY_PHOTO : SYNTHETIC_THUMBNAIL_DATA_URL : null, historyClear: async () => { const count = historyRecords.length; historyRecords = []; return count; }, historyReuse: async () => null, historyReveal: async () => false, historySource: async () => false, historyCopy: async () => false, historyRelink: async () => null, historyDelete: async id => {
+    workspaceStatus: async () => ({ fileCount: 3, totalBytes: 48_000_000, cleanupFileCount: 2, cleanupBytes: 32_000_000 }), openWorkspace: async () => true, cleanupWorkspace: async () => ({ deletedFileCount: 2, deletedBytes: 32_000_000, fileCount: 1, totalBytes: 16_000_000 }),
+    queueDelete: async cardId => {
+      if (previewParam === 'missing-file') return { deleted: false, reason: 'missing', message: 'This file is missing from disk. Remove from list, or download it again.' };
+      historyRecords = historyRecords.filter(record => record.cardId !== cardId);
+      return { deleted: true, message: 'File deleted.' };
+    },
+    historyList: async cardId => historyRecords.filter(record => !cardId || record.cardId === cardId).map(record => ({ ...record, preparing: preparationRuns.has(record.id) })), historyThumbnail: async id => historyRecords.some(record => record.id === id) ? id === 'preview-history-2' ? PREVIEW_HISTORY_PHOTO : SYNTHETIC_THUMBNAIL_DATA_URL : null, historyClear: async () => { const count = historyRecords.length; historyRecords = []; return count; }, historyReuse: async id => { const record = historyRecords.find(entry => entry.id === id); if (!record || !record.available) return null; record.lastUsedAt = Date.now(); record.cardId ??= `preview-reuse-card-${++previewHistorySequence}`; return { cardId: record.cardId, fileName: record.fileName }; }, historyReveal: async id => historyRecords.some(record => record.id === id && record.available), historySource: async () => false, historyCopy: async () => false, historyRelink: async () => null, historyDelete: async id => {
       if (preparationRuns.has(id)) throw new Error('A conversion is running for this clip. Stop it first.');
       if (id === 'preview-history-3') throw new Error('Preview fixture: file is busy.');
       const record = historyRecords.find(record => record.id === id);
@@ -518,6 +552,7 @@ if (previewParam !== null) {
       if (previewParam === 'error') return { ok: false, kind: 'transfer-failed', message: 'Preview fixture: transfer failed.' };
       if (previewParam === 'no-project') return IMPORT_FAILED;
       if (previewParam === 'bridge-error') return BRIDGE_RESULT;
+      markSent(cardId);
       const key = `${targetBin}:${cardId}`;
       if (importedOnce.has(key)) {
         return { ok: true, kind: 'already-imported', message: `Already imported to the ${binLabel(targetBin)} bin — using the existing clip.` };
@@ -525,7 +560,7 @@ if (previewParam !== null) {
       importedOnce.add(key);
       return IMPORT_OK;
     },
-    addToTimeline: async (_cardId, _targetBin, placement) => {
+    addToTimeline: async (cardId, _targetBin, placement) => {
       switch (previewParam) {
         case 'error':
           return { ok: false, kind: 'transfer-failed', message: 'Preview fixture: transfer failed.' };
@@ -536,6 +571,7 @@ if (previewParam !== null) {
         case 'bridge-error':
           return BRIDGE_RESULT;
         default:
+          markSent(cardId);
           return placement === 'playhead'
             ? { ok: true, kind: 'timeline-inserted', message: 'Added at the playhead.' }
             : TIMELINE_OK;
@@ -585,7 +621,7 @@ if (previewParam !== null) {
     if (previewParam === 'pinterest') {
       (document.getElementById('provider-pinterest') as HTMLButtonElement | null)?.click();
       const input = document.getElementById('pinterest-url') as HTMLInputElement | null;
-      if (input) input.value = 'https://www.pinterest.com/pin/123456789/';
+      if (input) { input.value = 'https://www.pinterest.com/pin/123456789/'; input.dispatchEvent(new Event('input')); }
       (document.getElementById('load-pinterest-btn') as HTMLButtonElement | null)?.click();
       await waitForFixtureControl(() => document.getElementById('download-youtube-btn') as HTMLButtonElement | null);
       (document.getElementById('download-youtube-btn') as HTMLButtonElement | null)?.click();

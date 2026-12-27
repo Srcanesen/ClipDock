@@ -181,10 +181,11 @@ test('a clip whose bin changed while no project was open follows the effective d
   assert.equal(h.test.queue()[0].targetBin, 'clipdock');
 });
 
-test('an action picked for a clip while no project is open stays after the project opens', async () => {
+test('an action picked for a clip while no project is open cannot be picked; the default returns when the project opens', async () => {
   const h = await boot(noProject());
   await loadYouTube(h);
   chooseIntent(h, 'import');
+  assert.equal(h.elements.get('download-youtube-btn').textContent, 'Download only', 'unavailable choice stays disabled');
   h.api.getStatus = async () => readyStatus();
   h.elements.get('refresh-btn').click();
   await h.flush();
@@ -265,7 +266,7 @@ test('an untouched clip switches to Add to Media Pool when a project opens', asy
 });
 
 for (const [intent, label] of [['import', 'Add to Media Pool'], ['playhead', 'Add at playhead'], ['end', 'Add to timeline']]) {
-  test(`a picked ${label} stays when the project closes and warns before queuing`, async () => {
+  test(`a picked ${label} stays disabled while the project is closed and works when it returns`, async () => {
     const h = await boot(readyStatus());
     await loadYouTube(h);
     chooseIntent(h, intent);
@@ -273,9 +274,17 @@ for (const [intent, label] of [['import', 'Add to Media Pool'], ['playhead', 'Ad
     h.elements.get('refresh-btn').click();
     await h.flush();
     assert.equal(h.elements.get('download-youtube-btn').textContent, label);
+    assert.equal(h.elements.get('download-youtube-btn').disabled, true, 'unavailable pick is disabled');
     assert.equal(h.elements.get('host-warn').classList.contains('show'), true);
-    assert.match(h.elements.get('host-warn-text').textContent, /Open a project in Resolve/);
+    assert.match(h.elements.get('host-warn-text').textContent, /Open a project in Resolve first/);
     assert.equal(h.downloads.length, 0);
+    h.elements.get('download-youtube-btn').click();
+    await h.flush();
+    assert.equal(h.downloads.length, 0, 'disabled pick starts no download');
+    h.api.getStatus = async () => readyStatus();
+    h.elements.get('refresh-btn').click();
+    await h.flush();
+    assert.equal(h.elements.get('download-youtube-btn').disabled, false);
     h.elements.get('download-youtube-btn').click();
     await h.flush();
     assert.equal(h.test.queue()[0].intent, intent);
@@ -325,19 +334,20 @@ test('ready renderer defaults the big button, card actions and bulk enqueue to A
   assert.equal(bulkHarness.test.queue()[0].intent, 'import');
 });
 
-test('no project falls back to Download only, warns before download and queues the explicit choice', async () => {
+test('no project falls back to Download only and keeps unavailable picks disabled', async () => {
   const h = await boot(noProject());
   assert.equal(h.elements.get('download-youtube-btn').textContent, 'Download only');
   assert.equal(h.elements.get('common-intent').value, 'download');
   await loadYouTube(h);
   chooseIntent(h, 'import');
-  assert.equal(h.elements.get('download-youtube-btn').textContent, 'Add to Media Pool');
-  assert.equal(h.elements.get('host-warn').classList.contains('show'), true);
-  assert.match(h.elements.get('host-warn-text').textContent, /Open a project in Resolve/);
-  assert.match(h.elements.get('host-warn-text').textContent, /Open a project/);
+  assert.equal(h.elements.get('download-youtube-btn').textContent, 'Download only');
+  assert.equal(h.elements.get('host-warn').classList.contains('show'), false);
+  const item = h.elements.get('intent-menu').children.find((child) => child.dataset.intent === 'import');
+  assert.equal(item.disabled, true);
+  assert.equal(item.dataset.reason, 'Open a project in Resolve first');
   h.elements.get('download-youtube-btn').click();
   await h.flush();
-  assert.equal(h.test.queue()[0].intent, 'import');
+  assert.equal(h.test.queue()[0].intent, 'download');
 });
 
 test('no-project effective default is Download only for card actions and bulk enqueue too', async () => {
@@ -357,27 +367,35 @@ test('no-project effective default is Download only for card actions and bulk en
   assert.equal(bulkHarness.test.queue()[0].intent, 'download');
 });
 
-test('no timeline keeps Add to Media Pool and warns for timeline-only actions', async () => {
+test('no timeline keeps Add to Media Pool and disables timeline-only actions with the reason', async () => {
   const h = await boot(noTimeline());
   assert.equal(h.elements.get('download-youtube-btn').textContent, 'Add to Media Pool');
   await loadYouTube(h);
   chooseIntent(h, 'import');
   assert.equal(h.elements.get('host-warn').classList.contains('show'), false);
+  const endItem = h.elements.get('intent-menu').children.find((child) => child.dataset.intent === 'end');
+  assert.equal(endItem.disabled, true);
+  assert.equal(endItem.dataset.reason, 'Open a timeline first');
   chooseIntent(h, 'end');
-  assert.equal(h.elements.get('download-youtube-btn').textContent, 'Add to timeline');
-  assert.equal(h.elements.get('host-warn').classList.contains('show'), true);
-  assert.match(h.elements.get('host-warn-text').textContent, /Open a timeline in Resolve/);
-  assert.match(h.elements.get('host-warn-text').textContent, /Open a timeline in Resolve/);
+  assert.equal(h.elements.get('download-youtube-btn').textContent, 'Add to Media Pool');
+  const playheadItem = h.elements.get('intent-menu').children.find((child) => child.dataset.intent === 'playhead');
+  assert.equal(playheadItem.disabled, true);
+  assert.equal(playheadItem.dataset.reason, 'Open a timeline first');
 });
 
-test('bridge error falls back to Download only and warns with the Resolve connection instruction', async () => {
+test('bridge error disables Resolve choices and explains how to reconnect', async () => {
   const h = await boot(bridgeError());
   assert.equal(h.elements.get('download-youtube-btn').textContent, 'Download only');
   await loadYouTube(h);
+  const item = h.elements.get('intent-menu').children.find((child) => child.dataset.intent === 'import');
+  assert.equal(item.disabled, true);
+  assert.equal(item.dataset.reason, "ClipDock can't reach Resolve.");
+  const warning = h.elements.get('refresh-hint').textContent;
+  assert.equal(warning, UNREACHABLE);
+  assert.doesNotMatch(warning, /Open a project|Refresh/);
   chooseIntent(h, 'import');
-  assert.equal(h.elements.get('host-warn').classList.contains('show'), true);
-  assert.equal(h.elements.get('host-warn-text').textContent, UNREACHABLE);
-  assert.equal(/Open a project|Refresh/.test(h.elements.get('host-warn-text').textContent), false);
+  assert.equal(h.elements.get('download-youtube-btn').textContent, 'Download only');
+  assert.equal(h.elements.get('host-warn').classList.contains('show'), false);
 });
 
 test('opening a project restores Add to Media Pool without overwriting or creating a saved setting', async () => {
@@ -397,8 +415,9 @@ test('a saved Download only and a saved Add to Media Pool both win over the buil
   assert.equal(savedDownload.elements.get('download-youtube-btn').textContent, 'Download only');
   const savedImport = await boot(noProject(), { 'clipdock.handoff-intent': 'import' });
   assert.equal(savedImport.elements.get('download-youtube-btn').textContent, 'Add to Media Pool');
+  assert.equal(savedImport.elements.get('download-youtube-btn').disabled, true);
   assert.equal(savedImport.elements.get('host-warn').classList.contains('show'), true);
-  assert.match(savedImport.elements.get('host-warn-text').textContent, /Open a project in Resolve/);
+  assert.match(savedImport.elements.get('host-warn-text').textContent, /Open a project in Resolve first/);
 });
 
 test('a queued clip keeps its action and a failed Resolve step retries without downloading again', async () => {
@@ -443,13 +462,16 @@ test('a queued clip keeps its action and a failed Resolve step retries without d
 });
 
 test('a failed timeline step retries through its existing Add to timeline action without downloading again', async () => {
-  const h = await boot(noTimeline());
+  const h = await boot(readyStatus());
   await loadYouTube(h);
   chooseIntent(h, 'end');
   h.elements.get('download-youtube-btn').click();
   await h.flush();
   assert.equal(h.test.queue()[0].intent, 'end');
   assert.equal(h.downloads.length, 1);
+  h.api.getStatus = async () => noTimeline();
+  h.elements.get('refresh-btn').click();
+  await h.flush();
   const calls = [];
   h.api.addToTimeline = async (cardId, bin, placement) => {
     calls.push([cardId, bin, placement]);
@@ -463,7 +485,7 @@ test('a failed timeline step retries through its existing Add to timeline action
   };
   assert.equal(h.test.queue()[0].transferError, 'No timeline is open. Open a timeline, then try again.');
   assert.equal(action().disabled, true);
-  assert.match(action().title, /Open a timeline in Resolve/);
+  assert.match(action().title, /Open a timeline first/);
   h.api.getStatus = async () => readyStatus();
   h.elements.get('refresh-btn').click();
   await h.flush();

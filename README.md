@@ -153,7 +153,7 @@ and is not included in this repository.
    where available; open **More options** for chapters, subtitles and the target bin.
 5. Click **Add to Media Pool** to import into the active bin, or choose **Add at playhead**,
    **Add at end of timeline** or **Download only** in the After download menu. With no project open or
-   Resolve not connected, the button defaults to **Download only**.
+   Resolve not connected, the button defaults to **Download only** unless you saved another choice.
 
 Completed files appear in the panel and can be reused from **History**.
 

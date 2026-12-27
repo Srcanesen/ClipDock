@@ -254,11 +254,13 @@ test('M01: card failures, duplicates and invalid trims show their reason on Sear
     h.elements.get('range-in').value = '20';
     h.elements.get('range-out').value = '10';
     h.elements.get('range-out').listeners.change();
+    assert.equal(h.elements.get('range-hint').classList.contains('hidden'), false);
+    assert.equal(h.elements.get('range-hint').textContent, 'In and Out must be within the clip, with In before Out.');
+    assert.equal(h.elements.get('download-youtube-btn').disabled, true);
     h.elements.get('download-youtube-btn').click();
     await flushMessage(h);
     const invalid = problemState(h);
-    assert.equal(invalid.visible, true);
-    assert.equal(invalid.reason, 'In and Out must be within the clip, with In before Out.');
+    assert.equal(invalid.visible, false, 'disabled Add raises no problem');
     assert.equal(h.test.queue().length, 0);
   }
 });

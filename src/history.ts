@@ -461,7 +461,11 @@ export class DownloadHistory {
     if (preserveOnFailure && !deleted) return { deleted: false, removed: false, ...report };
     this.records.splice(index, 1);
     this.thumbnails.remove(r.id);
-    try { this.save(); } catch (error) { if (deleted) return { deleted: true, removed: true, historyWriteFailed: true, ...(warning ? { warning } : {}) }; throw error; }
+    try { this.save(); } catch (error) {
+      if (deleted) return { deleted: true, removed: true, historyWriteFailed: true, ...(warning ? { warning } : {}) };
+      if (reason === 'folder-unavailable') throw new Error(`${DOWNLOAD_FOLDER_UNREACHABLE_MESSAGE} ${HISTORY_NOT_UPDATED_WARNING}`);
+      throw error;
+    }
     return { deleted, removed: true, ...report };
   }
 }

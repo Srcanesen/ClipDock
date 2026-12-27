@@ -108,9 +108,12 @@ test('Space previews the focused result card, and the Inspector item only while 
   assert.deepEqual(h.previewCalls.open.map((call) => call.id), ['bbbbbbbbbbb']);
 });
 
-test('Escape on the first-use dialog records the acknowledgement', async () => {
+test('Escape on the first-use dialog cancels it without recording the acknowledgement', async () => {
   const h = createHarness({ acknowledge: false }); await h.fireReady();
   assert.notEqual(h.elements.get('first-use-dialog').getAttribute('open'), null);
-  fire(h.elements.get('first-use-dialog'), 'cancel');
-  assert.equal(h.preferences.get('clipdock.permitted-content-ack'), 'true');
+  let prevented = false;
+  fire(h.elements.get('first-use-dialog'), 'cancel', { preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(h.elements.get('first-use-dialog').getAttribute('open'), null);
+  assert.equal(h.preferences.has('clipdock.permitted-content-ack'), false);
 });

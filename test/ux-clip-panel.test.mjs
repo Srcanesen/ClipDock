@@ -1073,15 +1073,17 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       await h.flush();
       assert.notEqual(footerStatus(h), 'This clip is already in Downloads.');
     }],
-    ['17 enqueue refusal notice ends when settings are corrected', async () => {
+    ['17 invalid trim disables Add until settings are corrected', async () => {
       const { h } = await openYoutubeJobClip();
       change(h, 'range-in', '0:20');
       change(h, 'range-out', '0:10');
+      assert.equal(h.elements.get('download-youtube-btn').disabled, true);
       h.elements.get('download-youtube-btn').click();
       await h.flush();
-      assert.equal(footerStatus(h), 'In and Out must be within the clip, with In before Out.');
+      assert.equal(h.test.queue().length, 0);
       change(h, 'range-out', '0:30');
       await h.flush();
+      assert.equal(h.elements.get('download-youtube-btn').disabled, false);
       assert.match(footerStatus(h), /^Trimmed 0:20–0:30/);
     }],
     ['18 YouTube search Press Search ends on restore and while Add runs', async () => {
@@ -1196,16 +1198,18 @@ test('11. Removing the waiting card-added clip from Downloads clears the open cl
   assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
 });
 
-test('12. A refused trim is dropped when a later card add succeeds', async () => {
+test('12. An invalid trim disables Add; a later card add still succeeds', async () => {
   const h = createHarness();
   const rows = await searchThreeClips(h);
   find(rows[0], (el) => el.classList?.contains?.('youtube-details')).click();
   await h.flush();
   change(h, 'range-in', '0:20');
   change(h, 'range-out', '0:10');
+  assert.equal(h.elements.get('download-youtube-btn').disabled, true);
   h.elements.get('download-youtube-btn').click();
   await h.flush();
-  assert.equal(footerStatus(h), 'In and Out must be within the clip, with In before Out.');
+  assert.equal(h.test.queue().length, 0);
+  assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
   find(h.elements.get('youtube-search-results').children[1], (el) => el.dataset?.cardAction === 'enqueue').click();
   await settleTurns(h);
   assert.equal(h.elements.get('search-message-text').textContent, 'Added 1 clip to Downloads.');

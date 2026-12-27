@@ -117,7 +117,7 @@ export function cardOutputSummary(value: OutputDefaults, photo = false): string 
       : cardQualityLabel(value.quality);
   const profile = photo ? null : value.mediaMode === 'audio' ? null : value.profile === 'original' ? 'Original' : profileLabel(value.profile);
   const destination = value.targetBin === 'active' ? 'Active bin' : 'ClipDock bin';
-  return [quality, profile, value.intent === 'download' ? null : intentLabel(value.intent), destination].filter(Boolean).join(' · ');
+  return [quality, profile && profile !== quality ? profile : null, value.intent === 'download' ? null : intentLabel(value.intent), destination].filter(Boolean).join(' · ');
 }
 
 export function resultOptionsId(key: string): string {

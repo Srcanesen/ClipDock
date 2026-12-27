@@ -466,7 +466,11 @@ export class HistorySession {
     const listedMissing = this.record(id)?.available === false;
     const result = await this.#deleteRecord(id);
     if (result.removed && !result.deleted && result.reason === 'folder-unavailable') {
-      return { result, message: 'Removed from History. The file could not be checked. If it still exists, it stays where it is.', ok: false };
+      return {
+        result,
+        message: 'Removed from History. The file could not be checked. If it still exists, it stays where it is.',
+        ok: false,
+      };
     }
     const wasMissing = listedMissing || result.reason === 'missing';
     const outcome = result.deleted
@@ -543,14 +547,14 @@ export class HistorySession {
           failed += 1;
           firstReason ||= result.warning || "The file couldn't be deleted safely.";
         }
-        if (result.removed && !result.deleted && result.reason === 'folder-unavailable') {
-          unchecked += 1;
-          continue;
-        }
-        const warning = [
-          result.historyWriteFailed ? HISTORY_NOT_UPDATED_WARNING : '',
-          result.warning || (result.deleted && !result.removed ? 'The file was deleted, but its History entry was kept.' : ''),
-        ].filter(Boolean).join(' ');
+        const uncheckedFolder = result.removed && !result.deleted && result.reason === 'folder-unavailable';
+        if (uncheckedFolder) unchecked += 1;
+        const warning = uncheckedFolder
+          ? ''
+          : [
+              result.historyWriteFailed ? HISTORY_NOT_UPDATED_WARNING : '',
+              result.warning || (result.deleted && !result.removed ? 'The file was deleted, but its History entry was kept.' : ''),
+            ].filter(Boolean).join(' ');
         if ((result.deleted || result.removed) && warning) {
           warnings += 1;
           firstWarning ||= warning;
