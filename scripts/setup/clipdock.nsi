@@ -155,6 +155,8 @@ Function ShowCommands
     ${NSD_CreateMLText} 120u 130u 200u 56u "$Commands"
     Pop $0
     SendMessage $0 ${EM_SETREADONLY} 1 0
+    ; The text of the page covers this place, so put the box in front of it.
+    System::Call 'user32::SetWindowPos(p $0, p 0, i 0, i 0, i 0, i 0, i 3)'
   ${EndIf}
 FunctionEnd
 

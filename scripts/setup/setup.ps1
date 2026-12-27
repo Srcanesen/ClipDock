@@ -22,7 +22,14 @@ $plugins = Join-Path $Support 'Workflow Integration Plugins'
 $plugin = Join-Path $plugins $id
 $work = Join-Path $SafeFolder '.__clipdock_setup'
 $backup = Join-Path $work 'backup'
-$checkedNative = Join-Path $work 'native'
+$backupList = Join-Path $work 'backup.txt'
+$stageList = Join-Path $work 'stage.txt'
+$passed = Join-Path $work 'passed'
+# A folder of this run only, so a leftover that is still in use is in nobody's way.
+$run = Join-Path $work ([IO.Path]::GetRandomFileName())
+$checkedNative = Join-Path $run 'native'
+$rejected = Join-Path $run 'rejected'
+$earlier = 'Nothing was installed.'
 $onWindows = $env:OS -eq 'Windows_NT'
 
 function Send-Message([string]$text) {
@@ -79,11 +86,93 @@ function Remove-Tree([string]$path) {
   [IO.Directory]::Delete($path, $false)
 }
 
+# Why the first file below $folder that cannot be deleted now cannot: another
+# program has it open, also as a loaded module, or Windows gives another reason.
+function Find-Obstacle([string]$folder) {
+  foreach ($path in [IO.Directory]::GetFileSystemEntries($folder)) {
+    if (Test-Kind $path ReparsePoint) { continue }
+    if (Test-Kind $path Directory) {
+      $obstacle = Find-Obstacle $path
+      if ($obstacle) { return $obstacle }
+      continue
+    }
+    $access = if (Test-Kind $path ReadOnly) { 'Read' } else { 'ReadWrite' }
+    try { [IO.File]::Open($path, 'Open', $access, 'None').Dispose() }
+    catch {
+      $reason = $_.Exception.GetBaseException()
+      if (32, 33 -contains ($reason.HResult -band 0xFFFF)) { return "Another program has this file open: $path" }
+      return "This file cannot be changed: $path`r`n$($reason.Message)"
+    }
+  }
+}
+
+# One rename of the whole folder, or no change at all. Move-Item in PowerShell
+# 5.1 goes on file by file when that rename fails, and tears the folder apart at
+# the first open file. Virus scanners hold new files for a moment, so try again.
+# -WhenFree also refuses a file that could be renamed now but not deleted later.
+function Move-Folder([string]$from, [string]$to, [switch]$WhenFree) {
+  if ([IO.Path]::GetPathRoot($from) -ne [IO.Path]::GetPathRoot($to)) { Stop-OtherDisk }
+  for ($try = 1; ; $try++) {
+    try {
+      if ($WhenFree -and (Find-Obstacle $from)) { throw 'A file is in use.' }
+      [IO.Directory]::Move($from, $to)
+      return
+    } catch {
+      $reason = $_.Exception.GetBaseException()
+      if (($reason.HResult -band 0xFFFF) -eq 17) { Stop-OtherDisk } # ERROR_NOT_SAME_DEVICE
+      if ($try -lt 10) { Start-Sleep -Milliseconds 200; continue }
+      $obstacle = Find-Obstacle $from
+      if ($obstacle) { throw $obstacle }
+      throw "This folder could not be moved: $from`r`n$($reason.Message)"
+    }
+  }
+}
+function Stop-OtherDisk {
+  $byHand = if ($Action -eq 'uninstall') { "To remove ClipDock, delete this folder by hand: $plugin" } else { 'The zip file on the ClipDock release page has the steps to install ClipDock by hand.' }
+  Stop-Setup 24 "The plugin folder of DaVinci Resolve and the folder $SafeFolder are on different disks. This setup cannot work across disks. Nothing was changed.`r`n$byHand"
+}
+
+function Get-Contents([string]$folder, [string]$prefix = '', [switch]$Hash) {
+  foreach ($path in [IO.Directory]::GetFileSystemEntries($folder)) {
+    $name = $prefix + (Split-Path $path -Leaf)
+    if (Test-Kind $path ReparsePoint) { "$name|link" }
+    elseif (Test-Kind $path Directory) { "$name|folder"; Get-Contents $path "$name/" -Hash:$Hash }
+    elseif ($Hash) { "$name|$((Get-FileHash -LiteralPath $path).Hash)" }
+    else { "$name|$((New-Object IO.FileInfo $path).Length)" }
+  }
+}
+
+# The last line shows that the list was written to its end.
+function Get-List([string]$folder, [switch]$Hash) { (@(Get-Contents $folder -Hash:$Hash) + 'end') -join "`n" }
+function Test-List([string]$list, [string]$folder, [switch]$Hash) {
+  (Test-Entry $list) -and (Test-Kind $folder Directory) -and -not (Test-Kind $folder ReparsePoint) -and
+    [IO.File]::ReadAllText($list) -ceq (Get-List $folder -Hash:$Hash)
+}
+
+# On the disk before the next step begins, also when the power fails.
+function Save-Text([string]$path, [string]$text) {
+  $bytes = [Text.Encoding]::UTF8.GetBytes($text)
+  $file = [IO.File]::Create($path)
+  try { $file.Write($bytes, 0, $bytes.Length); $file.Flush($true) } finally { $file.Dispose() }
+}
+function Test-Passed { (Test-Entry $passed) -and [IO.File]::ReadAllText($passed) -ceq 'passed' }
+
 function Test-ClipDock([string]$folder) {
   $manifest = Join-Path $folder 'manifest.xml'
   if (-not (Test-Entry $manifest) -or (Test-Kind $manifest Directory) -or (Test-Kind $manifest ReparsePoint)) { return $false }
-  $found = [regex]::Match([IO.File]::ReadAllText($manifest), '<Id>\s*([^<]*?)\s*</Id>')
-  $found.Success -and $found.Groups[1].Value -ceq $id
+  $file = $null
+  try {
+    $file = [IO.File]::Open($manifest, 'Open', 'Read', 'ReadWrite, Delete')
+    $settings = New-Object Xml.XmlReaderSettings
+    $settings.DtdProcessing = 'Prohibit'
+    $settings.XmlResolver = $null
+    $xml = New-Object Xml.XmlDocument
+    $xml.XmlResolver = $null
+    $xml.Load([Xml.XmlReader]::Create($file, $settings))
+    $ids = $xml.SelectNodes('/BlackmagicDesign/Plugin/Id')
+    $ids.Count -eq 1 -and $ids.Item(0).InnerText.Trim() -ceq $id
+  } catch { $false } # what cannot be read is not ours
+  finally { if ($file) { $file.Dispose() } }
 }
 
 function Find-Native {
@@ -108,7 +197,7 @@ function Assert-OwnFolder {
   }
   if ((Test-Entry $plugin) -and (-not (Test-Kind $plugin Directory) -or
       ([IO.Directory]::GetFileSystemEntries($plugin).Length -gt 0 -and -not (Test-ClipDock $plugin)))) {
-    Stop-Setup 12 "This folder does not belong to ClipDock: $plugin`r`nMove it somewhere else, then try again. Nothing was changed."
+    Stop-Setup 12 "This folder does not belong to ClipDock, or its manifest.xml cannot be read: $plugin`r`nMove it somewhere else, then try again. Nothing was changed."
   }
 }
 
@@ -138,23 +227,41 @@ function Enter-Plugins {
   Assert-OwnFolder
 }
 
-# The old version waits in $backup until the new one has passed its check. While
-# a backup exists, what is in place did not pass: put the old one back, also
-# after a setup that was cut off earlier. On failure the backup stays.
+# The old version waits in $backup until the new one has passed its check, which
+# $passed records: from then on the backup is only something to delete. Without
+# that record, what is in place did not pass: put the old one back, also after a
+# setup that was cut off earlier. On failure the backup stays, and so does what
+# is in place. What this setup did not put there is never moved.
 function Restore-Old {
-  try {
-    if (Test-Entry $backup) {
-      if (Test-Entry $plugin) {
-        Remove-Tree (Join-Path $work 'rejected')
-        Move-Item -LiteralPath $plugin -Destination (Join-Path $work 'rejected')
-      }
-      Move-Item -LiteralPath $backup -Destination $plugin
+  if ((Test-Entry $backup) -and -not (Test-Passed)) {
+    if (-not (Test-List $backupList $backup)) {
+      Stop-Setup 23 "Setup found an older copy of ClipDock and cannot prove that it is complete: $backup`r`nSetup did not use or delete it. Move this folder somewhere else, for example to your desktop, then run the ClipDock setup again. It installs ClipDock without this copy."
     }
-  } catch { Stop-NotUndone }
+    $moved = $false
+    try {
+      if (Test-Entry $plugin) {
+        if (-not (Test-List $stageList $plugin -Hash)) {
+          Stop-Setup 25 "Setup does not recognize this as its own copy, so it was left as it is: $plugin`r`nThe version of ClipDock you had before is kept here: $backup`r`nMove the first one somewhere else, then run the ClipDock setup again to put your version back."
+        }
+        [void][IO.Directory]::CreateDirectory($run)
+        Move-Folder $plugin $rejected
+        $moved = $true
+      }
+      Move-Folder $backup $plugin
+    } catch {
+      if ($_.Exception.Data['code']) { throw }
+      $cause = $_.Exception.Message
+      if ($moved) { try { Move-Folder $rejected $plugin } catch { $cause += "`r`n$($_.Exception.Message)" } }
+      Stop-NotUndone $cause
+    }
+  }
   Clear-Work
 }
-function Stop-NotUndone {
-  Stop-Setup 22 "ClipDock was not installed correctly, and setup could not undo it. A version you had before is kept here: $backup`r`nQuit DaVinci Resolve and ClipDock, then run this setup again to put it back, before you copy ClipDock by hand."
+function Stop-NotUndone([string]$cause) {
+  $next = if (Test-List $backupList $backup) {
+    "A version you had before is kept here: $backup`r`nQuit DaVinci Resolve and ClipDock, then run this setup again to put it back, before you copy ClipDock by hand."
+  } else { "This copy did not pass its check: $plugin`r`nQuit DaVinci Resolve and ClipDock, then run this setup again to replace it." }
+  Stop-Setup 22 "ClipDock was not installed correctly, and setup could not undo it. $next`r`n$cause"
 }
 
 # An administrator could read any file through a link that someone puts in place
@@ -170,7 +277,7 @@ function Copy-Native([string]$source) {
       $plain = $plain -and $rules.Count -gt 0 -and -not ($rules | Where-Object { $_.AccessControlType -eq 'Deny' })
     }
     if (-not $plain) {
-      Stop-Setup 17 "This file of DaVinci Resolve is not an ordinary file that every user can read, so ClipDock was not installed: $source`r`nInstall DaVinci Resolve Studio again, then try again. A version of ClipDock you had before is still in place."
+      Stop-Setup 17 "This file of DaVinci Resolve is not an ordinary file that every user can read, so ClipDock was not installed: $source`r`nInstall DaVinci Resolve Studio again, then try again. $earlier"
     }
     $out = [IO.File]::Create($checkedNative)
     try { $in.CopyTo($out) } finally { $out.Dispose() }
@@ -178,9 +285,10 @@ function Copy-Native([string]$source) {
 }
 
 # The work is done at this point. A leftover is hidden from Resolve, and the
-# next setup removes it.
+# next setup removes it. $passed goes after the backup that it speaks about.
 function Clear-Work {
-  try { Remove-Tree $work } catch { Write-Output "Left behind: $work" }
+  try { Remove-Tree $backup; Remove-Tree $passed; Remove-Tree $work }
+  catch { Write-Output "A file is still in use. This folder stays until the next setup, or until you delete it after a restart: $work" }
 }
 
 function Get-Files([string]$folder) {
@@ -199,7 +307,7 @@ function Assert-Files([string]$folder) {
       (Get-FileHash -LiteralPath $pair[0]).Hash -eq (Get-FileHash -LiteralPath $pair[1]).Hash
   }
   if (-not $same) {
-    Stop-Setup 21 'The installed files do not match this setup, so ClipDock was not installed. A version you had before is still in place. Download the setup again and retry.'
+    Stop-Setup 21 "The installed files do not match this setup, so ClipDock was not installed. $earlier Download the setup again and retry."
   }
 }
 
@@ -210,9 +318,14 @@ function Install-Plugin {
   [void][IO.Directory]::CreateDirectory($work)
   Enable-LinkGuard
   Restore-Old
+  if (Test-ClipDock $plugin) { $script:earlier = 'A version you had before is still in place.' }
+  # A new backup next to an old record would count as passed.
+  if ((Test-Entry $backup) -or (Test-Entry $passed)) {
+    Stop-Setup 20 "Setup could not delete the older copy that the last update left behind: $work`r`nQuit DaVinci Resolve and ClipDock, or restart Windows, then try again. $earlier"
+  }
   try {
-    [void][IO.Directory]::CreateDirectory($work)
-    $stage = Join-Path $work 'stage'
+    [void][IO.Directory]::CreateDirectory($run)
+    $stage = Join-Path $run 'stage'
     Copy-Item -LiteralPath $payload -Destination $stage -Recurse -Force
     Copy-Native $source
     # New files get the rights of Program Files: users read, administrators write.
@@ -220,22 +333,34 @@ function Install-Plugin {
     Assert-Files $stage
     Assert-ResolveClosed
     Enter-Plugins
-    if (Test-Entry $plugin) { Move-Item -LiteralPath $plugin -Destination $backup }
-    Move-Item -LiteralPath $stage -Destination $plugin
+    if (Test-Entry $plugin) {
+      Save-Text $backupList (Get-List $plugin)
+      Save-Text $stageList (Get-List $stage -Hash)
+      Move-Folder $plugin $backup -WhenFree
+    }
+    Move-Folder $stage $plugin
     try { Assert-Files $plugin }
     catch {
       $rejection = $_
-      try { Move-Item -LiteralPath $plugin -Destination (Join-Path $work 'rejected') } catch { Stop-NotUndone }
+      try { Move-Folder $plugin $rejected }
+      catch {
+        $why = $_.Exception.Message
+        # It is still our copy. List it as it is now, so the next setup knows it.
+        try { Save-Text $stageList (Get-List $plugin -Hash) } catch { $why += "`r`n$($_.Exception.Message)" }
+        Stop-NotUndone $why
+      }
       throw $rejection
     }
-    # Passed. One rename ends the claim of the backup before it is deleted.
-    if (Test-Entry $backup) { Move-Item -LiteralPath $backup -Destination (Join-Path $work 'old') }
+    if (Test-Entry $backup) { Save-Text $passed 'passed' }
   } catch {
     $cause = $_
     if ($cause.Exception.Data['code'] -eq 22) { throw $cause }
-    Restore-Old
-    if ($cause.Exception.Data['code']) { throw $cause }
-    Stop-Setup 20 "ClipDock could not be copied into Resolve's plugin folder. A version you had before is still in place. Quit DaVinci Resolve and ClipDock, check that the disk has free space, then try again.`r`n$($cause.Exception.Message)"
+    # A failure after the record was written does not undo the new version.
+    if (-not (Test-Passed)) {
+      Restore-Old
+      if ($cause.Exception.Data['code']) { throw $cause }
+      Stop-Setup 20 "ClipDock could not be copied into Resolve's plugin folder. $earlier Quit DaVinci Resolve and ClipDock, check that the disk has free space, then try again.`r`n$($cause.Exception.Message)"
+    }
   }
   Clear-Work
   Write-Output "Installed and verified: $plugin"
@@ -250,15 +375,16 @@ function Uninstall-Plugin {
   Enable-LinkGuard
   Restore-Old
   if (-not (Test-Entry $plugin)) { return }
-  [void][IO.Directory]::CreateDirectory($work)
+  [void][IO.Directory]::CreateDirectory($run)
   # One rename first: a file in use stops it before anything is deleted.
-  try { Move-Item -LiteralPath $plugin -Destination (Join-Path $work 'removed') }
+  try { Move-Folder $plugin (Join-Path $run 'removed') -WhenFree }
   catch {
     Clear-Work
-    Stop-Setup 20 "ClipDock is in use and was not removed. Quit DaVinci Resolve and ClipDock, then try again.`r`n$($_.Exception.Message)"
+    if ($_.Exception.Data['code']) { throw }
+    Stop-Setup 20 "ClipDock was not removed. Quit DaVinci Resolve and ClipDock, then try again.`r`n$($_.Exception.Message)"
   }
+  Write-Output "Removed from DaVinci Resolve: $plugin"
   Clear-Work
-  Write-Output "Removed: $plugin"
 }
 
 # The commands of the README for the tools that ClipDock would not find.
@@ -296,6 +422,6 @@ try {
 } catch {
   $code = $_.Exception.Data['code']
   if ($code) { Send-Message $_.Exception.Message; exit $code }
-  Send-Message "Setup stopped on an unexpected error. Nothing was changed.`r`n$($_.Exception.Message)"
+  Send-Message "Setup stopped on an unexpected error. Run it again to complete or undo its work.`r`n$($_.Exception.Message)"
   exit 1
 }

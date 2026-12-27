@@ -8,7 +8,8 @@ import { hashFile, inventory } from '../scripts/lib/release-artifact.mjs';
 
 const ID = 'com.clipdock.app';
 const NATIVE = 'WorkflowIntegration.node';
-const OWN = `<Plugin>\n<Id> ${ID} </Id></Plugin>`;
+const manifest = (inside) => `<?xml version="1.0" encoding="UTF-8"?>\n<BlackmagicDesign><Plugin>\n${inside}</Plugin></BlackmagicDesign>`;
+const OWN = manifest(`<Id> ${ID} </Id>`);
 const isWin = process.platform === 'win32';
 const NOBODY = 'clipdock-no-such-process';
 const nodeName = path.basename(process.execPath, '.exe');
@@ -16,6 +17,8 @@ const nodeName = path.basename(process.execPath, '.exe');
 // Windows PowerShell 5.1 on Windows. Elsewhere any PowerShell runs the same script.
 const powershell = isWin ? 'powershell.exe' : process.env.CLIPDOCK_PWSH || 'pwsh';
 const hasPowershell = spawnSync(powershell, ['-NoProfile', '-Command', 'exit 0'], { windowsHide: true }).status === 0;
+// Windows follows a junction that an administrator made, so only an ordinary user can test that it does not.
+const isElevated = isWin && spawnSync(powershell, ['-NoProfile', '-Command', 'if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 3 }'], { windowsHide: true }).status === 3;
 
 // The script believes it is root, and "nobody" reads only what every user may read.
 const asRoot = 'id() { echo 0; }; sudo() { [ "$1 $2" = "-u nobody" ] || return 9; shift 2; case $(stat -Lf %Sp "$module") in ???????r*) "$@";; *) return 1;; esac; };';
@@ -35,16 +38,20 @@ const mac = {
   run: (w, action, { process: name = NOBODY, before = '' } = {}) => spawnSync('/bin/sh', ['-c', `${before} . "$0"`, w.script, action, w.support, name], { encoding: 'utf8' }),
 };
 const quote = (text) => `'${text.replaceAll("'", "''")}'`;
-const link = (from, to) => `New-Item -ItemType ${isWin ? 'Junction' : 'SymbolicLink'} -Path ${from} -Target ${quote(to)} | Out-Null`;
+const link = (from, to) => `New-Item -ItemType Junction -Path ${from} -Target ${quote(to)} | Out-Null`;
 const copyHook = (code) => `function Copy-Item($LiteralPath, $Destination, [switch]$Recurse, [switch]$Force) { ${code}; Microsoft.PowerShell.Management\\Copy-Item @PSBoundParameters };`;
+// Runs in place of the script's own Move-Folder: an alias comes before a function.
+const moveHook = (before, after = '') => `function Test-Move($from, $to, [switch]$WhenFree) { ${before}; [IO.Directory]::Move($from, $to); ${after} }; Set-Alias Move-Folder Test-Move;`;
+const moving = (name) => `(Split-Path $from -Leaf) -eq "${name}"`;
+const corruptNew = `if (${moving('stage')}) { Add-Content (Join-Path $to "main.js") "bad" }`;
 const win = {
   name: 'Windows setup.ps1', script: 'setup.ps1', support: ['Support'], skip: !hasPowershell && 'needs PowerShell (set CLIPDOCK_PWSH to its path)',
   copyFails: 'function Copy-Item { throw "disk full" };',
-  swapFails: 'function Move-Item($LiteralPath, $Destination) { if ((Split-Path $LiteralPath -Leaf) -eq "stage") { throw "in use" }; Microsoft.PowerShell.Management\\Move-Item -LiteralPath $LiteralPath -Destination $Destination };',
-  swapDies: 'function Move-Item($LiteralPath, $Destination) { Microsoft.PowerShell.Management\\Move-Item -LiteralPath $LiteralPath -Destination $Destination; Stop-Process -Id $PID -Force };',
-  swapCorrupts: 'function Move-Item($LiteralPath, $Destination) { Microsoft.PowerShell.Management\\Move-Item -LiteralPath $LiteralPath -Destination $Destination; if ((Split-Path $LiteralPath -Leaf) -eq "stage") { Add-Content (Join-Path $Destination "main.js") "bad" } };',
-  stuck: 'function Move-Item($LiteralPath, $Destination) { if ((Split-Path $Destination -Leaf) -eq "rejected") { throw "in use" }; Microsoft.PowerShell.Management\\Move-Item -LiteralPath $LiteralPath -Destination $Destination; if ((Split-Path $LiteralPath -Leaf) -eq "stage") { Add-Content (Join-Path $Destination "main.js") "bad" } };',
-  swapStage: (w) => copyHook(`$s = Join-Path $plugins ".__clipdock_setup"; if (Test-Path $s) { Remove-Item -Recurse -Force $s; ${link('$s', w.victim)} }`),
+  swapFails: moveHook(`if (${moving('stage')}) { throw "in use" }`),
+  swapDies: moveHook('', 'Stop-Process -Id $PID -Force'),
+  swapCorrupts: moveHook('', corruptNew),
+  stuck: moveHook('if ((Split-Path $to -Leaf) -eq "rejected") { throw "in use" }', corruptNew),
+  swapStage: (w) => copyHook(`$s = ${quote(path.join(w.safe, '.__clipdock_setup'))}; if (-not (Test-Path ${quote(path.join(w.root, 'swapped'))})) { Remove-Item -Recurse -Force $s; ${link('$s', w.victim)}; New-Item ${quote(path.join(w.root, 'swapped'))} | Out-Null }`),
   // On Windows the folder is held open, so this swap itself fails there.
   swapPlugins: (w) => copyHook(`try { Microsoft.PowerShell.Management\\Move-Item -LiteralPath $plugins -Destination ${quote(path.join(w.root, 'moved'))}; ${link('$plugins', w.victim)} } catch {}`),
   swapModule: (w) => copyHook(`Remove-Item -Force ${quote(w.native)}; New-Item -ItemType SymbolicLink -Path ${quote(w.native)} -Target ${quote(w.secret)} | Out-Null`),
@@ -180,13 +187,16 @@ for (const os of [mac, win]) {
     assert.equal(fs.existsSync(path.join(w.safe, '.__clipdock_setup')), false);
   });
 
-  it('writes nothing through a link that another user swaps in during the copy', (t) => {
+  const cannotSwap = os === win && (!isWin ? 'only Windows refuses a link that an ordinary user made' : isElevated && 'Windows follows a link that an administrator made; run it without administrator rights');
+  it('writes nothing through a link that another user swaps in during the copy', { skip: cannotSwap }, (t) => {
     const w = world(t, os);
     old(w);
     const result = os.run(w, 'install', { before: os.swapStage(w) });
     assert.deepEqual(tree(w.victim), ['keep.txt: keep']);
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.deepEqual(tree(w.plugin), INSTALLED);
+    // Windows refuses to work through the link; on macOS nobody can place it.
+    if (os === win) assert.equal(fs.existsSync(path.join(w.root, 'swapped')), true);
+    assert.equal(result.status, os === win ? 1 : 0, result.stdout + result.stderr);
+    assert.deepEqual(tree(w.plugin), os === win ? OLD : INSTALLED);
 
     const other = world(t, os);
     old(other);
@@ -217,7 +227,9 @@ for (const os of [mac, win]) {
     assert.deepEqual(tree(w.plugin), OLD);
 
     const fresh = world(t, os);
-    assert.equal(os.run(fresh, 'install', { before: os.stuck }).status, 22);
+    const first = os.run(fresh, 'install', { before: os.stuck });
+    assert.equal(first.status, 22);
+    if (os === win) assert.doesNotMatch(text(os, fresh, first), /you had before/);
   });
 }
 
@@ -286,6 +298,245 @@ test('macOS setup.sh: names only the helper tools that are missing', { skip: mac
   write(path.join(bin, 'deno'), '', 0o755);
   const result = spawnSync('/bin/sh', [w.script, 'tools', path.join(w.root, 'none'), bin], { encoding: 'utf8' });
   assert.equal(result.stdout, 'ffmpeg\ngallery-dl\n');
+});
+
+// Real open files, because only Windows itself refuses to move them. The handle
+// is in the process of the setup; Windows treats it like that of any program.
+const locks = { skip: !isWin && 'needs the file locks of Windows' };
+const hold = (file, share = 'Read') => `$held = [IO.File]::Open(${quote(file)}, 'Open', 'Read', '${share}');`;
+const holdModule = (file) => `$api = Add-Type -Name Api -Namespace Held -PassThru -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibraryEx(string file, IntPtr zero, uint flags);'; if ($api::LoadLibraryEx(${quote(file)}, [IntPtr]::Zero, 1) -eq [IntPtr]::Zero) { exit 99 };`;
+const LOCKED = [
+  ['main.js, not shared', 'main.js', (file) => hold(file, 'None')],
+  ['a file in a subfolder, shared for reading', path.join('css', 'old.css'), (file) => hold(file)],
+  ['stale.js, shared for deleting', 'stale.js', (file) => hold(file, 'ReadWrite, Delete')],
+  ['the module, shared for reading', NATIVE, (file) => hold(file)],
+  ['the module, loaded', NATIVE, holdModule],
+];
+function lockedWorld(t) {
+  const w = world(t, win);
+  old(w);
+  write(path.join(w.plugin, 'css', 'old.css'), 'old');
+  // Any library of Windows does: it must only load as a module.
+  fs.copyFileSync(path.join(process.env.SystemRoot, 'System32', 'version.dll'), path.join(w.plugin, NATIVE));
+  return { ...w, work: path.join(w.safe, '.__clipdock_setup') };
+}
+
+for (const [name, file, lock] of LOCKED) {
+  test(`Windows setup.ps1: an open file changes nothing on update and uninstall: ${name}`, locks, (t) => {
+    const w = lockedWorld(t);
+    const before = tree(w.plugins);
+    for (const [action, message] of [['install', /still in place/], ['uninstall', /was not removed/]]) {
+      const result = win.run(w, action, { before: lock(path.join(w.plugin, file)) });
+      assert.equal(result.status, 20, `${action}: ${result.stdout}${result.stderr}`);
+      assert.match(text(win, w, result), message);
+      assert.ok(text(win, w, result).includes(`Another program has this file open: ${path.join(w.plugin, file)}`), text(win, w, result));
+      assert.deepEqual(tree(w.plugins), before, action);
+      assert.equal(fs.existsSync(w.work), false, action);
+    }
+    assert.equal(win.run(w, 'install').status, 0);
+    assert.deepEqual(tree(w.plugin), INSTALLED);
+  });
+}
+
+test('Windows setup.ps1: an open file in the backup stops the undo, and the next setup completes it', locks, (t) => {
+  const w = lockedWorld(t);
+  const before = tree(w.plugin);
+  const backup = path.join(w.work, 'backup');
+  const failed = win.run(w, 'install', { before: moveHook(`if (${moving('stage')}) { $global:held = [IO.File]::Open(${quote(path.join(backup, 'main.js'))}, 'Open', 'Read', 'Read'); throw 'in use' }`) });
+  assert.equal(failed.status, 22, failed.stdout + failed.stderr);
+  assert.match(text(win, w, failed), /could not undo/);
+  assert.deepEqual(tree(backup), before);
+  assert.equal(win.run(w, 'install', { before: win.copyFails }).status, 20);
+  assert.deepEqual(tree(w.plugin), before);
+});
+
+test('Windows setup.ps1: a later run with an open file keeps both versions whole', locks, (t) => {
+  const w = lockedWorld(t);
+  const before = tree(w.plugin);
+  const backup = path.join(w.work, 'backup');
+  win.run(w, 'install', { before: moveHook('', `if (${moving('stage')}) { Stop-Process -Id $PID -Force }`) });
+  for (const action of ['install', 'uninstall']) {
+    for (const folder of [w.plugin, backup]) {
+      const result = win.run(w, action, { before: hold(path.join(folder, 'main.js')) });
+      assert.equal(result.status, 22, `${action}: ${result.stdout}${result.stderr}`);
+      assert.ok(text(win, w, result).includes(`Another program has this file open: ${path.join(folder, 'main.js')}`), text(win, w, result));
+      assert.deepEqual(tree(w.plugin), INSTALLED, action);
+      assert.deepEqual(tree(backup), before, action);
+    }
+  }
+  assert.equal(win.run(w, 'install').status, 0);
+  assert.deepEqual(tree(w.plugin), INSTALLED);
+  assert.equal(fs.existsSync(w.work), false);
+});
+
+test('Windows setup.ps1: a version that passed is never replaced by the old one', locks, (t) => {
+  for (const next of ['install', 'uninstall']) {
+    const w = lockedWorld(t);
+    const kept = path.join(w.work, 'backup', 'main.js');
+    const result = win.run(w, 'install', { before: moveHook(`if (${moving('stage')}) { $global:held = [IO.File]::Open(${quote(kept)}, 'Open', 'Read', 'Read') }`) });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.deepEqual(tree(w.plugin), INSTALLED);
+    assert.equal(fs.existsSync(kept), true);
+    const held = win.run(w, 'install', { before: hold(kept) });
+    assert.equal(held.status, 20, held.stdout + held.stderr);
+    assert.match(text(win, w, held), /could not delete the older copy/);
+    assert.deepEqual(tree(w.plugin), INSTALLED);
+    assert.equal(win.run(w, 'install', { before: win.copyFails }).status, 20);
+    assert.deepEqual(tree(w.plugin), INSTALLED);
+    assert.equal(win.run(w, next).status, 0);
+    assert.equal(fs.existsSync(w.plugin), next === 'install');
+    assert.equal(fs.existsSync(w.work), false);
+  }
+});
+
+test('Windows setup.ps1: a setup that is cut off at any step leaves a whole version', { skip: win.skip }, (t) => {
+  // Before each move, and before and after each record on the disk.
+  const cuts = [
+    ...['plugin', 'stage'].map((name) => [OLD, moveHook(`if ($from -eq $${name}) { Stop-Process -Id $PID -Force }`)]),
+    ...['backupList', 'stageList', 'passed'].flatMap((name) => ['', '$bytes'].map((written) => [
+      name === 'passed' && written ? INSTALLED : OLD,
+      `function Test-Save($path, $text) { $bytes = [Text.Encoding]::UTF8.GetBytes($text); ${written ? '' : 'if ($path -eq $' + name + ') { $bytes = $bytes[0..2] };'} [IO.File]::WriteAllBytes($path, $bytes); if ($path -eq $${name}) { Stop-Process -Id $PID -Force } }; Set-Alias Save-Text Test-Save;`,
+    ])),
+    [INSTALLED, 'function Test-Clear { if (Test-Passed) { [IO.File]::Delete((Join-Path $backup "main.js")); Stop-Process -Id $PID -Force } }; Set-Alias Clear-Work Test-Clear;'],
+  ];
+  for (const [expected, before] of cuts) {
+    const w = world(t, win);
+    old(w);
+    assert.notEqual(win.run(w, 'install', { before }).status, 0, before);
+    // This setup recovers first and then fails, so what it recovered shows.
+    assert.equal(win.run(w, 'install', { before: win.copyFails }).status, 20, before);
+    assert.deepEqual(tree(w.plugin), expected, before);
+    assert.equal(win.run(w, 'install').status, 0, before);
+    assert.deepEqual(tree(w.plugin), INSTALLED, before);
+    assert.equal(fs.existsSync(path.join(w.safe, '.__clipdock_setup')), false, before);
+  }
+});
+
+test('Windows setup.ps1: only a plugin whose real Id is ClipDock is ours', { skip: win.skip }, (t) => {
+  const foreign = [
+    manifest(`<!-- <Id>${ID}</Id> --><Id>com.foreign.app</Id>`),
+    manifest(`<Id>com.foreign.app</Id><Id>${ID}</Id>`),
+    `<!DOCTYPE BlackmagicDesign [<!ENTITY own "${ID}">]><BlackmagicDesign><Plugin><Id>&own;</Id></Plugin></BlackmagicDesign>`,
+    `<BlackmagicDesign><Plugin><Id>${ID}</Id>`,
+  ];
+  for (const xml of foreign) {
+    const w = world(t, win);
+    write(path.join(w.plugin, 'manifest.xml'), xml);
+    for (const action of ['uninstall', 'install']) {
+      const result = win.run(w, action);
+      assert.equal(result.status, 12, `${xml}: ${result.stdout}${result.stderr}`);
+      assert.deepEqual(tree(w.plugin), [`manifest.xml: ${xml}`]);
+    }
+  }
+  const w = world(t, win);
+  write(path.join(w.plugin, 'manifest.xml'), fs.readFileSync(path.join('static', 'manifest.xml'), 'utf8').replace(/<Version>.*</, '<Version>0.4.0<'));
+  assert.equal(win.run(w, 'uninstall').status, 0);
+  assert.equal(fs.existsSync(w.plugin), false);
+});
+
+test('Windows setup.ps1: the undo leaves alone what setup did not put there', { skip: win.skip }, (t) => {
+  const w = world(t, win);
+  old(w);
+  const backup = path.join(w.safe, '.__clipdock_setup', 'backup');
+  const result = win.run(w, 'install', { before: moveHook(`if (${moving('stage')}) { New-Item -ItemType Directory $to | Out-Null; [IO.File]::WriteAllText((Join-Path $to 'notes.txt'), 'mine') }`) });
+  assert.equal(result.status, 25, result.stdout + result.stderr);
+  assert.match(text(win, w, result), /does not recognize this/);
+  assert.ok(text(win, w, result).includes(backup));
+  assert.deepEqual(tree(w.plugin), ['notes.txt: mine']);
+  assert.deepEqual(tree(backup), OLD);
+
+  // A ClipDock that somebody copied there by hand is not ours to delete either.
+  fs.rmSync(w.plugin, { recursive: true });
+  write(path.join(w.plugin, 'manifest.xml'), OWN);
+  write(path.join(w.plugin, 'main.js'), 'by hand');
+  for (const action of ['install', 'uninstall']) {
+    assert.equal(win.run(w, action).status, 25, action);
+    assert.deepEqual(tree(w.plugin), ['main.js: by hand', `manifest.xml: ${OWN}`]);
+    assert.deepEqual(tree(backup), OLD);
+  }
+  fs.rmSync(w.plugin, { recursive: true });
+  assert.equal(win.run(w, 'install', { before: win.copyFails }).status, 20);
+  assert.deepEqual(tree(w.plugin), OLD);
+});
+
+test('Windows setup.ps1: a first install that fails promises no earlier version', { skip: win.skip }, (t) => {
+  for (const [before, code] of [[win.copyFails, 20], [win.swapFails, 20], [win.swapCorrupts, 21]]) {
+    const w = world(t, win);
+    const result = win.run(w, 'install', { before });
+    assert.equal(result.status, code, result.stdout + result.stderr);
+    assert.match(text(win, w, result), /Nothing was installed/);
+    assert.doesNotMatch(text(win, w, result), /you had before/);
+    assert.equal(fs.existsSync(w.plugin), false);
+  }
+});
+
+test('Windows setup.ps1: names the real reason when Windows denies access', locks, (t) => {
+  const w = lockedWorld(t);
+  const file = path.join(w.plugin, 'main.js');
+  assert.equal(spawnSync('icacls', [file, '/deny', '*S-1-1-0:(WD)'], { windowsHide: true }).status, 0);
+  const before = tree(w.plugins);
+  for (const action of ['install', 'uninstall']) {
+    const result = win.run(w, action);
+    assert.equal(result.status, 20, result.stdout + result.stderr);
+    assert.ok(text(win, w, result).includes(`This file cannot be changed: ${file}`), text(win, w, result));
+    assert.doesNotMatch(text(win, w, result), /Another program|in use/);
+    assert.deepEqual(tree(w.plugins), before);
+  }
+});
+
+test('Windows setup.ps1: says so when the plugin folder is on another disk', locks, (t) => {
+  const w = lockedWorld(t);
+  const drive = [...'QRSTUVWXYZ'].map((letter) => `${letter}:`).find((name) => !fs.existsSync(`${name}\\`) && spawnSync('subst', [name, w.safe], { windowsHide: true }).status === 0);
+  assert.ok(drive);
+  t.after(() => spawnSync('subst', [drive, '/D'], { windowsHide: true }));
+  const other = { ...w, safe: `${drive}\\` };
+  const before = tree(w.plugins);
+  for (const [action, advice] of [['install', /zip file on the ClipDock release page/], ['uninstall', /delete this folder by hand/]]) {
+    const result = win.run(other, action);
+    assert.equal(result.status, 24, result.stdout + result.stderr);
+    assert.match(text(win, w, result), /different disks/);
+    assert.match(text(win, w, result), advice);
+    assert.doesNotMatch(text(win, w, result), /in use|you had before/);
+    assert.deepEqual(tree(w.plugins), before);
+  }
+  fs.rmSync(w.plugin, { recursive: true });
+  assert.equal(win.run(other, 'install').status, 24);
+  assert.equal(fs.existsSync(w.plugin), false);
+});
+
+test('Windows setup.ps1: says that a loaded read-only module stays, and the next setup removes it', locks, (t) => {
+  const w = lockedWorld(t);
+  const file = path.join(w.plugin, NATIVE);
+  fs.chmodSync(file, 0o444);
+  const result = win.run(w, 'uninstall', { before: holdModule(file) });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(fs.existsSync(w.plugin), false);
+  assert.equal(fs.existsSync(w.work), true);
+  assert.match(result.stdout, /still in use\. This folder stays/);
+  assert.equal(win.run(w, 'install').status, 0);
+  assert.deepEqual(tree(w.plugin), INSTALLED);
+  assert.equal(fs.existsSync(w.work), false);
+});
+
+test('Windows setup.ps1: a backup that is not complete is neither used nor deleted', { skip: win.skip }, (t) => {
+  for (const list of [undefined, '', 'main.js|3', 'main.js|3\r\n', 'main.js|3\nmanifest.xml|1\nend', 'end', '\0\0\0']) {
+    const w = world(t, win);
+    old(w);
+    const work = path.join(w.safe, '.__clipdock_setup');
+    write(path.join(work, 'backup', 'main.js'), 'old');
+    if (list !== undefined) write(path.join(work, 'backup.txt'), list);
+    for (const action of ['install', 'uninstall']) {
+      const result = win.run(w, action);
+      assert.equal(result.status, 23, `${action}: ${result.stdout}${result.stderr}`);
+      assert.match(text(win, w, result), /cannot prove that it is complete/);
+      assert.deepEqual(tree(w.plugin), OLD);
+      assert.deepEqual(tree(path.join(work, 'backup')), ['main.js: old']);
+    }
+    // The way out that the message names.
+    fs.renameSync(path.join(work, 'backup'), path.join(w.root, 'moved'));
+    assert.equal(win.run(w, 'install').status, 0);
+    assert.deepEqual(tree(w.plugin), INSTALLED);
+  }
 });
 
 test('Windows setup.ps1: gives the README command for each missing helper tool', { skip: win.skip }, (t) => {
