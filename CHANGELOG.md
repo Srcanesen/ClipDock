@@ -8,7 +8,7 @@ and ClipDock follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Double-click installers for macOS and Windows.** Quit Resolve to install or update ClipDock. Setup checks the installed files, lists missing helper tools and leaves your downloads, History, settings and keys in place. Both installers are unsigned, so use the zip on Windows 11 with Smart App Control enabled.
+- **Double-click installers for macOS and Windows.** Quit Resolve to install or update ClipDock. Setup checks the installed files, lists missing helper tools and leaves your downloads, History, settings and keys in place. The macOS installer is signed and notarized by Apple. The Windows installer is unsigned, so use the zip on Windows 11 with Smart App Control enabled.
 - **Report a problem from Settings or beside an error.** Add a note and review clip settings, system and tool versions, the Resolve connection and up to 30 recent errors. ClipDock filters private details and leaves links and searches out unless you opt in. Copy the report or choose Copy & open GitHub, then paste and submit it yourself in a public issue.
 - **A three-step guide helps you start a search.** The Resolve destination card shows your connection, project, timeline, default destination and output formats.
 - **Connect Pexels and Pixabay on the Stock tab.** Enter a key to run the search you already typed. If the box is empty, you can start typing there right away.

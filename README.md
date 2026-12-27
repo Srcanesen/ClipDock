@@ -88,15 +88,13 @@ Download the installer for your system from the
 terminal, no Node.js and no build step. Quit Resolve before you start; the same installer
 also updates an older ClipDock. Your downloads, settings, History and keys stay as they are.
 
-Both installers are unsigned, so macOS and Windows warn you the first time. Continue only
-if you downloaded the file from the release page above.
+The macOS installer is signed and notarized by Apple. The Windows installer is unsigned, so
+Windows warns you the first time. Continue only if you downloaded the file from the release
+page above.
 
 **macOS 12.3 or newer:** `ClipDock-<version>.pkg` (on an older Mac, use the zip below)
 
-1. Double-click the file. macOS says that it cannot check the file. Close that message.
-2. Open **System Settings › Privacy & Security**, scroll down to **Security** and click
-   **Open Anyway**. The button stays there for about an hour after step 1.
-3. Confirm with **Open** or **Open Anyway** and your password, then follow the installer.
+Double-click the file and follow the installer.
 
 **Windows:** `ClipDock-<version>-Setup.exe`
 
