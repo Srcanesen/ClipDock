@@ -10,7 +10,7 @@ ClipDock runs as a Workflow Integration panel inside DaVinci Resolve Studio.
 ![macOS tested](https://img.shields.io/badge/macOS-tested-lightgrey)
 ![Windows tested](https://img.shields.io/badge/Windows-tested-lightgrey)
 
-![ClipDock adding a trimmed YouTube clip to the Resolve timeline](docs/demo.gif)
+![ClipDock with YouTube search results and the clip panel showing trim, quality and output format](docs/screenshot.jpg)
 
 ## What it does
 
@@ -192,8 +192,6 @@ and is not included in this repository.
 
 Completed files appear in the panel and can be reused from **History**.
 
-![ClipDock docked beside DaVinci Resolve after importing media](docs/screenshot.jpg)
-
 ## Troubleshooting
 
 Choose **Report a problem** beside a failure or in Settings to review your note, the selected problem, clip options, system and tool versions, Resolve connection and recent errors. Links and searches are optional. Copy the report and paste it into a public GitHub issue yourself.
@@ -251,7 +249,7 @@ npm run check                  # Build and verify the plugin.
 npm run preview                # Serve the panel with sample data at /?preview=ready.
 npm run test:resolve:headless  # Check the Resolve scripting API without a GUI.
 npm run test:resolve:e2e       # Exercise transfer, status and media preparation in Resolve.
-npm run package                # Build and write the release zip to release/.
+npm run package                # Build and write the release zip and both installers to release/.
 ```
 
 For preview, open the printed local URL with `/?preview=ready`; bare `/` has no host API.
@@ -282,6 +280,3 @@ ClipDock is [MIT licensed](LICENSE). Third-party tools keep their own licenses.
 Bundled fonts use the SIL Open Font License:
 [Familjen Grotesk](static/fonts/OFL-FamiljenGrotesk.txt),
 [Fraunces](static/fonts/OFL-Fraunces.txt) and [DM Mono](static/fonts/OFL-DMMono.txt).
-
-Demo footage: *Big Buck Bunny* © 2008 Blender Foundation, licensed under
-[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), www.bigbuckbunny.org.

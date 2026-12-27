@@ -4,6 +4,47 @@ All notable changes to ClipDock are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and ClipDock follows [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-27
+
+### Added
+
+- **Double-click installers for macOS and Windows.** Quit Resolve to install or update ClipDock. Setup checks the installed files, lists missing helper tools and leaves your downloads, History, settings and keys in place. Both installers are unsigned, so use the zip on Windows 11 with Smart App Control enabled.
+- **Report a problem from Settings or beside an error.** Add a note and review clip settings, system and tool versions, the Resolve connection and up to 30 recent errors. ClipDock filters private details and leaves links and searches out unless you opt in. Copy the report or choose Copy & open GitHub, then paste and submit it yourself in a public issue.
+- **A three-step guide helps you start a search.** The Resolve destination card shows your connection, project, timeline, default destination and output formats.
+- **Connect Pexels and Pixabay on the Stock tab.** Enter a key to run the search you already typed. If the box is empty, you can start typing there right away.
+- **Search shows confirmations and problems below the results.** Jump to Downloads or try the failed action again. Open Details to review several problems together.
+- **The clip panel shows when your clip is ready.** Choose Show in Downloads, Add again or Download again as appropriate. If the clip fails to load, choose Try again.
+- **Show in folder opens a finished download’s location.** Use it on the clip’s row in Downloads.
+
+### Changed
+
+- **The main button now adds clips to the Media Pool by default.** An open Resolve project is enough, even without a timeline. With no project or no connection, the default is Download only. If you already chose a different default, ClipDock keeps it.
+- **Clean up ClipDock folder… keeps files that may be in a Resolve project.** It replaces Delete old downloads and keeps all downloads from older versions. **Files you add to Resolve by hand from the ClipDock folder are not protected and can still be deleted.**
+- **Convert again also keeps the original when it may be in use.** Both conversion and cleanup keep files you sent to Resolve, dragged out of ClipDock, revealed with Show in folder or used Copy path on. If ClipDock cannot save that protection, it stops before sharing the file.
+- **Each search result has one main button that says what it will do.** It replaces the separate queue and download buttons. Click the picture to open the clip panel or use Play on the picture to preview it. If an action fails, you can try again on the card.
+- **New clip defaults replaces Common output.** Changing quality for one clip leaves the others alone. Look for Custom on a changed card, or choose Use New clip defaults in Options to reset it.
+- **Trim and Audio only are easier to find.** Audio only sits beside Preview. For YouTube videos with a known length, Trim shows the start, end and length of your selection. Whole clip resets it.
+- **You can trim from either end.** Set just IN to keep the rest of the video, or just OUT to keep the beginning. Selecting chapters clears manual trim points, and the footer shows which section you’ll get.
+- **Output choices now name the file formats.** Original saves whole videos without converting them and makes an MP4 for trims. Fast makes an H.264 MP4 and Edit-ready makes a ProRes 422 LT MOV.
+- **More options groups chapters, subtitles and the target bin.** It opens automatically for YouTube videos with chapters.
+- **One search box accepts links from all supported video sites.** Paste a single YouTube, Pinterest, Instagram, X or Facebook link in the YouTube search box and press Search. It also accepts Shorts, live, embed and YouTube Music links, plus regional Pin links.
+- **Downloads puts active clips first.** Waiting clips follow, then finished clips with the newest first. Rows stay in place while your pointer or keyboard focus is in the list.
+- **History shows action results on the clip’s row.** The separate This session section is gone. History now tells you whether it’s empty or your filters found no matches.
+- **Unavailable Resolve actions explain what’s missing.** You can see when you need a connection, a project or a timeline. Load buttons wait for a link, and Pins with multiple items offer Download only.
+- **Controls use the same names across the panel.** Look for Add at playhead and Add at end of timeline when choosing where to send a clip. Other clearer labels include Select all, Open ClipDock folder, Clear History…, Convert again and Supported sources.
+
+### Fixed
+
+- **Vertical YouTube searches find more Shorts.** ClipDock checks YouTube’s Shorts page when results are missing or sparse. If the page fails, it keeps any Shorts already found or explains what went wrong, including timeouts and request limits.
+- **ClipDock tries another stream once when YouTube refuses a download.** Downloads shows the actual quality if the retry delivers a lower resolution. Download again still requests your original choice.
+- **Trimming to the end of a YouTube video works even when its listed length rounds up.**
+- **Clips added at the playhead keep their last frame.** ClipDock stops adding chapter markers if you switch projects or timelines partway through.
+- **Deleting a download after a restart leaves replacement files alone.** ClipDock checks that the file is the one it saved and distinguishes a missing file from a replacement. Convert again keeps the finished conversion if the original is already gone.
+- **An unplugged drive no longer makes downloads look lost.** Downloads and History keep their rows and ask you to reconnect the drive.
+- **Errors now explain what went wrong in plain language.** This includes full disks, read-only folders, folders removed during a download, invalid links and failed panel actions. A clip that fails to load shows the error only once.
+- **Escape cancels a running search and clears the box.** Keyboard focus stays on the matching row or problem control when results update. Moving through IN and OUT without editing them keeps your chapter selection.
+- **Tab stays inside the first-use notice.** Escape dismisses it for now. Only I understand saves your acknowledgement.
+
 ## [0.4.0] - 2026-11-19
 
 ### Added
@@ -151,6 +192,7 @@ and ClipDock follows [Semantic Versioning](https://semver.org/).
 
 - Initial public release.
 
+[0.5.0]: https://github.com/Srcanesen/ClipDock/compare/v0.4.0...v0.5.0
 [0.2.1]: https://github.com/Srcanesen/ClipDock/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Srcanesen/ClipDock/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Srcanesen/ClipDock/releases/tag/v0.1.0
