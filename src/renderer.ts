@@ -110,6 +110,9 @@ searchSession.subscribe((event) => {
     renderedSubtitleCues = null;
     document.getElementById('subtitle-results')?.replaceChildren();
     setInspectorLoading(false);
+    setInspectorError(null);
+    clearTransientSearchMessages();
+    resetSelectionStatus();
     if (isStock(view.provider)) renderPexelsMetadata();
     else if (view.provider === 'pinterest') renderPinterestMetadata();
     else if (view.provider === 'social') renderSocialMetadata();
@@ -140,6 +143,8 @@ searchSession.subscribe((event) => {
     if (inspectorOpen) setInspectorOpen(false);
     writePreference('source', event.next);
   } else if (event.kind === 'provider-changed') {
+    clearTransientSearchMessages();
+    setInspectorError(null);
     if (!event.kindChanged) {
       paintProviderChrome(event.next);
       outputSession.select({ provider: event.next, kind: view.stockKind });
@@ -154,6 +159,8 @@ searchSession.subscribe((event) => {
   } else if (event.kind === 'stock-cleared') {
     outputSession.select({ clear: event.source });
   } else if (event.kind === 'provider-restored') {
+    clearTransientSearchMessages();
+    setInspectorError(null);
     restoreBrowserState();
   } else if (event.kind === 'stock-setup-required') {
     showYoutubeStatus(`Connect a ${stockLabel(event.source)} API key for this session.`);
@@ -170,6 +177,8 @@ searchSession.subscribe((event) => {
     if (event.focus === 'summary') ($(`${event.source}-setup-summary`) as HTMLElement).focus();
   } else if (event.kind === 'metadata-start') {
     if (!inspectorOpen) openInspectorForSelection(false);
+    const req = buildClipLoadRequest(event.provider, event.url);
+    lastClipRequest = req;
     if (event.provider === 'youtube') {
       setText('youtube-search-status', 'Loading YouTube clip…');
       stopPreview(); previewSession.invalidate(); outputSession.setSource(null); previewSession.setFailure(false);
@@ -186,9 +195,14 @@ searchSession.subscribe((event) => {
     } else {
       stopPreview(); previewSession.invalidate(); renderPexelsMetadata();
     }
-    setInspectorLoading(true); updateControls(); showYoutubeStatus(event.statusText);
+    setInspectorError(null); setInspectorLoading(true); updateControls(); showYoutubeStatus(event.statusText, null, null, null, false);
+    const loading = event.provider === 'youtube' ? 'Loading the clip…' : event.statusText;
+    setLoadingMessage(`${loading} Search and cards wait until it finishes.`);
   } else if (event.kind === 'metadata-loaded') {
     bindLoadedLink();
+    setInspectorError(null);
+    setLoadingMessage(null);
+    if (lastClipRequest) resolveSearchProblem(lastClipRequest.id);
     if (event.provider === 'youtube') {
       outputSession.setSource(view.youtube); setInspectorLoading(false); renderMetadata(); showYoutubeStatus(event.statusText);
     } else if (event.provider === 'social') {
@@ -202,14 +216,18 @@ searchSession.subscribe((event) => {
     }
   } else if (event.kind === 'metadata-failed') {
     if (event.provider === 'youtube') {
-      stopPreview(); setInspectorLoading(false); renderMetadata(); showYoutubeStatus(event.message);
+      stopPreview(); setInspectorLoading(false); renderMetadata();
     } else if (event.provider === 'social') {
-      renderSocialPlatform(view.socialPlatform, 'invalid'); setInspectorLoading(false); renderSocialMetadata(); showYoutubeStatus(event.message);
+      renderSocialPlatform(view.socialPlatform, 'invalid'); setInspectorLoading(false); renderSocialMetadata();
     } else if (event.provider === 'pinterest') {
-      setInspectorLoading(false); renderPinterestMetadata(); showYoutubeStatus(event.message);
+      setInspectorLoading(false); renderPinterestMetadata();
     } else {
-      stopPreview(); setInspectorLoading(false); renderPexelsMetadata(); showYoutubeStatus(event.message);
+      stopPreview(); setInspectorLoading(false); renderPexelsMetadata();
     }
+    showYoutubeStatus('', null, null, null, false);
+    setLoadingMessage(null);
+    setInspectorError(event.message);
+    postClipLoadProblem(event.message, lastClipRequest);
   } else if (event.kind === 'metadata-settled') {
     updateControls();
     if (view.provider === 'youtube') renderYoutubeSearchStatus();
@@ -217,8 +235,24 @@ searchSession.subscribe((event) => {
     if (view.social?.thumbnailDataUrl) setInspectorPoster(view.social.thumbnailDataUrl, view.social.title);
   } else if (event.kind === 'card-busy') {
     updateControls(); updateInlineCardStates();
+    if (view.metadataBusy && view.busyCardKeys.size > 0) setLoadingMessage('Loading clip details… Search and other cards wait until it finishes.');
+    else if (!view.metadataBusy) setLoadingMessage(null);
   } else if (event.kind === 'status-message') {
-    showYoutubeStatus(event.text);
+    showYoutubeStatus(event.text, null, null, null, false);
+    const key = event.clipKeys?.[0];
+    if (event.tone === 'error') {
+      const retryCard = key ? pendingCardRetries.get(key) : undefined;
+      addSearchProblem({
+        id: key ? `card:${key}` : `status:${Date.now()}`,
+        name: event.label || 'Clip',
+        reason: event.reason ?? event.text,
+        actionLabel: 'Try again',
+        runAction: retryCard ?? (() => { if (key) dismissSearchProblem(`card:${key}`); }),
+      });
+    } else {
+      if (key && event.tone === 'success') resolveSearchProblem(`card:${key}`);
+      postPassingMessage(event.text, event.tone === 'success' ? 'success' : 'info', event.action === 'show-downloads' ? SHOW_DOWNLOADS_ACTION : undefined);
+    }
   }
 });
 const downloadQueue = new DownloadQueue({
@@ -274,11 +308,17 @@ const queue = downloadQueue.items;
 downloadQueue.subscribe(({ item, progress, settled, action }) => {
   scheduleQueueRender(!progress, item);
   const metadataBusy = searchSession.view.metadataBusy;
-  if (!metadataBusy && item && !progress && (!downloadQueue.activeId || downloadQueue.activeId === item.queueId)) {
-    if (settled) showYoutubeStatus(queueStatusText(item));
-    else showYoutubeStatus(item.message, item.percent, item.speedBytesPerSecond, item.etaSeconds);
+  if (item && settled) {
+    if (!metadataBusy) showYoutubeStatus(queueStatusText(item), null, null, null, false);
+    reportQueueSettlement(item);
   }
-  if (action && item) { $('youtube-queue-status').textContent = item.message; if (!metadataBusy) showYoutubeStatus(item.message); }
+  if (action && item) {
+    $('youtube-queue-status').textContent = item.message;
+    if (!metadataBusy) showYoutubeStatus(item.message, null, null, null, false);
+    reportQueueAction(item);
+  } else if (item && !progress && !settled && !metadataBusy && (!downloadQueue.activeId || downloadQueue.activeId === item.queueId)) {
+    showYoutubeStatus(item.message, item.percent, item.speedBytesPerSecond, item.etaSeconds);
+  }
   // One workspace scan per run of downloads: only once nothing is downloading or queued.
   if (settled && !downloadQueue.activeId && !queue.some((entry) => entry.status === 'queued') && document.getElementById('workspace-status')) void refreshWorkspace();
 });
@@ -310,6 +350,19 @@ const ACTION_RESULT_MS = 9_000;
 let actionResultUntil = 0;
 let workspaceResultUntil = 0;
 let workspaceResultTimer: number | null = null;
+type PassingTone = 'info' | 'success' | 'working';
+const MESSAGE_ICONS: Record<PassingTone, string> = { info: '#i-alert', success: '#i-check', working: '#i-retry' };
+interface SearchMessageAction { label: string; run: () => void }
+interface PassingMessage { text: string; tone: PassingTone; action?: SearchMessageAction; fileName?: string }
+interface SearchProblem { id: string; name: string; reason: string; actionLabel: 'Try again' | 'Show in Downloads'; runAction: () => void }
+interface ClipLoadRequest { id: string; name: string; provider: Provider; url?: string; resultId?: string | null; key?: string | null; thumbnailDataUrl?: string | null }
+let passingMessage: PassingMessage | null = null;
+let searchProblems: SearchProblem[] = [];
+let problemsDrawerOpen = false;
+let searchMessageAction: (() => void) | null = null;
+let searchProblemAction: (() => void) | null = null;
+const pendingCardRetries = new Map<string, () => void>();
+const SHOW_DOWNLOADS_ACTION: SearchMessageAction = { label: 'Show in Downloads', run: (): void => { dismissPassingMessage(); setSurface('queue'); } };
 function showActionResult(text: string, ok?: boolean): void { actionResultUntil = Date.now() + ACTION_RESULT_MS; setText('message', text, ok); }
 let settingsOpen = false;
 let settingsTrigger: HTMLElement | null = null;
@@ -391,6 +444,8 @@ function clampPx(value: number, min: number, max: number): number { return Math.
 function setCssVar(target: HTMLElement | null, name: string, value: string): void { if (target && typeof target.style?.setProperty === 'function') target.style.setProperty(name, value); }
 function workspaceWidthPx(): number { const rect = document.getElementById('workspace')?.getBoundingClientRect(); return rect && rect.width > 0 ? Math.round(rect.width) : 0; }
 function applySplits(): void {
+  placeSearchMessage();
+  updateProblemDetailsVisibility();
   const workspace = document.getElementById('workspace');
   const split = document.getElementById('workspace-splitter');
   const width = workspaceWidthPx();
@@ -534,6 +589,7 @@ function setSurface(next: Surface, focus = true): void {
   if (focus) focusSurface(next);
   if (next === 'settings') { void refreshDownloadFolder(); }
   if (next === 'library') { void refreshHistory(); }
+  if (next === 'search') refreshSearchNoticeLayout();
   renderQueueCounts();
 }
 function openSurfaceFromNav(next: Surface): void {
@@ -570,9 +626,22 @@ function restoreResultViewport(): void {
   const sheet = document.getElementById('sheet-scroll');
   if (sheet) sheet.scrollTop = sheetScrollTop;
 }
+function placeSearchMessage(): void {
+  const notices = document.getElementById('search-notices') ?? document.getElementById('search-message');
+  const foot = document.querySelector?.('.ins-foot') as HTMLElement | null;
+  const feed = document.getElementById('feed-pane');
+  if (!notices || !foot || !feed) return;
+  const narrow = window.matchMedia?.('(max-width: 759px)')?.matches ?? false;
+  const destination = narrow && inspectorOpen ? foot : feed;
+  if (notices.parentElement === destination) return;
+  if (destination === foot) foot.prepend(notices);
+  else if (typeof feed.insertBefore === 'function') feed.insertBefore(notices, document.getElementById('selection-toolbar'));
+  else feed.append(notices);
+}
 function setInspectorOpen(open: boolean, restoreFocus = false): void {
   if (!open) stopPreview();
   inspectorOpen = open;
+  placeSearchMessage();
   document.getElementById('search-surface')?.classList.toggle('detail-open', inspectorOpen);
   const workspace = document.getElementById('workspace');
   workspace?.classList.toggle('inspector-open', inspectorOpen);
@@ -589,6 +658,7 @@ function setInspectorOpen(open: boolean, restoreFocus = false): void {
     }
     returnFocusToResult = false;
   }
+  refreshSearchNoticeLayout();
 }
 function openInspectorForSelection(keyboardActivation = false): void {
   captureResultViewport();
@@ -905,11 +975,12 @@ function stageAllCurrentResults(): void {
       if (selection) outputSession.stage(key, selection);
     }
   }
+  resetSelectionStatus();
   renderSelectionToolbar(); renderSearchResults();
 }
 function clearStagedSelection(): void {
   if (selectedQueueLoadBusy) return;
-  outputSession.unstage(); renderSelectionToolbar(); renderSearchResults();
+  outputSession.unstage(); resetSelectionStatus(); renderSelectionToolbar(); renderSearchResults();
 }
 function detailOutput(): OutputDefaults {
   const view = searchSession.view;
@@ -972,7 +1043,7 @@ function renderSearchState(): void {
   const page = view.provider === 'pinterest' ? view.pinterestPage : isStock(view.provider) ? view.stockPage : view.provider === 'youtube' ? view.youtubePage : null;
   const input = (document.getElementById('youtube-search-input') as HTMLInputElement | null)?.value ?? view.query;
   const hasText = input.trim().length > 0;
-  const state = view.provider === 'social' ? 'idle' : view.searchBusy ? 'loading' : view.searchError ? 'error' : !page ? (hasText ? 'typing' : 'idle') : page.results.length ? 'results' : 'empty';
+  const state = view.provider === 'social' ? 'idle' : view.searchBusy ? 'loading' : view.searchError ? (view.searchValidation ? 'hint' : 'error') : !page ? (hasText ? 'typing' : 'idle') : page.results.length ? 'results' : 'empty';
   pane.dataset.searchState = state; pane.dataset.provider = view.provider;
   pane.setAttribute('aria-busy', String(view.searchBusy));
   const name = providerLabel(view.provider);
@@ -980,7 +1051,15 @@ function renderSearchState(): void {
   let title = 'Nothing on the sheet yet.';
   let hint = view.provider === 'pixabay' ? (view.stockConnections.pixabay.connected ? 'Search free Pixabay stock videos, free to use.' : 'Connect a free Pixabay API key in Settings, then search.') : view.provider === 'pexels' ? (view.stockConnections.pexels.connected ? 'Search free Pexels stock: videos and photos, free to use.' : 'Connect a free Pexels API key in Settings, then search.') : view.provider === 'pinterest' ? 'Search Pinterest, or paste a Pin link into the search box.' : 'Search YouTube, or paste a link to a single video.';
   if (state === 'empty') { title = `No frames for “${query}” on ${name}.`; hint = 'Try fewer words, or look on another source.'; }
-  if (state === 'error') { title = `${name} didn't answer.`; hint = `${view.searchError ?? ''} Your marked frames are kept.`.trim(); }
+  if (state === 'error' || state === 'hint') {
+    if (view.searchValidation) {
+      title = view.searchError ?? 'Enter at least 2 characters.';
+      hint = title === 'Enter at most 100 characters.' ? 'Keep the search to 100 characters or fewer.' : 'Type at least 2 characters and press Search.';
+    } else {
+      title = `${name} didn't answer.`;
+      hint = `${view.searchError ?? ''} Your marked frames are kept.`.trim();
+    }
+  }
   setOptionalText('search-empty-title', title); setOptionalText('search-empty-hint', hint);
   const pageCount = page && 'pageCount' in page ? (page as { pageCount: number }).pageCount : 0;
   setOptionalText('search-page-label', page ? `Page ${page.page}${pageCount ? ` of ${pageCount}` : ''}` : '');
@@ -1038,12 +1117,331 @@ function updateControls(): void {
     else if (control.dataset.metadataDisabled !== undefined) { control.disabled = control.dataset.metadataDisabled === 'true'; delete control.dataset.metadataDisabled; }
   }
 }
-function showYoutubeStatus(message: string, percent: number | null = null, speed: number | null = null, eta: number | null = null): void {
+function showYoutubeStatus(message: string, percent: number | null = null, speed: number | null = null, eta: number | null = null, announced = true): void {
   const details = [percent === null ? null : `${percent.toFixed(1)}%`, formatSpeed(speed), formatEta(eta)].filter(Boolean);
   const status = $('youtube-status');
-  status.setAttribute?.('aria-live', percent !== null && /download/i.test(message) ? 'off' : 'polite');
+  status.setAttribute?.('aria-live', (!announced || (percent !== null && /download/i.test(message))) ? 'off' : 'polite');
   status.textContent = details.length ? `${message} ${details.join(' · ')}` : message;
   ($('youtube-progress') as HTMLProgressElement).value = percent ?? 0;
+}
+function youtubeIdFromUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw.trim());
+    const pathname = parsed['pathname'];
+    if (parsed.hostname === 'youtu.be') {
+      const candidate = pathname.slice(1).split('/')[0] ?? '';
+      return VIDEO_ID.test(candidate) ? candidate : null;
+    }
+    const v = parsed.searchParams.get('v');
+    if (v && VIDEO_ID.test(v)) return v;
+    const match = pathname.match(/\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})/);
+    return match?.[1] ?? null;
+  } catch { return null; }
+}
+function currentClipLabel(): string {
+  const id = outputSession.selected?.resultId;
+  const view = searchSession.view;
+  if (view.provider === 'youtube') return view.youtubePage?.results.find(item => item.id === id)?.title ?? 'Clip';
+  if (isStock(view.provider)) return view.stockPage?.results.find(item => String(item.id) === id)?.title ?? 'Clip';
+  if (view.provider === 'pinterest') return view.pinterestPage?.results.find(item => item.id === id)?.title ?? 'Pin';
+  return 'Clip';
+}
+function buildClipLoadRequest(provider: Provider, url?: string): ClipLoadRequest {
+  const selectedKey = outputSession.selected?.key ?? null;
+  const resultId = outputSession.selected?.resultId ?? null;
+  const cleanUrl = url?.trim();
+  const ytId = provider === 'youtube' && cleanUrl ? youtubeIdFromUrl(cleanUrl) : null;
+  const id = selectedKey
+    ? `load:${selectedKey}`
+    : ytId
+      ? `load:youtube:${ytId}`
+      : cleanUrl
+        ? `load:${provider}:${cleanUrl}`
+        : resultId
+          ? `load:${provider}:${resultId}`
+          : `load:${provider}`;
+  const cardTitle = currentClipLabel();
+  const name = selectedKey ? cardTitle : (cleanUrl || `${providerLabel(provider)} clip`);
+  return { id, name, provider, url, resultId, key: selectedKey, thumbnailDataUrl: outputSession.selected?.thumbnailDataUrl ?? null };
+}
+function postPassingMessage(text: string, tone: PassingTone = 'info', action?: SearchMessageAction, fileName?: string): void {
+  passingMessage = { text, tone, action, fileName };
+  renderPassingMessage();
+}
+function setLoadingMessage(text: string | null): void {
+  if (text !== null) {
+    postPassingMessage(text, 'working');
+    return;
+  }
+  if (passingMessage?.tone === 'working') {
+    passingMessage = null;
+    renderPassingMessage();
+  }
+}
+function clearTransientSearchMessages(): void {
+  if (!passingMessage) return;
+  passingMessage = null;
+  renderPassingMessage();
+}
+function dismissPassingMessage(): void {
+  passingMessage = null;
+  renderPassingMessage();
+}
+function renderPassingMessage(): void {
+  const bar = document.getElementById('search-message');
+  const textEl = document.getElementById('search-message-text');
+  if (!bar || !textEl) return;
+  if (!passingMessage) {
+    bar.hidden = true;
+    bar.classList?.add?.('hidden');
+    if (textEl.textContent) textEl.textContent = '';
+    textEl.title = '';
+    searchMessageAction = null;
+    return;
+  }
+  const { tone, action } = passingMessage;
+  bar.dataset.tone = tone;
+  bar.hidden = false;
+  bar.removeAttribute?.('hidden');
+  bar.classList?.remove?.('hidden');
+  document.getElementById('search-message-icon-use')?.setAttribute('href', MESSAGE_ICONS[tone]);
+  const actionButton = document.getElementById('search-message-action') as HTMLButtonElement | null;
+  searchMessageAction = action?.run ?? null;
+  if (actionButton) {
+    if (action) {
+      actionButton.textContent = action.label;
+      actionButton.hidden = false;
+      actionButton.removeAttribute?.('hidden');
+      actionButton.classList?.remove?.('hidden');
+      actionButton.title = action.label;
+    } else {
+      actionButton.hidden = true;
+      actionButton.classList?.add?.('hidden');
+      actionButton.textContent = '';
+      actionButton.title = '';
+    }
+  }
+  const dismiss = document.getElementById('search-message-dismiss');
+  if (dismiss) { dismiss.hidden = false; dismiss.classList?.remove?.('hidden'); }
+  fitPassingMessage();
+}
+function fitPassingMessage(): void {
+  const el = document.getElementById('search-message-text');
+  if (!el || !passingMessage) return;
+  const { text, fileName } = passingMessage;
+  el.title = text;
+  if (el.textContent !== text) el.textContent = text;
+  if (!fileName || !el.clientWidth || el.scrollWidth <= el.clientWidth) return;
+
+  const name = Array.from(fileName);
+  const suffix = text.slice(`Saved “${fileName}”`.length);
+  const shortened = (keep: number): string => {
+    const start = Math.ceil(keep / 2);
+    const end = Math.floor(keep / 2);
+    return `Saved “${name.slice(0, start).join('')}…${name.slice(name.length - end).join('')}”${suffix}`;
+  };
+  let low = 0;
+  let high = name.length - 1;
+  while (low < high) {
+    const keep = Math.ceil((low + high) / 2);
+    el.textContent = shortened(keep);
+    if (el.scrollWidth > el.clientWidth) high = keep - 1;
+    else low = keep;
+  }
+  el.textContent = shortened(low);
+}
+function refreshSearchNoticeLayout(): void {
+  fitPassingMessage();
+  updateProblemDetailsVisibility();
+}
+function announceProblem(problem: SearchProblem | null): void {
+  const live = document.getElementById('search-problems-live');
+  if (!live) return;
+  live.textContent = problem ? `${problem.name}: ${problem.reason}` : '';
+}
+function addSearchProblem(problem: SearchProblem): void {
+  searchProblems = [...searchProblems.filter((entry) => entry.id !== problem.id), problem];
+  announceProblem(problem);
+  renderSearchProblems();
+}
+function resolveSearchProblem(id: string): void {
+  const next = searchProblems.filter((entry) => entry.id !== id);
+  if (next.length === searchProblems.length) return;
+  searchProblems = next;
+  if (!searchProblems.length) {
+    problemsDrawerOpen = false;
+    announceProblem(null);
+  }
+  renderSearchProblems();
+}
+function dismissSearchProblem(id?: string): void {
+  if (id === undefined) {
+    if (!searchProblems.length) return;
+    searchProblems = [];
+    problemsDrawerOpen = false;
+    announceProblem(null);
+    renderSearchProblems();
+    return;
+  }
+  resolveSearchProblem(id);
+}
+function setProblemsDrawerOpen(open: boolean, restoreFocus = false): void {
+  const next = open && searchProblems.length > 0;
+  if (problemsDrawerOpen === next) return;
+  problemsDrawerOpen = next;
+  renderSearchProblems();
+  if (!next && restoreFocus) (document.getElementById('search-problems-details-btn') as HTMLElement | null)?.focus?.();
+}
+function updateProblemDetailsVisibility(): void {
+  const detailsBtn = document.getElementById('search-problems-details-btn') as HTMLButtonElement | null;
+  const reasonEl = document.getElementById('search-problems-reason');
+  if (!detailsBtn) return;
+  if (searchProblems.length === 0) {
+    detailsBtn.hidden = true;
+    detailsBtn.classList?.add?.('hidden');
+    return;
+  }
+  let showDetails = searchProblems.length > 1;
+  if (!showDetails && searchProblems.length === 1) {
+    // Measure at the width available without the Details control itself.
+    detailsBtn.hidden = true;
+    detailsBtn.classList?.add?.('hidden');
+    const reason = searchProblems[0].reason;
+    const overflow = reasonEl && reasonEl.clientHeight > 0 ? reasonEl.scrollHeight > reasonEl.clientHeight + 1 : reason.length > 140;
+    showDetails = overflow || problemsDrawerOpen;
+  }
+  detailsBtn.hidden = !showDetails;
+  if (showDetails) { detailsBtn.removeAttribute?.('hidden'); detailsBtn.classList?.remove?.('hidden'); }
+  else detailsBtn.classList?.add?.('hidden');
+  detailsBtn.setAttribute('aria-expanded', String(problemsDrawerOpen));
+}
+function renderSearchProblems(): void {
+  const root = document.getElementById('search-problems');
+  const headingEl = document.getElementById('search-problems-heading');
+  const reasonEl = document.getElementById('search-problems-reason');
+  const actionBtn = document.getElementById('search-problems-action') as HTMLButtonElement | null;
+  const drawer = document.getElementById('search-problems-drawer');
+  const list = document.getElementById('search-problems-list');
+  const dismissBtn = document.getElementById('search-problems-dismiss');
+  if (!root || !headingEl || !reasonEl) return;
+  const count = searchProblems.length;
+  root.dataset.count = String(count);
+  if (count === 0) {
+    problemsDrawerOpen = false;
+    root.dataset.open = 'false';
+    root.hidden = true;
+    root.classList?.add?.('hidden');
+    headingEl.textContent = '';
+    reasonEl.textContent = '';
+    searchProblemAction = null;
+    if (actionBtn) { actionBtn.hidden = true; actionBtn.classList?.add?.('hidden'); actionBtn.textContent = ''; }
+    if (drawer) { drawer.hidden = true; drawer.classList?.add?.('hidden'); }
+    list?.replaceChildren?.();
+    updateProblemDetailsVisibility();
+    return;
+  }
+  root.hidden = false;
+  root.removeAttribute?.('hidden');
+  root.classList?.remove?.('hidden');
+  if (count === 1) {
+    const entry = searchProblems[0];
+    headingEl.textContent = entry.name;
+    reasonEl.textContent = entry.reason;
+    reasonEl.hidden = false;
+    reasonEl.classList?.remove?.('hidden');
+    searchProblemAction = entry.runAction;
+    if (actionBtn) {
+      actionBtn.textContent = entry.actionLabel;
+      actionBtn.hidden = false;
+      actionBtn.removeAttribute?.('hidden');
+      actionBtn.classList?.remove?.('hidden');
+      actionBtn.title = entry.actionLabel;
+    }
+    if (dismissBtn) { dismissBtn.setAttribute('aria-label', 'Dismiss problem'); dismissBtn.title = 'Dismiss'; }
+  } else {
+    headingEl.textContent = `${count} clips have a problem`;
+    reasonEl.textContent = '';
+    reasonEl.hidden = true;
+    reasonEl.classList?.add?.('hidden');
+    searchProblemAction = null;
+    if (actionBtn) { actionBtn.hidden = true; actionBtn.classList?.add?.('hidden'); actionBtn.textContent = ''; }
+    if (dismissBtn) { dismissBtn.setAttribute('aria-label', 'Dismiss all problems'); dismissBtn.title = 'Dismiss all'; }
+  }
+  updateProblemDetailsVisibility();
+  root.dataset.open = String(problemsDrawerOpen);
+  if (drawer) {
+    drawer.hidden = !problemsDrawerOpen;
+    if (problemsDrawerOpen) { drawer.removeAttribute?.('hidden'); drawer.classList?.remove?.('hidden'); }
+    else drawer.classList?.add?.('hidden');
+  }
+  if (list) {
+    list.replaceChildren();
+    if (problemsDrawerOpen) {
+      for (const entry of searchProblems) {
+        const row = document.createElement('li');
+        row.className = 'search-problem-item';
+        row.dataset.problemId = entry.id;
+        const copy = document.createElement('div');
+        copy.className = 'search-problem-item-copy';
+        const name = document.createElement('strong');
+        name.className = 'search-problem-item-name';
+        name.textContent = entry.name;
+        const reason = document.createElement('p');
+        reason.className = 'search-problem-item-reason';
+        reason.textContent = entry.reason;
+        copy.append(name, reason);
+        const actions = document.createElement('div');
+        actions.className = 'search-problem-item-actions';
+        const act = button(entry.actionLabel, () => entry.runAction());
+        act.className = 'btn sm search-problem-item-action';
+        const dismiss = button('×', () => dismissSearchProblem(entry.id));
+        dismiss.className = 'icon-btn search-problem-item-dismiss';
+        dismiss.setAttribute('aria-label', `Dismiss problem for ${entry.name}`);
+        dismiss.title = 'Dismiss';
+        actions.append(act, dismiss);
+        row.append(copy, actions);
+        list.append(row);
+      }
+    }
+  }
+}
+function postClipLoadProblem(reason: string, request: ClipLoadRequest | null): void {
+  const req = request ?? buildClipLoadRequest(searchSession.view.provider);
+  addSearchProblem({
+    id: req.id,
+    name: req.name,
+    reason,
+    actionLabel: 'Try again',
+    runAction: () => { dismissSearchProblem(req.id); retryClipLoadRequest(req); },
+  });
+}
+function openProblemInDownloads(problemId: string, queueId: string): void {
+  dismissSearchProblem(problemId);
+  setSurface('queue');
+  queueMicrotask(() => focusQueueItem(queueId));
+}
+function wireSearchMessage(): void {
+  window.addEventListener('resize', () => {
+    placeSearchMessage();
+    refreshSearchNoticeLayout();
+  });
+  document.getElementById('search-message-action')?.addEventListener('click', () => { searchMessageAction?.(); });
+  document.getElementById('search-message-dismiss')?.addEventListener('click', () => { dismissPassingMessage(); });
+  document.getElementById('search-problems-action')?.addEventListener('click', () => { searchProblemAction?.(); });
+  document.getElementById('search-problems-details-btn')?.addEventListener('click', () => { setProblemsDrawerOpen(!problemsDrawerOpen); });
+  document.getElementById('search-problems-dismiss')?.addEventListener('click', () => {
+    if (searchProblems.length === 1) dismissSearchProblem(searchProblems[0].id);
+    else dismissSearchProblem();
+  });
+}
+const SELECTION_PROMPT = 'Select clips to download together.';
+function setSelectionStatus(text: string, announce = false): void {
+  setOptionalText('selection-status', text);
+  document.getElementById('selection-status')?.setAttribute?.('aria-live', announce ? 'polite' : 'off');
+}
+function resetSelectionStatus(): void {
+  setSelectionStatus(SELECTION_PROMPT, false);
+  clearTransientSearchMessages();
 }
 function formatCount(value: number): string { try { return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value); } catch { return String(value); } }
 function formatAge(timestamp: number): string { const seconds = Math.max(0, Math.floor(Date.now() / 1000) - timestamp); if (seconds < 60) return 'just now'; const minutes = Math.floor(seconds / 60); if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`; const hours = Math.floor(minutes / 60); if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`; const days = Math.floor(hours / 24); if (days < 7) return `${days} day${days === 1 ? '' : 's'} ago`; const weeks = Math.floor(days / 7); if (weeks < 5) return `${weeks} week${weeks === 1 ? '' : 's'} ago`; const months = Math.floor(days / 30); if (days < 365) return `${months} month${months === 1 ? '' : 's'} ago`; const years = Math.floor(days / 365); return `${years} year${years === 1 ? '' : 's'} ago`; }
@@ -1149,23 +1547,45 @@ function scheduleYoutubePreviewBounds(): void {
   if (previewSession.provider !== 'youtube' || previewSession.source === null || previewBoundsTimer !== null) return;
   previewBoundsTimer = window.setTimeout(() => { previewBoundsTimer = null; updateYoutubePreviewBounds(); }, 16);
 }
+function reportPreviewFailure(message: string, clipId = outputSession.selected?.resultId ?? 'preview', retry?: () => void): void {
+  showYoutubeStatus(message, null, null, null, false);
+  const problemId = `preview:${clipId}`;
+  addSearchProblem({
+    id: problemId,
+    name: currentClipLabel(),
+    reason: message,
+    actionLabel: 'Try again',
+    runAction: retry ?? (() => { dismissSearchProblem(problemId); }),
+  });
+}
 async function startYoutubePreview(id: string, startAt?: number, resultKey: string | null = outputSession.selected?.key ?? null): Promise<void> {
-  if (searchSession.view.searchBusy || !VIDEO_ID.test(id)) return;
+  const retryPreview = (): void => {
+    dismissSearchProblem(`preview:${id}`);
+    void startYoutubePreview(id, startAt, resultKey);
+  };
+  if (searchSession.view.searchBusy) { reportPreviewFailure('Preview is unavailable while a search is running.', id, retryPreview); return; }
+  if (!VIDEO_ID.test(id)) { reportPreviewFailure('Preview is unavailable for this clip. Use Open on YouTube instead.', id, retryPreview); return; }
   if (previewSession.source !== null) stopPreview();
   setInspectorOpen(true);
+  const body = document.getElementById('inspector-body');
+  if (body) body.scrollTop = 0;
   const target = $('source-monitor');
   // No width transition: reading the monitor flushes the widened grid layout before
   // creating the native view. The saved splitter width is never modified.
   document.getElementById('workspace')?.classList.add('theater');
   const bounds = currentPreviewBounds(target);
-  if (!bounds) { document.getElementById('workspace')?.classList.remove('theater'); return; }
+  if (!bounds) {
+    document.getElementById('workspace')?.classList.remove('theater');
+    reportPreviewFailure('The preview player is off screen. Scroll to the preview or use Open on YouTube.', id, retryPreview);
+    return;
+  }
   const request = previewSession.beginYoutube(target, resultKey); updatePreviewButton();
   try {
     const opened = await window.clipdockAPI.openYoutubePreview(id, startAt, bounds);
     if (previewSession.isStale(request)) return;
-    if (!opened) { previewSession.setFailure(true); clearPreviewState(); showActionResult('YouTube preview could not load. Use Open on YouTube.'); }
-    else updateYoutubePreviewBounds();
-  } catch { if (previewSession.isCurrent(request)) { previewSession.setFailure(true); clearPreviewState(); showActionResult('YouTube preview could not load. Use Open on YouTube.'); } }
+    if (!opened) { previewSession.setFailure(true); clearPreviewState(); reportPreviewFailure('YouTube preview could not load. Use Open on YouTube.', id, retryPreview); }
+    else { resolveSearchProblem(`preview:${id}`); updateYoutubePreviewBounds(); }
+  } catch { if (previewSession.isCurrent(request)) { previewSession.setFailure(true); clearPreviewState(); reportPreviewFailure('YouTube preview could not load. Use Open on YouTube.', id, retryPreview); } }
 }
 async function watchYoutube(id: string, startAt?: number): Promise<void> {
   if (searchSession.view.searchBusy || searchSession.view.metadataBusy || !VIDEO_ID.test(id)) return;
@@ -1177,13 +1597,15 @@ async function watchYoutube(id: string, startAt?: number): Promise<void> {
 }
 function handleYoutubePreviewState(state: YoutubePreviewState): void {
   if (previewSession.receiveYoutubeState(state) !== 'ended') return;
-  if (state.state === 'failed') { showActionResult('YouTube preview could not play here. Use Open on YouTube.'); }
+  if (state.state === 'failed') { reportPreviewFailure('YouTube preview could not play here. Use Open on YouTube.'); }
   clearPreviewState(state.reason === 'escape');
 }
 function startPexelsPreview(asset: PexelsAsset, resultKey: string | null = outputSession.selected?.key ?? null): void {
   if (!asset.previewUrl || asset.kind !== 'video' || searchSession.view.searchBusy) return;
   if (previewSession.source !== null) stopPreview();
   setInspectorOpen(true);
+  const body = document.getElementById('inspector-body');
+  if (body) body.scrollTop = 0;
   const target = $('source-monitor');
   document.getElementById('workspace')?.classList.add('theater');
   const rect = target.getBoundingClientRect();
@@ -1239,6 +1661,7 @@ function wirePreviewControls(): void {
     if (previewSession.source !== null) { stopPreview(true); return; }
     if (settingsOpen) { closeSettings(true); return; }
     if (currentSurface !== 'search') { setSurface('search'); return; }
+    if (problemsDrawerOpen) { event.preventDefault(); setProblemsDrawerOpen(false, true); return; }
     const hiddenInDom = (detail: HTMLDetailsElement): boolean => {
       for (let node: HTMLElement | null = detail; node; node = node.parentElement) {
         if (node.hidden || node.classList?.contains('hidden') || node.getAttribute?.('hidden') != null || node.getAttribute?.('aria-hidden') === 'true') return true;
@@ -1466,6 +1889,7 @@ function stageResultFromKey(key: string, checkbox: HTMLInputElement): void {
   const selected = checkbox.checked;
   if (selected) outputSession.stage(key, selection);
   else outputSession.unstage(key);
+  resetSelectionStatus();
   // Update the toggled frame in place: a sheet rebuild reloads every thumbnail and drops focus.
   const row = checkbox.parentElement;
   row?.setAttribute('aria-selected', String(selected));
@@ -1984,7 +2408,7 @@ function renderSubtitleCues(): void {
   for (const { index, cue } of filteredCues) {
     const row = document.createElement('div'); row.className = 'subtitle-cue subtitle-row ledger-row'; row.dataset.cueIndex = String(index); row.setAttribute('role', 'listitem'); row.setAttribute('aria-label', `Subtitle cue: ${formatDuration(cue.start)} to ${formatDuration(cue.end)}. ${cue.text}`);
     const label = document.createElement('label'); label.className = 'subtitle-label'; const check = document.createElement('input'); check.type = 'checkbox'; check.checked = selectedCues.has(index); check.dataset.field = 'cue-selection'; check.addEventListener('change', () => { outputSession.toggleCue(index, check.checked); applyDetailOutput(); renderSelectionToolbar(); }); cueChecks.push({ index, check }); label.append(check, document.createTextNode(`Cue ${formatDuration(cue.start)}–${formatDuration(cue.end)} · ${cue.text}`));
-    const preview = button('Preview', () => { const current = outputSession.cue(index); const source = outputSession.range.sourceId; if (current && source) void startYoutubePreview(source, current.start); }); preview.className = 'subtitle-action'; preview.setAttribute('aria-label', `Preview at ${formatDuration(cue.start)}`); row.append(label, preview); list.append(row);
+    const preview = button('Preview', () => { const current = outputSession.cue(index); const source = outputSession.range.sourceId; if (current && source) void startYoutubePreview(source, current.start); else reportPreviewFailure('This subtitle line cannot be previewed yet. Load the clip again.'); }); preview.className = 'subtitle-action'; preview.setAttribute('aria-label', `Preview at ${formatDuration(cue.start)}`); row.append(label, preview); list.append(row);
   }
   if (!filteredCues.length) list.textContent = cues.length ? 'No matching cues.' : 'No subtitle cues.';
 }
@@ -2043,9 +2467,45 @@ function setInspectorPoster(source: string | null, title: string): void {
   if (image.src !== poster) image.src = poster;
   image.alt = source ? title : `Thumbnail unavailable for ${title}`;
 }
+let inspectorLoading = false;
+let inspectorError: string | null = null;
+let lastClipRequest: ClipLoadRequest | null = null;
+function setInspectorError(message: string | null): void {
+  inspectorError = message;
+  const box = document.getElementById('inspector-error');
+  const title = document.getElementById('inspector-error-title');
+  const reason = document.getElementById('inspector-error-reason');
+  const retry = document.getElementById('inspector-retry-btn');
+  if (title && !title.textContent) title.textContent = "Couldn't load this clip.";
+  if (retry && !retry.textContent.trim()) retry.textContent = 'Try again';
+  if (reason) reason.textContent = message ?? '';
+  if (box) { box.classList.toggle('hidden', message === null); (box as HTMLElement).hidden = message === null; }
+  const empty = document.getElementById('inspector-empty');
+  if (empty) empty.classList.toggle('hidden', inspectorLoading || message !== null);
+}
+function retryClipLoadRequest(request: ClipLoadRequest | null = lastClipRequest): void {
+  if (!request) return;
+  setProvider(request.provider);
+  outputSession.select(request.key && request.resultId ? { key: request.key, resultId: request.resultId, thumbnailDataUrl: request.thumbnailDataUrl ?? null } : null);
+  if (request.provider === 'youtube') {
+    const url = request.url ?? searchSession.view.youtubeUrl;
+    if (request.key) void searchSession.loadYoutube(url, request.thumbnailDataUrl ?? null);
+    else void loadYoutube(url);
+  }
+  else if (request.provider === 'social') void loadSocial(request.url ?? searchSession.view.socialUrl);
+  else if (request.provider === 'pinterest') void loadPinterest(request.url ?? searchSession.view.pinterestUrl, request.thumbnailDataUrl ?? null);
+  else {
+    const id = Number(request.resultId ?? outputSession.selected?.resultId);
+    if (Number.isFinite(id)) void loadPexels(id);
+  }
+}
+function retryLastClipLoad(): void {
+  retryClipLoadRequest(lastClipRequest);
+}
 function setInspectorLoading(loading: boolean): void {
+  inspectorLoading = loading;
   $('inspector-loading').classList.toggle('hidden', !loading);
-  $('inspector-empty').classList.toggle('hidden', loading);
+  $('inspector-empty').classList.toggle('hidden', loading || inspectorError !== null);
   document.getElementById('inspector-pane')?.classList.toggle('metadata-loading', loading);
   document.getElementById('transfer-console')?.setAttribute('aria-busy', String(loading));
   if (!loading) {
@@ -2054,6 +2514,8 @@ function setInspectorLoading(loading: boolean): void {
     if (remaining.length !== chips.children.length) chips.replaceChildren(...remaining);
     return;
   }
+  setInspectorError(null);
+  $('inspector-empty').classList.toggle('hidden', true);
   const id = outputSession.selected?.resultId;
   const view = searchSession.view;
   const row = view.provider === 'youtube' ? view.youtubePage?.results.find(item => item.id === id) : isStock(view.provider) ? view.stockPage?.results.find(item => String(item.id) === id) : view.provider === 'pinterest' ? view.pinterestPage?.results.find(item => item.id === id) : null;
@@ -2164,6 +2626,54 @@ function queueStatusText(item: QueueItem): string {
   if (item.status === 'transferring') return item.message || (item.intent === 'import' ? 'Adding to Media Pool…' : 'Adding to timeline…');
   return item.message || 'Queued.';
 }
+function downloadsConfirmation(added: number): string {
+  const base = `Added ${added} clip${added === 1 ? '' : 's'} to Downloads.`;
+  const active = queue.filter((entry) => entry.status === 'downloading' || entry.status === 'preparing' || entry.status === 'transferring').length;
+  const waiting = queue.filter((entry) => entry.status === 'queued').length;
+  return active && waiting ? `${base} ${active} downloading, ${waiting} waiting.` : base;
+}
+function reportQueueSettlement(item: QueueItem): void {
+  const problemId = `job:${item.queueId}`;
+  const name = item.fileName ?? item.title;
+  if (item.status === 'completed') {
+    const saved = `Saved “${name}”`;
+    if (item.actionError) {
+      addSearchProblem({ id: problemId, name, reason: `Saved to Downloads, but an action failed: ${item.actionError}`, actionLabel: 'Show in Downloads', runAction: () => openProblemInDownloads(problemId, item.queueId) });
+      return;
+    }
+    if (item.transferError) {
+      const destination = item.intent === 'import' ? 'Media Pool' : 'timeline';
+      addSearchProblem({ id: problemId, name, reason: `Saved to Downloads, but couldn't add it to the ${destination}: ${item.transferError}`, actionLabel: 'Show in Downloads', runAction: () => openProblemInDownloads(problemId, item.queueId) });
+      return;
+    }
+    resolveSearchProblem(problemId);
+    if (item.intent === 'import') { postPassingMessage(`${saved} and added it to the Media Pool.`, 'success', SHOW_DOWNLOADS_ACTION, name); return; }
+    if (item.intent === 'end') { postPassingMessage(`${saved} and added it to the timeline.`, 'success', SHOW_DOWNLOADS_ACTION, name); return; }
+    if (item.intent === 'playhead') { postPassingMessage(`${saved} and added it to the timeline at the playhead.`, 'success', SHOW_DOWNLOADS_ACTION, name); return; }
+    postPassingMessage(`${saved} to Downloads.`, 'success', SHOW_DOWNLOADS_ACTION, name);
+    return;
+  }
+  if (item.status === 'failed') {
+    addSearchProblem({ id: problemId, name, reason: item.message, actionLabel: 'Show in Downloads', runAction: () => openProblemInDownloads(problemId, item.queueId) });
+    return;
+  }
+  if (item.status === 'cancelled') {
+    postPassingMessage('Stopped. Nothing was saved.', 'info', SHOW_DOWNLOADS_ACTION);
+  }
+}
+function reportQueueAction(item: QueueItem): void {
+  const problemId = `job:${item.queueId}`;
+  const name = item.fileName ?? item.title;
+  if (item.status === 'failed' || item.fileMissing || item.transferError || item.actionError) {
+    const reason = item.fileMissing ? queueStatusText(item) : item.actionError || item.transferError || item.message;
+    addSearchProblem({ id: problemId, name, reason, actionLabel: 'Show in Downloads', runAction: () => openProblemInDownloads(problemId, item.queueId) });
+  } else if (item.status === 'completed') {
+    resolveSearchProblem(problemId);
+    postPassingMessage(item.message || 'Done.', 'success', SHOW_DOWNLOADS_ACTION);
+  } else {
+    postPassingMessage(item.message, 'info', SHOW_DOWNLOADS_ACTION);
+  }
+}
 function button(label: string, action: () => void): HTMLButtonElement { const value = document.createElement('button'); value.type = 'button'; value.textContent = label; value.addEventListener('click', action); return value; }
 function focusQueueItem(queueId: string): void { renderQueue(); const row = Array.from($('youtube-download-queue').children).find((child) => (child as HTMLElement).dataset.queueId === queueId) as HTMLElement | undefined; if (row) { row.classList.add('duplicate-highlight'); row.setAttribute('tabindex', '-1'); row.focus(); } }
 function isSelectableQueueItem(item: QueueItem): boolean {
@@ -2224,7 +2734,7 @@ async function deleteQueueFile(item: QueueItem): Promise<void> {
 }
 function repeatQueueItem(item: QueueItem, again = false): void {
   const result = downloadQueue.repeat(item.queueId, again);
-  if (result.duplicate) focusQueueItem(result.duplicate);
+  if (result.duplicate) { showYoutubeStatus(again ? 'Already queued.' : 'Already in downloads.', null, null, null, false); postPassingMessage('This clip is already in Downloads.', 'info', SHOW_DOWNLOADS_ACTION); focusQueueItem(result.duplicate); }
 }
 function retry(item: QueueItem): void { repeatQueueItem(item); }
 function downloadAgain(item: QueueItem): void { repeatQueueItem(item, true); }
@@ -2414,30 +2924,55 @@ function enqueueStagedSelection(stage: StagedSelection, metadata: QueueMetadata,
 async function enqueueResultCard(key: string, selection: ResultSelection | undefined, mode: QueueInsertionMode): Promise<void> {
   const targetSelection = searchSession.selection(key) ?? selection;
   if (!targetSelection || selectedQueueLoadBusy) return;
+  const view = searchSession.view;
+  if (view.searchBusy || view.metadataBusy || view.busyCardKeys.has(key)) return;
   const stage = outputSession.stage(key, targetSelection, false);
   const queuedStage: StagedSelection = { ...stage, snapshot: cloneOutputDefaults(stage.snapshot), overrides: cloneOutputOverrides(stage.overrides) };
+  pendingCardRetries.set(key, () => {
+    dismissSearchProblem(`card:${key}`);
+    void enqueueResultCard(key, targetSelection, mode);
+  });
   await searchSession.runCardMetadata(key, queuedStage, (metadata) => {
     const hadActive = downloadQueue.activeId !== null;
     const added = enqueueStagedSelection(queuedStage, metadata, mode);
-    if (!added) return 'Already in downloads.';
-    return mode === 'after-active' && hadActive ? 'Queued next without interrupting the active download.' : 'Queued from result card.';
+    if (!added) return { text: 'This clip is already in Downloads.', tone: 'info', action: 'show-downloads' };
+    const waitHint = mode === 'after-active' && hadActive ? ' It downloads next.' : hadActive ? ' It waits behind the active download.' : '';
+    return { text: `${downloadsConfirmation(added)}${waitHint}`, tone: 'success', action: 'show-downloads' };
   });
 }
 async function enqueueSelected(): Promise<void> {
   if (selectedQueueLoadBusy || !outputSession.stagedCount) return;
   const snapshot = [...outputSession.staged.values()].map((stage) => ({ ...stage, snapshot: cloneOutputDefaults(stage.snapshot), overrides: cloneOutputOverrides(stage.overrides) }));
-  selectedQueueLoadBusy = true; renderSelectionToolbar(); renderSearchResults(); setOptionalText('selection-status', `Loading metadata for ${snapshot.length} selected item${snapshot.length === 1 ? '' : 's'}…`);
-  let added = 0; const failures: string[] = [];
+  selectedQueueLoadBusy = true; renderSelectionToolbar(); renderSearchResults(); setSelectionStatus(`Loading metadata for ${snapshot.length} selected item${snapshot.length === 1 ? '' : 's'}…`, true);
+  let added = 0; const failures: Array<{ stage: StagedSelection; selection?: ResultSelection; reason: string; text: string }> = [];
   for (const stage of snapshot) {
     try {
       const metadata = await searchSession.fetchStageMetadata(stage);
-      added += enqueueStagedSelection(outputSession.staged.get(stage.key) ?? stage, metadata);
+      const count = enqueueStagedSelection(outputSession.staged.get(stage.key) ?? stage, metadata);
+      added += count;
+      if (count) resolveSearchProblem(`card:${stage.key}`);
       outputSession.unstage(stage.key);
-    } catch (error) { failures.push(`${stage.title}: ${(error as Error).message}`); }
+    } catch (error) {
+      const reason = (error as Error).message;
+      failures.push({ stage, selection: searchSession.selection(stage.key), reason, text: `${stage.title}: ${reason}` });
+    }
   }
   selectedQueueLoadBusy = false;
-  const retained = failures.length ? ` ${failures.length} failed selection${failures.length === 1 ? '' : 's'} retained for retry: ${failures.join('; ')}` : '';
-  setOptionalText('selection-status', `${added ? `Queued ${added} item${added === 1 ? '' : 's'}.` : 'No new items queued.'}${retained}`);
+  const retained = failures.length ? ` ${failures.length} failed selection${failures.length === 1 ? '' : 's'} retained for retry: ${failures.map((f) => f.text).join('; ')}` : '';
+  const summary = `${added ? downloadsConfirmation(added) : 'No clips were added to Downloads.'}${retained}`;
+  setSelectionStatus(summary, false);
+  for (const entry of failures) {
+    const problemId = `card:${entry.stage.key}`;
+    addSearchProblem({
+      id: problemId,
+      name: entry.stage.title,
+      reason: entry.reason,
+      actionLabel: 'Try again',
+      runAction: () => { dismissSearchProblem(problemId); void enqueueResultCard(entry.stage.key, entry.selection, 'tail'); },
+    });
+  }
+  if (added) postPassingMessage(downloadsConfirmation(added), 'success', SHOW_DOWNLOADS_ACTION);
+  else if (!failures.length) postPassingMessage(summary, 'info');
   renderSelectionToolbar(); renderSearchResults();
 }
 function enqueue(intent: DownloadIntent): void {
@@ -2445,11 +2980,33 @@ function enqueue(intent: DownloadIntent): void {
   if (view.linkEdited) { showYoutubeStatus('Press Load to use this link.'); return; }
   const metadata = isStock(view.provider) ? view.stock : view.provider === 'social' ? view.social : view.provider === 'pinterest' ? view.pinterest : view.youtube;
   if (!metadata) return;
+  const source = 'source' in metadata ? metadata.source : '';
+  const clipReq = buildClipLoadRequest(view.provider, source);
+  const problemId = `enqueue:${clipReq.id}`;
   try {
     const output = { ...detailOutput(), intent, ...(view.provider === 'youtube' ? { selectionPlan: outputSession.range.plan } : {}) };
-    const result = downloadQueue.add({ provider: view.provider, output, metadata, source: 'source' in metadata ? metadata.source : '', thumbnailDataUrl: outputSession.selected?.thumbnailDataUrl ?? null });
-    if (!result.added && result.duplicate) { showYoutubeStatus('Already in downloads.'); focusQueueItem(result.duplicate); }
-  } catch (error) { showYoutubeStatus((error as Error).message); }
+    const result = downloadQueue.add({ provider: view.provider, output, metadata, source, thumbnailDataUrl: outputSession.selected?.thumbnailDataUrl ?? null });
+    if (result.added) {
+      resolveSearchProblem(problemId);
+      if (clipReq.key) resolveSearchProblem(`card:${clipReq.key}`);
+      postPassingMessage(downloadsConfirmation(result.added), 'success', SHOW_DOWNLOADS_ACTION);
+    }
+    if (!result.added && result.duplicate) { showYoutubeStatus('Already in downloads.', null, null, null, false); postPassingMessage('This clip is already in Downloads.', 'info', SHOW_DOWNLOADS_ACTION); focusQueueItem(result.duplicate); }
+  } catch (error) {
+    const reason = (error as Error).message;
+    showYoutubeStatus(reason, null, null, null, false);
+    addSearchProblem({
+      id: problemId,
+      name: metadata.title,
+      reason,
+      actionLabel: 'Try again',
+      runAction: () => {
+        dismissSearchProblem(problemId);
+        if (!inspectorOpen) setInspectorOpen(true);
+        (document.getElementById('range-in') as HTMLElement | null)?.focus?.();
+      },
+    });
+  }
 }
 function handlePexelsEvent(event: PexelsEvent): void { downloadQueue.event('pexels', event); }
 function handlePixabayEvent(event: PexelsEvent): void { downloadQueue.event('pixabay', event); }
@@ -3009,6 +3566,8 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('range-full-btn')?.addEventListener('click', () => { outputSession.clearRange(); applyDetailOutput(); renderSelectionToolbar(); });
   wireRangeRuler(); wireIntentMenu(); wireBinChoice();
   document.getElementById('search-retry-btn')?.addEventListener('click', () => { (document.getElementById('youtube-search-form') as HTMLFormElement | null)?.requestSubmit(); });
+  document.getElementById('inspector-retry-btn')?.addEventListener('click', () => retryLastClipLoad());
+  wireSearchMessage();
   document.getElementById('audio-only-toggle')?.addEventListener('change', () => {
     const toggle = document.getElementById('audio-only-toggle') as HTMLInputElement; const mode = document.getElementById('youtube-media-mode') as HTMLSelectElement | null;
     if (!mode) return; mode.value = toggle.checked ? 'audio' : 'video'; commitInspectorEdit(readOutputControl('youtube', 'mediaMode')); updateControls();
@@ -3072,6 +3631,7 @@ window.addEventListener('DOMContentLoaded', () => {
   window.clipdockAPI.onYoutubeEvent(handleYoutubeEvent);
   applyRememberedPreferences();
   setSurface('search', false);
+  renderPassingMessage(); renderSearchProblems();
   renderCommonOutputControls();
   renderSearchResults(); renderProfile(); if (document.getElementById('history-list')) { wireHistoryControls(); } wireQueueStability(); renderMediaMode(); renderPlacementWarning(); renderQueue(); if (document.getElementById('workspace-status')) void refreshWorkspace(); refresh(); showFirstUseAcknowledgement();
 });

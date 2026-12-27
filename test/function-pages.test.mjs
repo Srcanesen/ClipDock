@@ -603,6 +603,7 @@ for (const kinds of [['video'], ['image', 'video']]) {
 
 test('profile and quality painting never commits transient controls to the selected staged item', async () => {
   const h = createHarness(); await h.fireReady();
+  h.elements.get('youtube-search-input').value = 'shots';
   h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} });
   h.searches[0].entry.resolve(h.page); await h.flush();
   const row = h.elements.get('youtube-search-results').children[0];

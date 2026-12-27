@@ -40,7 +40,8 @@ const ELEMENT_IDS = [
   'provider-youtube', 'provider-pexels', 'provider-social', 'provider-pinterest',
   'pexels-kind-switch', 'stock-source-switch', 'stock-source-pexels', 'stock-source-pixabay', 'stock-credit-lead', 'pixabay-setup', 'pixabay-setup-summary', 'pixabay-connection-status', 'pixabay-api-key', 'pixabay-connect-btn', 'pixabay-disconnect-btn', 'pixabay-key-link', 'pixabay-save-note', 'youtube-paste-url', 'social-url-panel', 'pinterest-url-panel',
   'youtube-mode-controls', 'youtube-subtitle-controls', 'youtube-selection-controls',
-  'inspector-loading', 'inspector-empty',
+  'inspector-loading', 'inspector-empty', 'inspector-error', 'inspector-error-title', 'inspector-error-reason', 'inspector-retry-btn',
+  'search-message', 'search-message-text', 'search-message-icon-use', 'search-message-action', 'search-message-dismiss',
   // Inspector chrome: the detail rail, its backdrop workspace, and the Back control.
   'search-surface', 'workspace', 'workspace-splitter', 'inspector-pane', 'back-to-results',
   'pexels-preview-overlay', 'pexels-preview-video',
@@ -577,7 +578,8 @@ test('an opaque Pinterest search handle routes to metadata and preserves snapsho
   h.pinterestLoads[0].reject(new Error('This Pinterest search selection expired. Search again.'));
   await h.flush();
   assert.equal(h.getPinterest(), null);
-  assert.ok(h.el('youtube-status').textContent.includes('Search again.'));
+  assert.equal(h.el('youtube-status').textContent, '');
+  assert.equal(h.el('inspector-error-reason').textContent, 'This Pinterest search selection expired. Search again.');
 });
 
 // ---- Search-transition seam regression (F2) ------------------------------------
@@ -891,7 +893,8 @@ test('failed Pexels metadata clears the loading skeleton and leaves download dis
   assert.equal(h.el('inspector-loading').classList.contains('hidden'), true);
   assert.equal(h.el('youtube-metadata').classList.contains('hidden'), true);
   assert.equal(h.el('download-youtube-btn').disabled, true);
-  assert.equal(h.el('youtube-status').textContent, 'Metadata unavailable');
+  assert.equal(h.el('youtube-status').textContent, '');
+  assert.equal(h.el('inspector-error-reason').textContent, 'Metadata unavailable');
 });
 
 

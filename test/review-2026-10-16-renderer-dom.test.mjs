@@ -32,6 +32,7 @@ test('fake DOM shares class tokens across className, classList and the class att
 
 test('result options disclosure removes and restores its CSS hidden class', async () => {
   const h = createHarness(); await h.fireReady();
+  h.elements.get('youtube-search-input').value = 'shots';
   h.elements.get('youtube-search-form').listeners.submit();
   h.searches.at(-1).entry.resolve(h.page); await h.flush();
   const row = h.elements.get('youtube-search-results').children[0];

@@ -162,6 +162,9 @@ export interface SearchAdapter {
   cancelStockRequests?(source: StockProvider): Promise<boolean>;
 }
 
+export type StatusTone = 'info' | 'success' | 'error' | 'working';
+export type CardStatusResult = string | { text: string; tone?: StatusTone; action?: 'show-downloads' };
+
 export interface SearchSessionView {
   provider: Provider;
   stockKind: PexelsKind;
@@ -173,6 +176,7 @@ export interface SearchSessionView {
   searchBusy: boolean;
   metadataBusy: boolean;
   searchError: string | null;
+  searchValidation: boolean;
   youtubeSearchFailure: string | null;
   youtubeStreamPending: boolean;
   youtubePage: Readonly<YoutubeSearchPage> | null;
@@ -210,8 +214,8 @@ export type SearchSessionEvent =
   | { kind: 'metadata-failed'; provider: Provider; message: string }
   | { kind: 'metadata-settled' }
   | { kind: 'social-thumbnail' }
-  | { kind: 'card-busy' }
-  | { kind: 'status-message'; text: string };
+  | { kind: 'card-busy'; key?: string }
+  | { kind: 'status-message'; text: string; tone?: StatusTone; action?: 'show-downloads'; label?: string; reason?: string; clipKeys?: string[] };
 
 interface ProviderRecord {
   orientation: Orientation;
@@ -451,6 +455,7 @@ export class SearchSession {
   #searchBusy = false;
   #metadataBusy = false;
   #searchError: string | null = null;
+  #searchValidation = false;
   #youtubeSearchPending: number | null = null;
   #youtubeSearchFailure: string | null = null;
   #youtubeUrl = '';
@@ -518,6 +523,7 @@ export class SearchSession {
       searchBusy: this.#searchBusy,
       metadataBusy: this.#metadataBusy,
       searchError: this.#searchError,
+      searchValidation: this.#searchValidation,
       youtubeSearchFailure: this.#youtubeSearchFailure,
       youtubeStreamPending: this.#youtubeSearchPending !== null,
       youtubePage: this.#provider === 'youtube' ? current.youtubePage : null,
@@ -601,6 +607,7 @@ export class SearchSession {
   #beginSearchTransition(): void {
     this.#cancelPendingYoutubeSearch();
     this.#searchError = null;
+    this.#searchValidation = false;
     this.#metadataGuard.invalidate();
     this.#metadataBusy = false;
     const current = this.#record();
@@ -646,6 +653,7 @@ export class SearchSession {
     this.#searchBusy = false;
     this.#provider = next;
     this.#searchError = null;
+    this.#searchValidation = false;
     if (isStock(next)) this.#lastStock = next;
     const nextRecord = this.#record(next);
     if (next === 'social') {
@@ -660,6 +668,7 @@ export class SearchSession {
     if (query !== undefined) prevRecord.query = query;
     this.#pexelsKind = next;
     this.#searchError = null;
+    this.#searchValidation = false;
     this.#metadataGuard.invalidate();
     this.#metadataBusy = false;
     this.#searchGuard.invalidate();
@@ -687,6 +696,7 @@ export class SearchSession {
     record.pinterestPage = null;
     record.stockPage = null;
     this.#searchError = null;
+    this.#searchValidation = false;
     this.#youtubeSearchFailure = null;
     this.#emit({ kind: 'search-state', rebuildResults: true, clearSelection: false });
     if (input.trim().length >= 2) void this.submitSearch(input);
@@ -752,6 +762,26 @@ export class SearchSession {
     const active = providerOverride ?? this.#provider;
     const record = this.#record(active);
     const query = queryOverride ?? record.query;
+
+    if (active !== 'social') {
+      if (isStock(active) && !this.#stockConnections[active].connected) {
+        this.#emit({ kind: 'stock-setup-required', source: active });
+        return;
+      }
+      const trimmed = query.trim();
+      if (trimmed.length < 2 || trimmed.length > 100) {
+        this.#beginSearchTransition();
+        const message = trimmed.length < 2 ? 'Enter at least 2 characters.' : 'Enter at most 100 characters.';
+        this.#searchError = message;
+        this.#searchValidation = true;
+        this.#searchBusy = false;
+        if (isStock(active)) record.stockPage = null;
+        else if (active === 'pinterest') record.pinterestPage = null;
+        else record.youtubePage = null;
+        this.#emit({ kind: 'search-state', rebuildResults: true, clearSelection: false, statusText: message });
+        return;
+      }
+    }
 
     if (isStock(active)) {
       if (!this.#stockConnections[active].connected) {
@@ -1001,26 +1031,29 @@ export class SearchSession {
   async runCardMetadata(
     key: string,
     stage: StagedSelection,
-    onLoaded: (metadata: QueueMetadata) => string,
+    onLoaded: (metadata: QueueMetadata) => CardStatusResult,
   ): Promise<void> {
     if (this.#searchBusy || this.#metadataBusy || this.#busyCardKeys.has(key)) return;
     const request = this.#metadataGuard.next();
     this.#metadataBusy = true;
     this.#busyCardKeys.add(key);
-    this.#emit({ kind: 'card-busy' });
+    this.#emit({ kind: 'card-busy', key });
     try {
       const metadata = await this.fetchStageMetadata(stage);
-      const statusText = onLoaded(metadata);
+      const status = onLoaded(metadata);
       if (this.#metadataGuard.isStale(request)) return;
-      this.#emit({ kind: 'status-message', text: statusText });
+      const clipKeys = [key, stage.source];
+      if (typeof status === 'string') this.#emit({ kind: 'status-message', text: status, tone: 'success', clipKeys });
+      else this.#emit({ kind: 'status-message', text: status.text, tone: status.tone ?? 'success', action: status.action, clipKeys });
     } catch (err) {
       if (this.#metadataGuard.isCurrent(request)) {
-        this.#emit({ kind: 'status-message', text: `${stage.title}: ${errorMessage(err)}` });
+        const reason = errorMessage(err);
+        this.#emit({ kind: 'status-message', text: `${stage.title}: ${reason}`, tone: 'error', label: stage.title, reason, clipKeys: [key, stage.source] });
       }
     } finally {
       if (this.#metadataGuard.isCurrent(request)) this.#metadataBusy = false;
       this.#busyCardKeys.delete(key);
-      this.#emit({ kind: 'card-busy' });
+      this.#emit({ kind: 'card-busy', key });
     }
   }
 
