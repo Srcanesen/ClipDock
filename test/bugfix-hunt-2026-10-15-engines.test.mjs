@@ -80,8 +80,8 @@ test('bug 4: yt-dlp ERROR diagnostics distinguish disk, write, format and provid
   const {worker} = fixture(t);
   const cases = [
     ["WARNING: private cookies unavailable\nERROR: unable to write: [Errno 28] No space left on device: '/private/tmp/clip.part'", 'There is not enough disk space to finish the download.'],
-    ["ERROR: [youtube] dQw4w9WgXcQ: Requested format is not available. Use --list-formats for a list of available formats", 'The requested format is not available. Choose another quality or media mode.'],
-    ["ERROR: unable to open for writing: [Errno 13] Permission denied: '/private/tmp/clip.part'", 'Could not write the downloaded media. Check the download folder permissions and try again.'],
+    ["ERROR: [youtube] dQw4w9WgXcQ: Requested format is not available. Use --list-formats for a list of available formats", 'That quality is not available. Choose another quality or format.'],
+    ["ERROR: unable to open for writing: [Errno 13] Permission denied: '/private/tmp/clip.part'", 'Could not write the downloaded file. Check the download folder permissions and try again.'],
     ["WARNING: private cookies unavailable\nERROR: extractor failed for '/private/tmp/video unavailable.mp4'", 'Download failed.'],
     ['WARNING: private cookies unavailable\nERROR: unexpected extractor failure', 'Download failed.'],
     ['ERROR: Private video. Sign in if you have access.', 'This video is private or requires login. Only public videos are supported.'],
@@ -115,14 +115,14 @@ test('bug 5: yt-dlp stderr postprocess lines emit processing and preserve failur
   `);
   const result = await instance.download(youtube, 'best', 'postprocess', event => events.push(event));
   assert.equal(result.fileName, 'clip.mp4');
-  assert.deepEqual(events.filter(event => event.state === 'processing').map(event => event.message), ['Processing media…']);
+  assert.deepEqual(events.filter(event => event.state === 'processing').map(event => event.message), ['Converting…']);
   // An unterminated progress line must also be flushed without consuming ERRORs.
   const failed = worker(`process.stderr.write('ERROR: unable to write: No space left on device\\nQ|finished'); process.exitCode = 1;`);
   const failures = [];
   await assert.rejects(providerDownload(failed, {url: youtube, jobId: 'postprocess-failed', emit: event => failures.push(event)}), {message: 'There is not enough disk space to finish the download.'});
   assert.deepEqual(failures, [
     {jobId: 'postprocess-failed', state: 'downloading', percent: null, message: 'Starting download…'},
-    {jobId: 'postprocess-failed', state: 'processing', percent: null, message: 'Processing media…'},
+    {jobId: 'postprocess-failed', state: 'processing', percent: null, message: 'Converting…'},
     {jobId: 'postprocess-failed', state: 'failed', percent: null, message: 'There is not enough disk space to finish the download.'},
   ]);
   const logs = readdirSync(root).filter(name => name.startsWith('session-') && existsSync(path.join(root, name, 'clipdock.log'))).map(name => readFileSync(path.join(root, name, 'clipdock.log'), 'utf8')).join('\n');

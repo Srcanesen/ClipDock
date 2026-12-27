@@ -4,10 +4,11 @@
 import { closeSync, constants, fstatSync, fsyncSync, ftruncateSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, realpathSync, renameSync, rmSync, rmdirSync, unlinkSync, writeSync, type BigIntStats, type StatOptions } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { ManagedRoot, ManagedRootVerificationError } from './managed-root';
+import { SAFE_FS_ERROR_PREFIX } from './messages';
 
 type Code = 'root-changed' | 'outside' | 'symlink' | 'replaced' | 'exists' | 'not-regular' | 'not-directory';
 export class SafeFsError extends Error {
-  constructor(readonly code: Code, readonly directoryMissing = false) { super(`File safety check failed: ${code}.`); this.name = 'SafeFsError'; }
+  constructor(readonly code: Code, readonly directoryMissing = false) { super(`${SAFE_FS_ERROR_PREFIX} ${code}.`); this.name = 'SafeFsError'; }
 }
 const rootChanged = (error: unknown) => new SafeFsError('root-changed', error instanceof ManagedRootVerificationError && error.directoryMissing);
 type Identity = Readonly<{path: string; dev: bigint; ino: bigint; birth?: bigint}>;

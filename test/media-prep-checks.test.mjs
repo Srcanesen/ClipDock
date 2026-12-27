@@ -89,7 +89,7 @@ test('probe, profiles, collisions, rate selection, cancellation and target label
       ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file],
     ]);
     expect('media-prep probe spawn shell false', calls.map(({ options }) => options), [spawnOptions]);
-    expect('media-prep emits processing before probe', events[0], { jobId: 'prep-direct', state: 'processing', percent: 0, message: 'Preparing for Resolve…' });
+    expect('media-prep emits processing before probe', events[0], { jobId: 'prep-direct', state: 'processing', percent: 0, message: 'Converting for Resolve…' });
   }
 
   // Fast remux copies safe streams into MP4 with the official minimal progress argv.
@@ -169,7 +169,7 @@ test('probe, profiles, collisions, rate selection, cancellation and target label
   ]) {
     const { dir, file } = prepFile(`prep-validation-${label}`); const calls = [];
     const worker = prepWorker([closeWith(probeJson({ codec: 'vp9', container: 'other' })), ffmpegRun(), closeWith(outputProbe)], calls);
-    await rejected(`media-prep validation rejects ${label}`, worker.prepare({ jobId: `validation-${label}`, inputPath: file, allowedRoot: dir, profile: 'fast', emit: () => undefined }), 'Prepared media failed validation.');
+    await rejected(`media-prep validation rejects ${label}`, worker.prepare({ jobId: `validation-${label}`, inputPath: file, allowedRoot: dir, profile: 'fast', emit: () => undefined }), 'The converted file failed the safety check.');
     expect(`media-prep validation ${label} deletes partial output`, existsSync(path.join(dir, `prep-validation-${label}.resolve.mp4`)), false);
     expect(`media-prep validation ${label} retains input`, existsSync(file), true);
   }
@@ -189,12 +189,12 @@ test('probe, profiles, collisions, rate selection, cancellation and target label
   }
   {
     const rootDir = path.join(phase3Root, 'prep-containment'); mkdirSync(rootDir); const outside = path.join(phase3Root, 'outside-input.mp4'); writeFileSync(outside, 'outside'); const link = path.join(rootDir, 'link.mp4'); symlinkSync(outside, link); const calls = [];
-    await rejected('media-prep rejects symlink escape before spawn', prepWorker([], calls).prepare({ jobId: 'symlink-escape', inputPath: link, allowedRoot: rootDir, profile: 'fast', emit: () => undefined }), 'Media file failed the safety check.');
+    await rejected('media-prep rejects symlink escape before spawn', prepWorker([], calls).prepare({ jobId: 'symlink-escape', inputPath: link, allowedRoot: rootDir, profile: 'fast', emit: () => undefined }), 'The file failed the safety check.');
     expect('media-prep symlink escape never spawns or cleans outside', [calls.length, existsSync(outside)], [0, true]);
   }
   {
     const { dir, file } = prepFile('prep-oversized-probe'); const worker = prepWorker([closeWith('x'.repeat(2 * 1024 * 1024 + 1))], []);
-    await rejected('media-prep bounds ffprobe JSON', worker.prepare({ jobId: 'oversized-probe', inputPath: file, allowedRoot: dir, profile: 'fast', emit: () => undefined }), 'Media preparation failed: ffprobe output exceeded the 2 MB limit.');
+    await rejected('media-prep bounds ffprobe JSON', worker.prepare({ jobId: 'oversized-probe', inputPath: file, allowedRoot: dir, profile: 'fast', emit: () => undefined }), 'Conversion failed: The file details were too large to read.');
   }
   const ffprobeDiscoveryFixture = writeVersionFixture(path.join(phase3Root, 'ffprobe-version-fixture'), 'ffprobe');
   expect('ffprobe discovery accepts executable env path', discoverFfprobe(null, { CLIPDOCK_FFPROBE_PATH: ffprobeDiscoveryFixture, PATH: '' }, process.platform), ffprobeDiscoveryFixture);
@@ -213,7 +213,7 @@ test('probe, profiles, collisions, rate selection, cancellation and target label
     expect('media-prep cancel matching job true', worker.cancel('prep-unix') instanceof Promise, true);
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect('media-prep cancel Unix TERM then KILL', calls[0].child.kills, ['SIGTERM', 'SIGKILL']);
-    calls[0].child.emit('close', null); await rejected('media-prep Unix cancel controlled', pending, 'Media preparation cancelled.');
+    calls[0].child.emit('close', null); await rejected('media-prep Unix cancel controlled', pending, 'Conversion stopped.');
   }
   {
     const { dir, file } = prepFile('prep-cancel-win'); const calls = [], treeCalls = [];
@@ -223,14 +223,14 @@ test('probe, profiles, collisions, rate selection, cancellation and target label
     calls[0].child.pid = 4100;
     worker.cancel('prep-win');
     expect('media-prep cancel Windows process tree', treeCalls.map(({ binary, args, options }) => [binary, args, options]), [['taskkill', ['/PID', String(calls[0].child.pid), '/T', '/F'], { shell: false }]]);
-    calls[0].child.emit('close', null); await rejected('media-prep Windows cancel controlled', pending, 'Media preparation cancelled.');
+    calls[0].child.emit('close', null); await rejected('media-prep Windows cancel controlled', pending, 'Conversion stopped.');
   }
   {
     const { dir, file } = prepFile('prep-dispose'); const calls = [];
     const worker = prepWorker([null], calls, { platform: 'darwin' });
     const pending = worker.prepare({ jobId: 'prep-dispose', inputPath: file, allowedRoot: dir, profile: 'fast', emit: () => undefined });
     worker.dispose(); expect('media-prep dispose kills active child', calls[0].child.kills, ['SIGTERM']);
-    calls[0].child.emit('close', null); await rejected('media-prep dispose leaves no orphan', pending, 'Media preparation cancelled.');
+    calls[0].child.emit('close', null); await rejected('media-prep dispose leaves no orphan', pending, 'Conversion stopped.');
   }
 
   // Media preparation always reports Resolve as its target.
@@ -238,6 +238,6 @@ test('probe, profiles, collisions, rate selection, cancellation and target label
     const { dir, file } = prepFile('prep-target-default'); const calls = [], events = [];
     const worker = prepWorker([closeWith(probeJson()), closeWith(probeJson())], calls);
     await worker.prepare({ jobId: 'prep-target-default', inputPath: file, allowedRoot: dir, profile: 'fast', emit: (event) => events.push(event) });
-    expect('media-prep reports the Resolve label', events.map((event) => event.message), ['Preparing for Resolve…']);
+    expect('media-prep reports the Resolve label', events.map((event) => event.message), ['Converting for Resolve…']);
   }
 });

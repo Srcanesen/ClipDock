@@ -48,7 +48,7 @@ test('created files keep their identity across the exFAT placeholder-inode chang
 test('a volume whose file identity changes on write is refused at folder choice', t => {
   const dir = fixture(t);
   inodes(t, dir, info => info.size === 0n ? info.ino : info.ino + 1_000_000n);
-  assert.throws(() => ManagedRoot.prepare(path.join(dir, 'managed')), /Managed root failed the safety check/);
+  assert.throws(() => ManagedRoot.prepare(path.join(dir, 'managed')), /ClipDock can't safely use its download folder. Choose the folder again./);
 });
 
 test('a placeholder identity is not adopted across a replaced file', { skip: process.platform === 'win32' && 'macOS exFAT placeholder inode and replacement birth time' }, t => {

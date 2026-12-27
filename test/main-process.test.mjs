@@ -62,9 +62,9 @@ test('main IPC seam validates card/bin inputs and dispatches valid requests', as
   assert.equal(fixture.calls.resolve, 0);
 
   const invalidCard = await fixture.registered.get('import')(fixture.validEvent, 'missing', 'active');
-  assert.deepEqual(invalidCard, {ok: false, kind: 'invalid-card', message: 'No valid media card selected.'});
+  assert.deepEqual(invalidCard, {ok: false, kind: 'invalid-card', message: 'Select a clip first.'});
   const invalidBin = await fixture.registered.get('import')(fixture.validEvent, 'card-1', 'elsewhere');
-  assert.deepEqual(invalidBin, {ok: false, kind: 'bin-error', message: 'Invalid destination bin.'});
+  assert.deepEqual(invalidBin, {ok: false, kind: 'bin-error', message: 'Choose a valid destination bin.'});
   const imported = await fixture.registered.get('import')(fixture.validEvent, 'card-1', 'clipdock');
   assert.equal(imported.ok, true);
   assert.deepEqual(fixture.calls.import, [['/tmp/clipdock/clip.mp4', 'clipdock']]);
@@ -73,7 +73,7 @@ test('main IPC seam validates card/bin inputs and dispatches valid requests', as
 test('main IPC seam validates timeline placement and preserves card automation', async () => {
   const fixture = setup();
   const invalid = await fixture.registered.get('timeline')(fixture.validEvent, 'card-1', 'active', 'middle');
-  assert.deepEqual(invalid, {ok: false, kind: 'playhead-unsupported', message: 'Invalid timeline position.'});
+  assert.deepEqual(invalid, {ok: false, kind: 'playhead-unsupported', message: 'Choose where to add the clip on the timeline.'});
   assert.equal(fixture.calls.timeline.length, 0);
 
   const result = await fixture.registered.get('timeline')(fixture.validEvent, 'card-1', 'active', 'playhead');
@@ -449,7 +449,7 @@ test('ENG-10/SHL-9: real YouTube preflight cancellation prevents download and co
   let pending;
   try {
     pending = fixture.handlers.youtube(validEvent, 'https://youtu.be/dQw4w9WgXcQ', 'best', 'original', 'preflight', {mediaMode: 'video', audioFormat: 'm4a', subtitles: false, subtitleLanguage: 'en'});
-    const rejected = assert.rejects(pending, /cancelled/i);
+    const rejected = assert.rejects(pending, /stopped/i);
     assert.equal(fixture.handlers.cancel('preflight'), true);
     await rejected;
     assert.deepEqual(fixture.calls.downloads, []);
@@ -474,7 +474,7 @@ test('ENG-10/SHL-9: cancellation stays owned through finalization and cannot reg
   let pending;
   try {
     pending = handlers.youtube(validEvent, 'https://youtu.be/dQw4w9WgXcQ', 'best', 'original', 'finalizing', {mediaMode: 'video', audioFormat: 'm4a', subtitles: false, subtitleLanguage: 'en'});
-    const rejection = assert.rejects(pending, /cancelled/i);
+    const rejection = assert.rejects(pending, /stopped/i);
     await waiting;
     assert.equal(handlers.cancel('finalizing'), true);
     await handlers.shutdown(); await rejection;
@@ -498,7 +498,7 @@ test('Pexels authoritative metadata uses the download job cancellation scope', a
   const fixture = providerDownloadFixture(t, {pexels: {worker, emit: () => {}}});
   t.after(async () => {await worker.dispose(); rmSync(root, {recursive: true, force: true});});
   const pending = fixture.handlers.pexels(validEvent, {kind: 'video', id: 7}, 'video-file', 'original', 'preflight');
-  const rejection = assert.rejects(pending, {message: 'Download cancelled.'});
+  const rejection = assert.rejects(pending, {message: 'Download stopped.'});
   assert.equal(fixture.handlers.cancel('preflight'), true);
   await rejection;
   assert.equal(requests, 1);

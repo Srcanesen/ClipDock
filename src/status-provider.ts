@@ -48,7 +48,7 @@ function errorMessage(error: unknown): string {
 }
 
 const STATUS_TIMEOUT_MS = 10_000;
-const SHUTDOWN_MESSAGE = 'Resolve is shutting down; the bridge is no longer available.';
+const SHUTDOWN_MESSAGE = 'Resolve is shutting down; ClipDock is no longer connected.';
 
 function unavailable(message: string): StatusSnapshot {
   return buildStatus({initialized: false, initError: null, resolveAvailable: false, resolveError: message,
@@ -108,11 +108,11 @@ export function createStatusProvider(
       // Initialize once after success; retry later if Resolve was not ready yet.
       if (!initOk) initOk = (await call(() => workflowIntegration.Initialize(pluginId))) === true;
       if (!initOk) {
-        facts.initError = 'WorkflowIntegration.Initialize failed. Is the plugin installed for Resolve Studio?';
+        facts.initError = 'Could not connect to Resolve. Check that ClipDock is installed for Resolve Studio.';
         return facts;
       }
     } catch (error) {
-      facts.initError = `WorkflowIntegration.Initialize failed: ${errorMessage(error)}`;
+      facts.initError = `Could not connect to Resolve: ${errorMessage(error)}`;
       return facts;
     }
     facts.initialized = true;
@@ -122,11 +122,11 @@ export function createStatusProvider(
     try {
       resolve = await call(() => workflowIntegration.GetResolve());
     } catch (err) {
-      facts.resolveError = `GetResolve threw: ${errorMessage(err)}`;
+      facts.resolveError = `Could not reach Resolve: ${errorMessage(err)}`;
       return facts;
     }
     if (!resolve) {
-      facts.resolveError = 'GetResolve returned no Resolve object.';
+      facts.resolveError = 'Resolve did not respond. Keep Resolve open, then click Retry.';
       return facts;
     }
     facts.resolveAvailable = true;
@@ -152,7 +152,7 @@ export function createStatusProvider(
         }
       }
     } catch (err) {
-      facts.resolveError = `Resolve API call failed: ${errorMessage(err)}`;
+      facts.resolveError = `Resolve call failed: ${errorMessage(err)}`;
     }
 
     return facts;
@@ -172,7 +172,7 @@ export function createStatusProvider(
       if (statusInFlight === pending) { statusInFlight = null; finishCurrent = null; }
       resolve(status);
     };
-    const timer = setTimeout(() => finish(unavailable('Resolve status collection timed out. Keep Resolve open, then click Retry.')), STATUS_TIMEOUT_MS);
+    const timer = setTimeout(() => finish(unavailable('Resolve did not answer in time. Keep Resolve open, then click Retry.')), STATUS_TIMEOUT_MS);
     finishCurrent = finish;
     void getStatusFacts(controller.signal).then(facts => finish(buildStatus(facts)));
     return pending;

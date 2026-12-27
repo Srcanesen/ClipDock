@@ -1,5 +1,5 @@
 // Result cards: visible main action and Options, picture opens clip, card-local
-// settings with Custom/Use defaults, New clip defaults, selection bar values,
+// settings with Custom/Use New clip defaults, New clip defaults, selection bar values,
 // on-card Add failure with Try again, loading placeholders and keyboard order.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -135,7 +135,7 @@ test('Options opens card settings with a visible label on every field and applic
   assert.equal(options.hidden, true);
   action(row, 'options').click();
   assert.equal(options.hidden, false);
-  assert.deepEqual(visibleOptionLabels(row), ['Output format', 'Quality', 'Mode', 'After download', 'Target bin']);
+  assert.deepEqual(visibleOptionLabels(row), ['Output format', 'Quality', 'Download as', 'After download', 'Target bin']);
   for (const entry of optionFields(row)) {
     assert.ok(entry.label.length > 0, 'visible label present');
     assert.ok(entry.control, 'select is a child of the labelled field');
@@ -143,7 +143,7 @@ test('Options opens card settings with a visible label on every field and applic
   assert.equal(optionFields(row).some((entry) => entry.label === 'Audio format'), false, 'audio format is hidden until audio mode');
   const mode = field(row, 'mediaMode');
   mode.value = 'audio'; fire(mode, 'change');
-  assert.deepEqual(visibleOptionLabels(row), ['Mode', 'Audio format', 'After download', 'Target bin']);
+  assert.deepEqual(visibleOptionLabels(row), ['Download as', 'Audio format', 'After download', 'Target bin']);
   assert.equal(field(row, 'audioFormat').disabled, false);
   assert.equal(field(row, 'profile').parentElement.hidden, true);
   assert.equal(field(row, 'quality').parentElement.hidden, true);
@@ -210,7 +210,7 @@ test('a card with its own settings shows Custom and can go back to New clip defa
   assert.equal(head.hidden, false);
   assert.equal(field(row, 'options-state').textContent, 'Custom');
   const reset = action(row, 'reset-options');
-  assert.equal(reset.textContent, 'Use defaults');
+  assert.equal(reset.textContent, 'Use New clip defaults');
   assert.equal(h.test.cardOutputOverrides(key).profile, 'editing');
 
   const intent = field(row, 'intent');
@@ -218,7 +218,7 @@ test('a card with its own settings shows Custom and can go back to New clip defa
   assert.equal(main.textContent, '+ Add to timeline');
 
   reset.click();
-  assert.equal(h.activeElement, action(row, 'options'), 'Use defaults returns focus to the card Options button');
+  assert.equal(h.activeElement, action(row, 'options'), 'Use New clip defaults returns focus to the card Options button');
   assert.equal(row.dataset.override, 'false');
   assert.equal(field(row, 'output-source').textContent, 'Default');
   assert.equal(head.hidden, true);
@@ -306,7 +306,7 @@ test('selection bar shows count, effective values, clear and one main action; se
 
   action(rowA, 'options').click();
   const profile = field(rowA, 'profile'); profile.value = 'editing'; fire(profile, 'change');
-  assert.equal(h.elements.get('selection-status').textContent, 'Using custom settings (Edit-ready · Best available · Add to Media Pool / Original · Best available · Add to Media Pool)');
+  assert.equal(h.elements.get('selection-status').textContent, 'Using Custom (Edit-ready · Best available · Add to Media Pool / Original · Best available · Add to Media Pool)');
   assert.equal(h.elements.get('enqueue-selected-btn').textContent, 'Add 2 to Media Pool');
 
   h.elements.get('clear-selection-btn').click();

@@ -9,6 +9,7 @@ import { ProviderJobCancelledError, ProviderJobRejectedError } from './provider-
 import type { createMediaPrep } from './media-prep';
 import type { TimelineAutomation } from './transfer';
 import type { HistoryDeleteResult, MediaProfile } from './shared';
+import { HISTORY_DELETE_FILE_WARNING, HISTORY_FILE_DELETED_MESSAGE } from './messages';
 
 export type Card = Readonly<{ path: string; profile?: string; automation?: TimelineAutomation; historyId?: string; trustedRoot?: ManagedRoot; passive?: boolean; subtitlePath?: string; ownerPath?: string; ownedMedia?: OwnedFile; ownedSubtitle?: OwnedFile }>;
 
@@ -54,7 +55,7 @@ export class DownloadLedger {
     this.operation = services.operation ?? (work => work());
     this.conversions = createHistoryPreparationHandlers({
       history, pendingArtifacts: services.pending,
-      prepareMedia: services.prepareMedia ?? (() => Promise.reject(new Error('Media preparation is unavailable.'))),
+      prepareMedia: services.prepareMedia ?? (() => Promise.reject(new Error('Conversion is not available.'))),
       cancelMediaPreparation: services.cancelMediaPreparation ?? (() => null),
       protectedPaths: () => this.protectedPaths(),
       replaced: (id, preparedId) => { this.bindHistory(id, preparedId); },
@@ -256,21 +257,21 @@ export class DownloadLedger {
   }
   deleteCard(cardId: unknown): { deleted: boolean; message: string } {
     const card = this.resolve(cardId);
-    if (typeof cardId !== 'string' || !card) return { deleted: false, message: 'File was not deleted safely because its ClipDock history record is unavailable. It remains in the queue.' };
+    if (typeof cardId !== 'string' || !card) return { deleted: false, message: "File wasn't deleted because its History entry is missing. It is still in Downloads." };
     try {
       const recorded = !card.ownerPath && card.historyId && this.history.get(card.historyId);
       const protectedPaths = this.protectedPaths(cardId, card.historyId ? this.historyCards.get(card.historyId) : undefined);
       const result = recorded && card.historyId
         ? this.history.delete(card.historyId, protectedPaths, (this.mediaPathsInUse?.() ?? this.mediaInUse()), true)
         : this.history.deleteUnrecorded(card.path, card.trustedRoot, protectedPaths, { media: card.ownedMedia ?? null, subtitle: card.ownedSubtitle ?? null }, (this.mediaPathsInUse?.() ?? this.mediaInUse()), card.subtitlePath);
-      if (!result.deleted) return { deleted: false, message: result.warning ?? 'File was not deleted safely. It remains in the queue; retry after other references or active work are gone.' };
+      if (!result.deleted) return { deleted: false, message: result.warning ?? "File wasn't deleted safely. It is still in Downloads. Try again after other uses or active work finish." };
       this.cards.delete(cardId);
       if (card.historyId && !card.ownerPath) this.unbind(card.historyId);
       for (const [id, companion] of this.cards) if (companion.ownerPath === card.path) this.cards.delete(id);
       this.sessionSubtitles.delete(card.path);
-      return { deleted: true, message: [result.historyWriteFailed ? 'File deleted, but download history could not be updated.' : 'File deleted.', result.warning].filter(Boolean).join(' ') };
+      return { deleted: true, message: [result.historyWriteFailed ? HISTORY_DELETE_FILE_WARNING : HISTORY_FILE_DELETED_MESSAGE, result.warning].filter(Boolean).join(' ') };
     } catch (error) {
-      return { deleted: false, message: error instanceof Error ? error.message : 'File was not deleted safely. It remains in the queue.' };
+      return { deleted: false, message: error instanceof Error ? error.message : "File wasn't deleted safely. It is still in Downloads." };
     }
   }
 }
@@ -336,11 +337,11 @@ export function createHistoryPreparationHandlers(deps: {
   async function retryPreparation(id: unknown, emit: (event: { id: string; percent: number | null }) => void = () => undefined): Promise<{ cancelled: true } | { cancelled: false; profile: Exclude<MediaProfile, 'original'>; originalKept?: true }> {
     if (!validId(id)) throw new Error('Invalid history record ID.');
     if (shuttingDown) throw new ProviderJobRejectedError('disposed', 'History conversion is shut down.');
-    if (active.has(id)) throw new ProviderJobRejectedError('busy', 'Conversion is already running for this item.');
+    if (active.has(id)) throw new ProviderJobRejectedError('busy', 'A conversion is already running for this clip.');
     const record = deps.history.get(id);
-    if (!record?.preparationFailed) throw new Error('This item has no failed conversion to retry.');
+    if (!record?.preparationFailed) throw new Error('This clip has no failed conversion to retry.');
     const hit = deps.history.resolve(id);
-    if (!hit?.trustedRoot) throw new Error('Retry conversion requires an existing managed file.');
+    if (!hit?.trustedRoot) throw new Error('Convert again needs a saved file.');
     const root = hit.trustedRoot;
     const source = captureFile(AnchoredDir.capture(root.verify(), root), hit.path);
     const release = deps.history.holdPreparation(id);
@@ -363,7 +364,7 @@ export function createHistoryPreparationHandlers(deps: {
         if (!committed) throw error;
         next = { ...committed, ...(committed.id !== id ? { originalKept: true as const } : {}) };
       }
-      if (!next) throw new Error('History item could not be updated.');
+      if (!next) throw new Error('The History entry could not be updated.');
       const converted = output; output = undefined;
       try { deps.replaced(id, next.id); } catch {}
       if (converted && !next.originalKept) { try { removeOwned(source); } catch {} }

@@ -139,14 +139,14 @@ test('More options starts closed without chapters, opens automatically with chap
   const more = h.elements.get('more-options');
   const summary = h.elements.get('more-options-summary');
   assert.equal(more.open, false);
-  assert.equal(summary.textContent, 'Chapters (0) · Subtitles off · Active bin');
+  assert.equal(summary.textContent, 'Subtitles off · Active bin');
 
   // User opens More options and activates subtitles + ClipDock bin
   more.open = true;
   change(h, 'youtube-subtitles', true);
   change(h, 'youtube-subtitle-language', 'tr');
   change(h, 'youtube-target-bin', 'clipdock');
-  assert.equal(summary.textContent, 'Chapters (0) · Subtitles: Turkish · ClipDock bin');
+  assert.equal(summary.textContent, 'Subtitles: Turkish · ClipDock bin');
   assert.equal(more.open, true, 'stays open after toggling controls on same clip');
 
   // Edit quality / trim on same clip -> keeps More options open
@@ -348,7 +348,7 @@ test('Preview failure shows preview-note visibly and effective-output-summary di
   const eff = h.elements.get('effective-output-summary');
   assert.equal(eff.classList.contains('hidden'), false);
   assert.equal(eff.classList.contains('sr-only'), false);
-  assert.match(eff.textContent, /1 item override/);
+  assert.match(eff.textContent, /Changed for this clip/);
 });
 
 async function openClipForSuccess(loadedId, ...extraChapters) {
@@ -623,7 +623,7 @@ test('1. A failed job then Retry in Downloads shows the running job with progres
   await h.flush();
   h.downloads.at(-1).reject(new Error('network unavailable.'));
   await h.flush();
-  assert.equal(footerStatus(h), 'Failed: network unavailable.');
+  assert.equal(footerStatus(h), 'Download failed: network unavailable. Click Retry, or Remove from list.');
   const retry = queueRetryButton(h);
   assert.ok(retry, 'failed row has a Retry button');
   retry.click();
@@ -641,7 +641,7 @@ test('2. A failed job then Add to Media Pool again shows the running job', async
   await h.flush();
   h.downloads.at(-1).reject(new Error('network unavailable.'));
   await h.flush();
-  assert.equal(footerStatus(h), 'Failed: network unavailable.');
+  assert.equal(footerStatus(h), 'Download failed: network unavailable. Click Retry, or Remove from list.');
   h.elements.get('download-youtube-btn').click();
   await h.flush();
   assert.equal(h.downloads.length, 2);
@@ -686,7 +686,7 @@ test('4. A preview failure clears when Try again plays the preview', async () =>
   h.elements.get('search-problems-action').click();
   await h.flush();
   assert.equal(opens, 2);
-  assert.equal(footerStatus(h), 'Choose a quality and download.');
+  assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
 });
 
 test('5. Putting an edited Pinterest or Social link back removes “Press Load to use this link.”', async () => {
@@ -703,13 +703,13 @@ test('5. Putting an edited Pinterest or Social link back removes “Press Load t
   fire(pinInput, 'input');
   pinterest.elements.get('load-pinterest-btn').click();
   await pinterest.flush();
-  assert.equal(footerStatus(pinterest), 'Pin loaded. Choose an output intent and download.');
+  assert.equal(footerStatus(pinterest), 'Check the options, then click Add to Media Pool.');
   pinInput.value = `${pin}x`;
   fire(pinInput, 'input');
   assert.equal(footerStatus(pinterest), 'Press Load to use this link.');
   pinInput.value = pin;
   fire(pinInput, 'input');
-  assert.equal(footerStatus(pinterest), 'Pin loaded. Choose an output intent and download.');
+  assert.equal(footerStatus(pinterest), 'Check the options, then click Add to Media Pool.');
 
   const social = createHarness();
   const reel = 'https://www.instagram.com/reel/abc123/';
@@ -724,13 +724,13 @@ test('5. Putting an edited Pinterest or Social link back removes “Press Load t
   fire(socialInput, 'input');
   social.elements.get('load-social-btn').click();
   await social.flush();
-  assert.equal(footerStatus(social), 'Detected Instagram. Choose a quality and download.');
+  assert.equal(footerStatus(social), 'Choose a quality, then click Add to Media Pool.');
   socialInput.value = `${reel}x`;
   fire(socialInput, 'input');
   assert.equal(footerStatus(social), 'Press Load to use this link.');
   socialInput.value = reel;
   fire(socialInput, 'input');
-  assert.equal(footerStatus(social), 'Detected Instagram. Choose a quality and download.');
+  assert.equal(footerStatus(social), 'Choose a quality, then click Add to Media Pool.');
 });
 
 test('6. A finished job’s old message does not return after a newer job ends', async () => {
@@ -739,7 +739,7 @@ test('6. A finished job’s old message does not return after a newer job ends',
   await h.flush();
   h.downloads.at(-1).reject(new Error('first job failed.'));
   await h.flush();
-  assert.equal(footerStatus(h), 'Failed: first job failed.');
+  assert.equal(footerStatus(h), 'Download failed: first job failed. Click Retry, or Remove from list.');
   const retry = queueRetryButton(h);
   assert.ok(retry);
   retry.click();
@@ -747,7 +747,7 @@ test('6. A finished job’s old message does not return after a newer job ends',
   assert.equal(footerStatus(h), 'Downloading…');
   h.downloads.at(-1).resolve({ cardId: 'card-2', fileName: 'Clip.mp4' });
   await h.flush();
-  assert.equal(footerStatus(h), 'Choose a quality and download.');
+  assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
 });
 
 test('7. A re-added or retried job waiting behind another clip shows Queued, not its old failure', async () => {
@@ -762,7 +762,7 @@ test('7. A re-added or retried job waiting behind another clip shows Queued, not
     h.downloads[0].reject(new Error('network unavailable.'));
     await h.flush();
     assert.equal(h.downloads.length, 2, `${action}: B now downloads`);
-    assert.equal(footerStatus(h), 'Failed: network unavailable.');
+    assert.equal(footerStatus(h), 'Download failed: network unavailable. Click Retry, or Remove from list.');
     if (action === 'Add again') {
       h.elements.get('download-youtube-btn').click();
       await h.flush();
@@ -774,7 +774,7 @@ test('7. A re-added or retried job waiting behind another clip shows Queued, not
       h.elements.get('surface-nav-search').click();
       await h.flush();
     }
-    assert.equal(footerStatus(h), 'Queued.', `${action}: waiting job is the current news`);
+    assert.equal(footerStatus(h), 'Waiting.', `${action}: waiting job is the current news`);
     h.downloads[1].resolve({ cardId: 'card-b', fileName: 'B.mp4' });
     await h.flush();
     assert.equal(footerStatus(h), 'Downloading…', `${action}: waiting job starts`);
@@ -791,20 +791,20 @@ test('8. Putting a YouTube link back clears Press Search and Add shows the runni
   fire(input, 'input');
   fire(h.elements.get('youtube-search-form'), 'submit');
   await h.flush();
-  assert.equal(footerStatus(h), 'Choose a quality and download.');
+  assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
   input.value = linkB;
   fire(input, 'input');
   assert.equal(footerStatus(h), 'Press Search to use this link.');
   input.value = linkA;
   fire(input, 'input');
-  assert.equal(footerStatus(h), 'Choose a quality and download.');
+  assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
   h.elements.get('download-youtube-btn').click();
   await h.flush();
   assert.equal(h.downloads.length, 1);
   assert.equal(footerStatus(h), 'Downloading…');
 });
 
-test('9. Already in downloads. ends when the duplicate row is cleared from Downloads', async () => {
+test('9. This clip is already in Downloads. ends when the duplicate row is cleared from Downloads', async () => {
   const { h } = await openYoutubeJobClip();
   h.elements.get('download-youtube-btn').click();
   await h.flush();
@@ -814,20 +814,20 @@ test('9. Already in downloads. ends when the duplicate row is cleared from Downl
   await h.flush();
   h.elements.get('surface-nav-search').click();
   await h.flush();
-  assert.equal(footerStatus(h), 'Choose a quality and download.');
+  assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
   h.elements.get('download-youtube-btn').click();
   await h.flush();
   assert.equal(h.test.queue().length, 1);
-  assert.equal(footerStatus(h), 'Already in downloads.');
+  assert.equal(footerStatus(h), 'This clip is already in Downloads.');
   h.elements.get('surface-nav-queue').click();
   await h.flush();
   h.elements.get('clear-finished-btn').click();
   await h.flush();
   assert.equal(h.test.queue().length, 0);
-  assert.notEqual(footerStatus(h), 'Already in downloads.');
+  assert.notEqual(footerStatus(h), 'This clip is already in Downloads.');
   h.elements.get('surface-nav-search').click();
   await h.flush();
-  assert.equal(footerStatus(h), 'Choose a quality and download.');
+  assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
 });
 
 test('Every bottom-message store row has an end (table-driven)', async () => {
@@ -835,7 +835,7 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
     ['0 initial prompt', async () => {
       const h = createHarness();
       await h.fireReady();
-      assert.equal(footerStatus(h), 'Select a video to inspect.');
+      assert.equal(footerStatus(h), 'Select a clip to see its details.');
     }],
     ['1 search-transition prompt', async () => {
       const h = createHarness();
@@ -844,10 +844,10 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       change(h, 'youtube-search-input', 'shots', 'input');
       fire(h.elements.get('youtube-search-form'), 'submit');
       await h.flush();
-      assert.equal(footerStatus(h), 'Select a video to inspect.');
+      assert.equal(footerStatus(h), 'Select a clip to see its details.');
       find(h.elements.get('youtube-search-results').children[0], (el) => el.classList?.contains?.('youtube-details')).click();
       await h.flush();
-      assert.equal(footerStatus(h), 'Choose a quality and download.');
+      assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
     }],
     ['2 metadata-start loading prompt', async () => {
       const h = createHarness();
@@ -857,9 +857,9 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       fire(h.elements.get('youtube-search-form'), 'submit');
       await h.flush();
       find(h.elements.get('youtube-search-results').children[0], (el) => el.classList?.contains?.('youtube-details')).click();
-      assert.equal(footerStatus(h), 'Loading video…');
+      assert.equal(footerStatus(h), 'Loading the clip…');
       await h.flush();
-      assert.equal(footerStatus(h), 'Choose a quality and download.');
+      assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
     }],
     ['3 metadata-loaded YouTube prompt', async () => {
       const h = createHarness();
@@ -870,12 +870,12 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       await h.flush();
       find(h.elements.get('youtube-search-results').children[0], (el) => el.classList?.contains?.('youtube-details')).click();
       await h.flush();
-      assert.equal(footerStatus(h), 'Choose a quality and download.');
+      assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
       h.api.searchYoutube = () => new Promise(() => {});
       change(h, 'youtube-search-input', 'other', 'input');
       fire(h.elements.get('youtube-search-form'), 'submit');
       await h.flush();
-      assert.equal(footerStatus(h), 'Select a video to inspect.');
+      assert.equal(footerStatus(h), 'Select a clip to see its details.');
     }],
     ['4 metadata-loaded Social prompt', async () => {
       const h = createHarness();
@@ -886,7 +886,7 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       input.value = 'https://www.instagram.com/reel/abc123/'; fire(input, 'input');
       h.elements.get('load-social-btn').click();
       await h.flush();
-      assert.equal(footerStatus(h), 'Detected Instagram. Choose a quality and download.');
+      assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
     }],
     ['5 metadata-loaded Pinterest prompt', async () => {
       const h = createHarness();
@@ -898,7 +898,7 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       input.value = source; fire(input, 'input');
       h.elements.get('load-pinterest-btn').click();
       await h.flush();
-      assert.equal(footerStatus(h), 'Pin loaded. Choose an output intent and download.');
+      assert.equal(footerStatus(h), 'Check the options, then click Add to Media Pool.');
     }],
     ['6 metadata-loaded stock prompt', async () => {
       const h = createHarness();
@@ -915,7 +915,7 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       const row = h.elements.get('youtube-search-results').children[0];
       find(row, (el) => el.dataset?.cardAction === 'advanced').click();
       await h.flush();
-      assert.equal(footerStatus(h), 'Choose a source size and download.');
+      assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
     }],
     ['7 metadata-failed empty prompt', async () => {
       const h = createHarness();
@@ -942,7 +942,7 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       find(row, (el) => el.dataset?.cardAction === 'enqueue').click();
       await h.flush();
       assert.equal(h.elements.get('search-problems-reason').textContent, 'metadata refused');
-      assert.equal(footerStatus(h), 'Select a video to inspect.');
+      assert.equal(footerStatus(h), 'Select a clip to see its details.');
     }],
     ['9 onLinkInput YouTube Press Load is derived and ends on restore', async () => {
       const h = createHarness();
@@ -956,7 +956,7 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       field.listeners.input();
       field.value = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
       field.listeners.input();
-      assert.equal(footerStatus(h), 'Choose a quality and download.');
+      assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
     }],
     ['10 multi job notice ends when a new job runs', async () => {
       const { h, calls } = await startCarousel();
@@ -975,7 +975,7 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       await h.flush();
       h.downloads[0].reject(new Error('network unavailable.'));
       await h.flush();
-      assert.equal(footerStatus(h), 'Failed: network unavailable.');
+      assert.equal(footerStatus(h), 'Download failed: network unavailable. Click Retry, or Remove from list.');
       h.elements.get('download-youtube-btn').click();
       await h.flush();
       assert.equal(footerStatus(h), 'Downloading…');
@@ -986,10 +986,10 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       await waiting.h.flush();
       waiting.h.downloads[0].reject(new Error('network unavailable.'));
       await waiting.h.flush();
-      assert.equal(footerStatus(waiting.h), 'Failed: network unavailable.');
+      assert.equal(footerStatus(waiting.h), 'Download failed: network unavailable. Click Retry, or Remove from list.');
       waiting.h.elements.get('download-youtube-btn').click();
       await waiting.h.flush();
-      assert.equal(footerStatus(waiting.h), 'Queued.');
+      assert.equal(footerStatus(waiting.h), 'Waiting.');
     }],
     ['12 success state ends on settings change', async () => {
       const { h } = await openClipForSuccess();
@@ -1020,7 +1020,7 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       opened = true;
       h.elements.get('search-problems-action').click();
       await h.flush();
-      assert.equal(footerStatus(h), 'Choose a quality and download.');
+      assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
     }],
     ['14 repeat duplicate notice ends when its duplicate row is cleared', async () => {
       const { h } = await openYoutubeJobClip();
@@ -1040,12 +1040,12 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       await h.flush();
       h.elements.get('surface-nav-search').click();
       await h.flush();
-      assert.equal(footerStatus(h), 'Already in downloads.');
+      assert.equal(footerStatus(h), 'This clip is already in Downloads.');
       h.elements.get('surface-nav-queue').click();
       await h.flush();
       h.elements.get('clear-finished-btn').click();
       await h.flush();
-      assert.notEqual(footerStatus(h), 'Already in downloads.');
+      assert.notEqual(footerStatus(h), 'This clip is already in Downloads.');
     }],
     ['15 enqueue Press Load for an edited YouTube link ends on restore', async () => {
       const h = createHarness();
@@ -1062,7 +1062,7 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       assert.equal(h.downloads.length, 0);
       assert.equal(footerStatus(h), 'Press Search to use this link.');
       input.value = linkA; fire(input, 'input');
-      assert.equal(footerStatus(h), 'Choose a quality and download.');
+      assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
     }],
     ['16 enqueue duplicate notice ends when its duplicate row is cleared', async () => {
       const { h } = await openYoutubeJobClip();
@@ -1076,12 +1076,12 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       await h.flush();
       h.elements.get('download-youtube-btn').click();
       await h.flush();
-      assert.equal(footerStatus(h), 'Already in downloads.');
+      assert.equal(footerStatus(h), 'This clip is already in Downloads.');
       h.elements.get('surface-nav-queue').click();
       await h.flush();
       h.elements.get('clear-finished-btn').click();
       await h.flush();
-      assert.notEqual(footerStatus(h), 'Already in downloads.');
+      assert.notEqual(footerStatus(h), 'This clip is already in Downloads.');
     }],
     ['17 enqueue refusal notice ends when settings are corrected', async () => {
       const { h } = await openYoutubeJobClip();
@@ -1089,7 +1089,7 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       change(h, 'range-out', '0:10');
       h.elements.get('download-youtube-btn').click();
       await h.flush();
-      assert.equal(footerStatus(h), 'In/Out must be a valid range within the source duration.');
+      assert.equal(footerStatus(h), 'In and Out must be within the clip, with In before Out.');
       change(h, 'range-out', '0:30');
       await h.flush();
       assert.match(footerStatus(h), /^Trimmed 0:20–0:30/);
@@ -1106,7 +1106,7 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       input.value = linkB; fire(input, 'input');
       assert.equal(footerStatus(h), 'Press Search to use this link.');
       input.value = linkA; fire(input, 'input');
-      assert.equal(footerStatus(h), 'Choose a quality and download.');
+      assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
       h.elements.get('download-youtube-btn').click();
       await h.flush();
       assert.equal(footerStatus(h), 'Downloading…');
@@ -1124,7 +1124,7 @@ test('Every bottom-message store row has an end (table-driven)', async () => {
       input.value = `${pin}x`; fire(input, 'input');
       assert.equal(footerStatus(h), 'Press Load to use this link.');
       input.value = pin; fire(input, 'input');
-      assert.equal(footerStatus(h), 'Pin loaded. Choose an output intent and download.');
+      assert.equal(footerStatus(h), 'Check the options, then click Add to Media Pool.');
     }],
   ];
   const failures = [];
@@ -1168,19 +1168,19 @@ test('10. A card-add success for another clip does not stay in the open clip pan
   assert.equal(h.downloads.length, 1, 'B is downloading');
   find(h.elements.get('youtube-search-results').children[0], (el) => el.classList?.contains?.('youtube-details')).click();
   await h.flush();
-  assert.equal(footerStatus(h), 'Choose a quality and download.');
+  assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
   find(h.elements.get('youtube-search-results').children[2], (el) => el.dataset?.cardAction === 'enqueue').click();
   await settleTurns(h);
   assert.equal(h.downloads.length, 1, 'C is waiting behind B');
   assert.equal(h.elements.get('search-message-text').textContent, CARD_ADD_BEHIND_ACTIVE);
-  assert.equal(footerStatus(h), 'Choose a quality and download.');
+  assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
   h.downloads[0].resolve({ cardId: 'b-card', fileName: 'B.mp4' });
   await settleTurns(h);
   assert.equal(h.downloads.length, 2, 'C starts after B');
-  assert.equal(footerStatus(h), 'Choose a quality and download.');
+  assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
   h.downloads[1].resolve({ cardId: 'c-card', fileName: 'C.mp4' });
   await settleTurns(h);
-  assert.equal(footerStatus(h), 'Choose a quality and download.');
+  assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
 });
 
 test('11. Removing the waiting card-added clip from Downloads clears the open clip panel text', async () => {
@@ -1195,15 +1195,15 @@ test('11. Removing the waiting card-added clip from Downloads clears the open cl
   assert.equal(h.elements.get('search-message-text').textContent, CARD_ADD_BEHIND_ACTIVE);
   h.elements.get('surface-nav-queue').click();
   await h.flush();
-  const remove = find(h.elements.get('youtube-download-queue'), (el) => el.tagName === 'BUTTON' && el.textContent === 'Remove from queue');
-  assert.ok(remove, 'waiting clip has Remove from queue');
+  const remove = find(h.elements.get('youtube-download-queue'), (el) => el.tagName === 'BUTTON' && el.textContent === 'Remove from list');
+  assert.ok(remove, 'waiting clip has Remove from list');
   remove.click();
   await h.flush();
   assert.equal(h.test.queue().length, 1);
-  assert.equal(footerStatus(h), 'Choose a quality and download.');
+  assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
   h.downloads[0].resolve({ cardId: 'b-card', fileName: 'B.mp4' });
   await settleTurns(h);
-  assert.equal(footerStatus(h), 'Choose a quality and download.');
+  assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
 });
 
 test('12. A refused trim is dropped when a later card add succeeds', async () => {
@@ -1215,11 +1215,11 @@ test('12. A refused trim is dropped when a later card add succeeds', async () =>
   change(h, 'range-out', '0:10');
   h.elements.get('download-youtube-btn').click();
   await h.flush();
-  assert.equal(footerStatus(h), 'In/Out must be a valid range within the source duration.');
+  assert.equal(footerStatus(h), 'In and Out must be within the clip, with In before Out.');
   find(h.elements.get('youtube-search-results').children[1], (el) => el.dataset?.cardAction === 'enqueue').click();
   await settleTurns(h);
   assert.equal(h.elements.get('search-message-text').textContent, 'Added 1 clip to Downloads.');
-  assert.equal(footerStatus(h), 'Choose a quality and download.');
+  assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
 });
 
 test('13. A card error with another clip open shows in Problems, not in the open clip panel', async () => {
@@ -1232,7 +1232,7 @@ test('13. A card error with another clip open shows in Problems, not in the open
   await settleTurns(h);
   assert.equal(h.elements.get('search-problems').classList.contains('hidden'), false);
   assert.equal(h.elements.get('search-problems-reason').textContent, 'B unavailable.');
-  assert.equal(footerStatus(h), 'Choose a quality and download.');
+  assert.equal(footerStatus(h), 'Choose a quality, then click Add to Media Pool.');
 });
 
 test('14. A card add for the open clip shows its own Queued and Downloading state', async () => {
@@ -1246,7 +1246,7 @@ test('14. A card add for the open clip shows its own Queued and Downloading stat
   find(h.elements.get('youtube-search-results').children[0], (el) => el.dataset?.cardAction === 'enqueue').click();
   await settleTurns(h);
   assert.equal(h.elements.get('search-message-text').textContent, CARD_ADD_BEHIND_ACTIVE);
-  assert.equal(footerStatus(h), 'Queued.');
+  assert.equal(footerStatus(h), 'Waiting.');
   h.downloads[0].resolve({ cardId: 'b-card', fileName: 'B.mp4' });
   await settleTurns(h);
   assert.equal(h.downloads.length, 2);

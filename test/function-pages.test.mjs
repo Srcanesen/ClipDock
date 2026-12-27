@@ -266,12 +266,12 @@ test('batch enqueue snapshots selection, disables mutation, clears accepted entr
   await run; await h.flush();
   assert.deepEqual(Array.from(h.test.queue(), (item) => item.videoId), ['aaaaaaaaaaa'], 'newly staged work cannot leak into the in-flight snapshot');
   assert.deepEqual(Array.from(h.test.staged(), (entry) => entry.key).sort(), ['youtube:bbbbbbbbbbb', 'youtube:new']);
-  assert.match(h.elements.get('selection-status').textContent, /retained for retry/);
+  assert.match(h.elements.get('selection-status').textContent, /kept selected for retry/);
   assert.equal(h.elements.get('selection-toolbar').getAttribute('aria-busy'), 'false');
 });
 
 test('redesign retains Search splitter keyboard/pointer behavior and truthful pin state', async () => {
-  // Lab layout: one seam between the contact sheet and the clip detail. Its value is
+  // Lab layout: one seam between the contact sheet and the clip panel. Its value is
   // the detail width; moving the seam left (ArrowLeft or a leftward drag) grows it.
   const h = createHarness(); await h.fireReady();
   const splitter = h.elements.get('workspace-splitter');
@@ -311,7 +311,7 @@ test('production markup exposes one fixed function shell with no duplicate IDs',
   assert.match(html, /id="settings-panel"[^>]*class="surface-page surface-page-settings hidden"/);
   // User decision: top-right queue chip removed as redundant with left sidebar Queue nav.
   assert.doesNotMatch(html, /id="global-queue-status"/);
-  assert.match(html, /id="common-intent"[^>]*>[\s\S]*?Download only[\s\S]*?Add to Media Pool[\s\S]*?Timeline end[\s\S]*?At playhead/);
+  assert.match(html, /id="common-intent"[^>]*>[\s\S]*?Download only[\s\S]*?Add to Media Pool[\s\S]*?Add at end of timeline[\s\S]*?Add at playhead/);
   assert.match(html, /id="youtube-intent"/);
   assert.doesNotMatch(html, /downloads-splitter|downloads-toggle/);
 });
@@ -357,7 +357,7 @@ test('inline result cards keep per-card options/disclosure across rerenders and 
   assert.equal(options.getAttribute('aria-hidden'), 'true');
   assert.ok(options.className.includes(' hidden'));
   const advanced = findDescendant(rowA, (el) => el.dataset?.cardAction === 'advanced');
-  assert.equal(advanced.getAttribute('aria-label'), 'Open advanced options for A');
+  assert.equal(advanced.getAttribute('aria-label'), 'Open clip panel for A');
 
   // The disclosure opens per card and toggles the native hidden/aria state.
   const toggle = findDescendant(rowA, (el) => el.dataset?.cardAction === 'options');
@@ -528,7 +528,7 @@ test('inline card overrides flow into the legacy detail Inspector and sync back 
   assert.equal(h.elements.get('workspace').classList.contains('inspector-open'), true);
   assert.equal(h.elements.get('inspector-pane').getAttribute('aria-hidden'), 'false');
   assert.equal(h.elements.get('youtube-profile').value, 'editing', 'detail Inspector mirrors the inline card override');
-  assert.match(h.elements.get('effective-output-summary').textContent, /1 item override/);
+  assert.match(h.elements.get('effective-output-summary').textContent, /Changed for this clip/);
 
   // A detail edit commits back through the same card-local state (no loss on Back).
   h.elements.get('youtube-profile').value = 'fast';

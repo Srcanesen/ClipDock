@@ -25,7 +25,7 @@ for (const operation of ['search', 'load']) {
     // switches and request retries must not attach to its aborted coalescing slot.
     const retried = await start().then(result => operation === 'search' ? result.results[0].id : result.id, error => error.message);
     assert.equal(retried, 7, 'the fresh request must not inherit an earlier cancellation');
-    assert.equal(await first, 'Pexels request cancelled.');
+    assert.equal(await first, 'Pexels request stopped.');
     assert.equal(calls, 2, 'the retry must issue a fresh API request');
   });
 }

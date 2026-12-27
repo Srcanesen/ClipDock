@@ -174,7 +174,7 @@ test('Pexels cancellation removes partial output', async () => {
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(client.isDownloading(), true);
     assert.equal(client.cancel('job-cancel') instanceof Promise, true);
-    await assert.rejects(pending, /Download cancelled/);
+    await assert.rejects(pending, /Download stopped/);
     assert.equal(client.isDownloading(), false);
     assert.equal(readdirSync(directory).some(name => name.endsWith('.part')), false);
     assert.equal(readdirSync(directory).some(name => name.endsWith('.mp4')), false);
@@ -197,11 +197,11 @@ test('Pexels dispose aborts active work but never removes a completed provider f
     assert.equal(client.status().connected, false);
     assert.equal(readdirSync(directory).includes(path.basename(completed.filePath)), true);
 
-    await assert.rejects(client.download('after-dispose', file, () => undefined), {message: 'Pexels client is shut down.'});
+    await assert.rejects(client.download('after-dispose', file, () => undefined), {message: 'Pexels is not available.'});
     const activeClient = new PexelsClient(directory, async (_url, init) => hangingMediaResponse(init.signal));
     const pending = activeClient.download('job-active', {...file, url: 'https://videos.pexels.com/active.mp4'}, () => undefined);
     await new Promise(resolve => setImmediate(resolve));
-    const rejection = assert.rejects(pending, /Download cancelled/);
+    const rejection = assert.rejects(pending, /Download stopped/);
     await activeClient.dispose();
     await rejection;
     assert.equal(activeClient.isDownloading(), false);
@@ -221,7 +221,7 @@ for (const operation of ['API', 'download']) {
     t.after(async () => {await client.dispose(); rmSync(directory, {recursive: true, force: true});});
     client.setKey('P'.repeat(20), false);
     const pending = operation === 'API' ? client.load('photo', 7) : client.download('await-request', file, () => undefined);
-    const rejection = assert.rejects(pending, {message: operation === 'API' ? 'Pexels request cancelled.' : 'Download cancelled.'});
+    const rejection = assert.rejects(pending, {message: operation === 'API' ? 'Pexels request stopped.' : 'Download stopped.'});
     let disposed = false;
     const disposing = client.dispose().then(() => {disposed = true;});
     await new Promise(resolve => setImmediate(resolve));
@@ -243,7 +243,7 @@ test('Pexels duplicate IPC admission during media download preserves the origina
   const f = await providerIpcFixture(t, 'pexels', {holdDownload: true, holdTermination: true});
   let pending;
   try {
-    pending = f.start(); const rejection = assert.rejects(pending, {message: 'Download cancelled.'});
+    pending = f.start(); const rejection = assert.rejects(pending, {message: 'Download stopped.'});
     await f.downloadEntered.promise;
     assert.equal(f.workers.pexels.isDownloading(), true);
     const before = f.events();
@@ -256,7 +256,7 @@ test('Pexels duplicate IPC admission during media download preserves the origina
     f.releaseDownload.resolve(); await rejection;
     assert.deepEqual(f.events(), [
       {state: 'downloading', message: 'Downloading from Pexels…', percent: 0},
-      {state: 'cancelled', message: 'Download cancelled.', percent: null},
+      {state: 'cancelled', message: 'Download stopped.', percent: null},
     ]);
     assert.equal(f.workers.pexels.isDownloading(), false);
     assert.equal((await f.api.workspaceStatus()).fileCount, 0);

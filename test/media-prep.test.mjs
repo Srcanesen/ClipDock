@@ -115,7 +115,7 @@ test('media-prep cancellation at output validation preserves the input and remov
   });
   t.after(async () => {await mediaPrep.dispose(); rmSync(root, {recursive: true, force: true});});
   const events = [];
-  await assert.rejects(mediaPrep.prepare({jobId: 'validation-cancel', inputPath: input, allowedRoot: root, profile: 'fast', emit: event => events.push(event)}), {message: 'Media preparation cancelled.'});
+  await assert.rejects(mediaPrep.prepare({jobId: 'validation-cancel', inputPath: input, allowedRoot: root, profile: 'fast', emit: event => events.push(event)}), {message: 'Conversion stopped.'});
   assert.equal(accepted instanceof Promise, true);
   assert.equal(probes, 2);
   assert.equal(existsSync(input), true);
@@ -130,7 +130,7 @@ for (const origin of ['download job', 'preparation service']) {
     let pending;
     try {
       pending = f.start();
-      const rejection = assert.rejects(pending, {message: 'Download cancelled.'});
+      const rejection = assert.rejects(pending, {message: 'Download stopped.'});
       await f.preparationEntered.promise;
       assert.equal(f.preparedPaths.length, 1);
       assert.equal(existsSync(f.preparedPaths[0]), true);
@@ -139,8 +139,8 @@ for (const origin of ['download job', 'preparation service']) {
       await rejection;
       assert.deepEqual(f.events(), [
         {state: 'downloading', message: 'Starting download…', percent: null},
-        {state: 'processing', message: 'Preparing for Resolve…', percent: 0},
-        {state: 'cancelled', message: 'Media preparation cancelled.', percent: null},
+        {state: 'processing', message: 'Converting for Resolve…', percent: 0},
+        {state: 'cancelled', message: 'Conversion stopped.', percent: null},
       ]);
       assert.deepEqual(f.children.filter(child => child.preparation && child.signals.length).map(child => child.signals), [['SIGTERM']]);
       assert.equal(existsSync(f.preparedPaths[0]), false);

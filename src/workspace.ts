@@ -122,7 +122,7 @@ function workspaceWorker<T>(root: RootIdentity, protectedPaths: string[], cleanu
     const worker = new Worker(__filename, { workerData: { clipdockWorkspace: true, root, protectedPaths, cleanup } });
     worker.once('message', resolve);
     worker.once('error', reject);
-    worker.once('exit', (code) => { if (code !== 0) reject(new Error(`Workspace scan exited with code ${code}.`)); });
+    worker.once('exit', (code) => { if (code !== 0) reject(new Error(`ClipDock folder check failed (exit code ${code}).`)); });
   });
 }
 export function inspectWorkspaceAsync(inputRoot: ManagedRoot | string, protectedPaths: Iterable<string>): Promise<WorkspaceSummary> {

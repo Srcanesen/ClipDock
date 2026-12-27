@@ -27,54 +27,54 @@ export default {
       await downloadRange(ctx, 'ytdock00009', 'Dock Test Clip 09', 3);
       await driver.click('#surface-nav-queue');
       await driver.clickByText('#youtube-download-queue .download-card', 'Add to Media Pool');
-      await driver.waitFor(`document.querySelector('#youtube-download-queue .download-card [data-field="status"]')?.textContent === 'Imported 1 clip to the Media Pool.'`, { equals: true, timeoutMs: 10000, label: 'third clip imported to Resolve' });
+      await driver.waitFor(`document.querySelector('#youtube-download-queue .download-card [data-field="status"]')?.textContent === 'Added 1 clip to the Media Pool.'`, { equals: true, timeoutMs: 10000, label: 'third clip imported to Resolve' });
       const files = mediaFiles(ctx.downloadFolder).map((file) => path.basename(file)).sort();
       expectEqual('three downloaded files', [
         'Dock Test Clip 07 [ytdock00007] [Custom range].mp4',
         'Dock Test Clip 08 [ytdock00008] [Custom range].mp4',
         'Dock Test Clip 09 [ytdock00009] [Custom range].mp4',
       ], files);
-      return { expected: { files, imported: 'Imported 1 clip to the Media Pool.' }, actual: { files } };
+      return { expected: { files, imported: 'Added 1 clip to the Media Pool.' }, actual: { files } };
     });
 
     await ctx.step('History lists all three downloads', async () => {
       await driver.click('#surface-nav-library');
-      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 3 && document.querySelector('#history-status')?.textContent === 'Showing 3 of 3 downloads.'`, { equals: true, timeoutMs: 10000, label: 'three History rows' });
+      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 3 && document.querySelector('#history-status')?.textContent === '3 clips in History.'`, { equals: true, timeoutMs: 10000, label: 'three History rows' });
       const rows = await driver.eval(`Array.from(document.querySelectorAll('#history-list .history-row')).map((row) => row.textContent.replace(/\\s+/g, ' ').trim())`);
       const status = await driver.text('#history-status');
-      expectEqual('History status', 'Showing 3 of 3 downloads.', status);
+      expectEqual('History status', '3 clips in History.', status);
       expectTrue('row mentions source', rows.every((row) => row.includes('Source: YouTube')));
       expectTrue('row mentions title 07', rows.some((row) => row.includes('Dock Test Clip 07')));
       expectTrue('row mentions title 08', rows.some((row) => row.includes('Dock Test Clip 08')));
       expectTrue('row mentions title 09', rows.some((row) => row.includes('Dock Test Clip 09')));
-      return { expected: { rows: 3, status: 'Showing 3 of 3 downloads.' }, actual: { rows, status }, screenshot: await ctx.screenshot('02-history-three.png') };
+      return { expected: { rows: 3, status: '3 clips in History.' }, actual: { rows, status }, screenshot: await ctx.screenshot('02-history-three.png') };
     });
 
     await ctx.step('searching History narrows the rows and clearing restores them', async () => {
       await driver.fill('#history-search-input', 'Clip 08');
-      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 1 && document.querySelector('#history-status')?.textContent === 'Showing 1 of 1 download.'`, { equals: true, timeoutMs: 5000, label: 'History search matches one' });
+      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 1 && document.querySelector('#history-status')?.textContent === '1 clip in History.'`, { equals: true, timeoutMs: 5000, label: 'History search matches one' });
       const row = await driver.text('#history-list .history-row');
       const status = await driver.text('#history-status');
       expectTrue('filtered row title', row.includes('Dock Test Clip 08'));
       expectTrue('filtered row file', row.includes('Dock Test Clip 08 [ytdock00008] [Custom range].mp4'));
-      expectEqual('filtered status', 'Showing 1 of 1 download.', status);
+      expectEqual('filtered status', '1 clip in History.', status);
       await driver.fill('#history-search-input', '');
-      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 3 && document.querySelector('#history-status')?.textContent === 'Showing 3 of 3 downloads.'`, { equals: true, timeoutMs: 5000, label: 'History search cleared' });
+      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 3 && document.querySelector('#history-status')?.textContent === '3 clips in History.'`, { equals: true, timeoutMs: 5000, label: 'History search cleared' });
       return { expected: { filtered: 1, cleared: 3 }, actual: { row: row.slice(0, 200), status } };
     });
 
     await ctx.step('the provider filter hides all rows for Pexels and shows YouTube rows again', async () => {
       await driver.click('#history-provider-chips button[data-value="pexels"]');
-      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 0 && document.querySelector('#history-status')?.textContent === 'No history entries match the current search or filters.'`, { equals: true, timeoutMs: 5000, label: 'Pexels provider filter empty' });
+      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 0 && document.querySelector('#history-status')?.textContent === 'No clips match the current search or filters.'`, { equals: true, timeoutMs: 5000, label: 'Pexels provider filter empty' });
       const emptyText = await driver.text('#history-empty-state');
       const statusEmpty = await driver.text('#history-status');
       expectTrue('empty state shown', emptyText.includes('No clips match.'));
-      expectEqual('empty status', 'No history entries match the current search or filters.', statusEmpty);
+      expectEqual('empty status', 'No clips match the current search or filters.', statusEmpty);
       const shot = await ctx.screenshot('03-provider-filter-empty.png');
       await driver.click('#history-provider-chips button[data-value="youtube"]');
-      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 3 && document.querySelector('#history-status')?.textContent === 'Showing 3 of 3 downloads.'`, { equals: true, timeoutMs: 5000, label: 'YouTube provider filter rows' });
+      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 3 && document.querySelector('#history-status')?.textContent === '3 clips in History.'`, { equals: true, timeoutMs: 5000, label: 'YouTube provider filter rows' });
       await driver.click('#history-provider-chips button[data-value="all"]');
-      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 3 && document.querySelector('#history-status')?.textContent === 'Showing 3 of 3 downloads.'`, { equals: true, timeoutMs: 5000, label: 'All provider filter rows' });
+      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 3 && document.querySelector('#history-status')?.textContent === '3 clips in History.'`, { equals: true, timeoutMs: 5000, label: 'All provider filter rows' });
       return { expected: { pexels: 0, youtube: 3, all: 3, status: statusEmpty }, actual: { pexels: 0, youtube: 3, all: 3, emptyText: emptyText.slice(0, 120) }, screenshots: [shot] };
     });
 
@@ -88,14 +88,14 @@ export default {
 
     await ctx.step('deleting an unused entry removes its History row and its file', async () => {
       const outcome = await deleteHistoryRow(ctx, 'Dock Test Clip 07');
-      expectEqual('confirmation', 'Remove Dock Test Clip 07 [ytdock00007] [Custom range].mp4 from history? A ClipDock-managed file is deleted only when it is safe and no other record uses it.', outcome.dialog.message);
-      await driver.waitFor(`document.querySelector('#message')?.textContent === 'Removed from history and deleted the managed file.'`, { equals: true, timeoutMs: 10000, label: 'unused delete message' });
+      expectEqual('confirmation', 'Remove “Dock Test Clip 07 [ytdock00007] [Custom range].mp4” from History? A file saved by ClipDock is deleted only when it is safe and no other record uses it.', outcome.dialog.message);
+      await driver.waitFor(`document.querySelector('#message')?.textContent === 'Removed from History and deleted the file.'`, { equals: true, timeoutMs: 10000, label: 'unused delete message' });
       await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 2`, { equals: true, timeoutMs: 10000, label: 'two History rows remain' });
       const gone = findFile(ctx.downloadFolder, '[ytdock00007]');
       expectEqual('unused file removed', [], gone);
       const rows = await driver.eval(`Array.from(document.querySelectorAll('#history-list .history-row')).map((row) => row.textContent.replace(/\\s+/g, ' ').trim())`);
       expectEqual('row count', 2, rows.length);
-      return { expected: { dialog: outcome.dialog.message, message: 'Removed from history and deleted the managed file.', rows: 2 }, actual: { message: await driver.text('#message'), rows, gone }, screenshot: await ctx.screenshot('04-unused-deleted.png') };
+      return { expected: { dialog: outcome.dialog.message, message: 'Removed from History and deleted the file.', rows: 2 }, actual: { message: await driver.text('#message'), rows, gone }, screenshot: await ctx.screenshot('04-unused-deleted.png') };
     });
 
     await ctx.step('deleting an entry whose file was replaced on disk keeps the replacement file', async () => {
@@ -110,21 +110,21 @@ export default {
       expectTrue('file identity changed on disk', replacementInode !== oldInode);
       replacedFile = original;
       const outcome = await deleteHistoryRow(ctx, 'Dock Test Clip 08');
-      expectEqual('confirmation', 'Remove Dock Test Clip 08 [ytdock00008] [Custom range].mp4 from history? A ClipDock-managed file is deleted only when it is safe and no other record uses it.', outcome.dialog.message);
-      await driver.waitFor(`document.querySelector('#message')?.textContent === 'Removed from history. The file was kept. Media changed or was replaced; preserved.'`, { equals: true, timeoutMs: 10000, label: 'replaced delete message' });
+      expectEqual('confirmation', 'Remove “Dock Test Clip 08 [ytdock00008] [Custom range].mp4” from History? A file saved by ClipDock is deleted only when it is safe and no other record uses it.', outcome.dialog.message);
+      await driver.waitFor(`document.querySelector('#message')?.textContent === 'Removed from History. The file was kept. The file changed or was replaced, so it was kept.'`, { equals: true, timeoutMs: 10000, label: 'replaced delete message' });
       await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 1`, { equals: true, timeoutMs: 10000, label: 'one History row remains' });
       const content = readFileSync(original, 'utf8');
       expectEqual('replacement file survives intact', 'replacement on disk', content);
       const rows = await driver.eval(`Array.from(document.querySelectorAll('#history-list .history-row')).map((row) => row.textContent.replace(/\\s+/g, ' ').trim())`);
       expectEqual('one row remains for the sent clip', 1, rows.length);
       expectTrue('remaining row is clip 09', rows[0].includes('Dock Test Clip 09'));
-      return { expected: { dialog: outcome.dialog.message, message: 'Removed from history. The file was kept. Media changed or was replaced; preserved.', content: 'replacement on disk' }, actual: { message: await driver.text('#message'), content, rows }, screenshot: await ctx.screenshot('05-replaced-kept.png') };
+      return { expected: { dialog: outcome.dialog.message, message: 'Removed from History. The file was kept. The file changed or was replaced, so it was kept.', content: 'replacement on disk' }, actual: { message: await driver.text('#message'), content, rows }, screenshot: await ctx.screenshot('05-replaced-kept.png') };
     });
 
     await ctx.step('deleting an entry used in Resolve warns offline and deletes the file as documented', async () => {
       const outcome = await deleteHistoryRow(ctx, 'Dock Test Clip 09');
-      expectEqual('confirmation with offline warning', 'Remove Dock Test Clip 09 [ytdock00009] [Custom range].mp4 from history? A ClipDock-managed file is deleted only when it is safe and no other record uses it. This file was sent to DaVinci Resolve. Deleting it takes the clip offline there.', outcome.dialog.message);
-      await driver.waitFor(`document.querySelector('#message')?.textContent === 'Removed from history and deleted the managed file.'`, { equals: true, timeoutMs: 10000, label: 'used delete message' });
+      expectEqual('confirmation with offline warning', 'Remove “Dock Test Clip 09 [ytdock00009] [Custom range].mp4” from History? A file saved by ClipDock is deleted only when it is safe and no other record uses it. It was sent to Resolve; that clip will go offline there.', outcome.dialog.message);
+      await driver.waitFor(`document.querySelector('#message')?.textContent === 'Removed from History and deleted the file.'`, { equals: true, timeoutMs: 10000, label: 'used delete message' });
       await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 0`, { equals: true, timeoutMs: 10000, label: 'History empty' });
       const usedGone = findFile(ctx.downloadFolder, '[ytdock00009]');
       expectEqual('used file deleted per documented warning behavior', [], usedGone);
@@ -133,10 +133,10 @@ export default {
       const rows = await driver.eval(`document.querySelectorAll('#history-list .history-row').length`);
       expectEqual('History rows', 0, rows);
       const historyStatus = await driver.text('#history-status');
-      expectEqual('History empty status', 'No downloads in history yet.', historyStatus);
+      expectEqual('History empty status', 'No downloads saved yet.', historyStatus);
       const historyEmptyText = await driver.text('#history-empty-state');
-      expectTrue('History empty title after last deletion', historyEmptyText.includes('Nothing downloaded yet.'));
-      expectTrue('History empty hint after last deletion', historyEmptyText.includes('Downloads you finish will appear here.'));
+      expectTrue('History empty title after last deletion', historyEmptyText.includes('No downloads saved yet.'));
+      expectTrue('History empty hint after last deletion', historyEmptyText.includes('Clips you download will be listed here.'));
       const shot = await ctx.screenshot('06-used-deleted-with-warning.png');
       return { expected: { dialogWarning: true, deleted: true, rows: 0, replacementStillThere }, actual: { dialog: outcome.dialog.message, usedGone, replaced: replacementStillThere, rows, historyStatus, historyEmptyText }, screenshot: shot };
     });

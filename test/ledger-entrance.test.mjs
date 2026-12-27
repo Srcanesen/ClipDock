@@ -9,7 +9,7 @@ import { ProviderJobCancelledError } from '../dist/provider-job.js';
 
 const source = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
 const metadata = { provider: 'youtube', source, assetId: null, title: 'Clip', creator: null, profile: 'original', quality: 'best', mediaMode: 'video', selection: null, automation: { provider: 'youtube', source, selection: null, chapters: [] } };
-const RUNNING = 'Conversion is running for this item. Cancel it first.';
+const RUNNING = 'A conversion is running for this clip. Stop it first.';
 
 function fixture(t) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-entrance-')));
@@ -166,7 +166,7 @@ for (const change of ['deleted', 'replaced']) test(`retry keeps its finished out
 test('delete, clear and relink are refused while a conversion runs; cancel releases the item', async t => {
   const f = fixture(t), ledger = f.open(), { media, record } = failedDownload(f, ledger);
   const { cardId } = ledger.reuseHistory(record.id), preparation = held(f);
-  f.host.cancel = () => { preparation.reject(new ProviderJobCancelledError('Media preparation cancelled.')); return null; };
+  f.host.cancel = () => { preparation.reject(new ProviderJobCancelledError('Conversion stopped.')); return null; };
   const retry = ledger.retryConversion(record.id);
   await preparation.running;
 
@@ -204,7 +204,7 @@ test('source, subtitle, relink and thumbnail lookups answer through the ledger',
   assert.equal(ledger.sourceUrl(record.id), source);
   assert.equal(ledger.sourceUrl('missing'), null);
   assert.equal(ledger.resolveHistory('missing'), null);
-  assert.deepEqual(ledger.deleteCard('missing'), { deleted: false, message: 'File was not deleted safely because its ClipDock history record is unavailable. It remains in the queue.' });
+  assert.deepEqual(ledger.deleteCard('missing'), { deleted: false, message: "File wasn't deleted because its History entry is missing. It is still in Downloads." });
   assert.equal(ledger.resolveSubtitle(record.id), null);
   assert.equal(await ledger.thumbnail(record.id), null);
   const moved = f.file('moved.mp3', 'sound');

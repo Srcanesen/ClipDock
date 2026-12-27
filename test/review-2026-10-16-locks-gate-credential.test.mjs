@@ -59,7 +59,7 @@ for (const previous of ['A'.repeat(20), null]) {
     assert.equal(stored, previous, 'failed save must restore the previously persisted credential before quit');
     assert.equal(fs.existsSync(lock), false);
     if (previous) {
-      assert.deepEqual(outcome, {error: 'Could not save the new Pexels credential securely. Your existing connection was kept.'});
+      assert.deepEqual(outcome, {error: "Couldn't save the new Pexels API key securely. Your existing connection was kept."});
       assert.equal(client.key, previous);
     } else {
       assert.deepEqual(outcome, {value: {connected: true, persisted: false}});
@@ -91,7 +91,7 @@ test('shutdown rollback keeps its lock and bounds an unresponsive verification c
   await rollbackVerification.promise;
   assert.equal(stored, previous);
   assert.equal(fs.existsSync(lock), true, 'rollback retains exclusive ownership until its child ends');
-  assert.equal(await saving, 'Could not save the Pexels credential securely.');
+  assert.equal(await saving, 'Could not save the Pexels API key securely.');
   await disposing;
   assert.equal(kills, 2, 'both candidate verification and deadline-bounded rollback child are terminated');
   assert.equal(fs.existsSync(lock), false);

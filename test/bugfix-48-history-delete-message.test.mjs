@@ -42,12 +42,12 @@ async function deleteFromHistory(result) {
 }
 
 for (const [deleted, removed, expected] of [
-  [false, true, 'Removed from history. The file was kept.'],
+  [false, true, 'Removed from History. The file was kept.'],
   [false, false, 'Nothing was removed. The file was kept.'],
-  [true, true, 'Removed from history and deleted the managed file.'],
-  [true, false, 'The managed file was deleted. The history entry was kept.'],
+  [true, true, 'Removed from History and deleted the file.'],
+  [true, false, 'Deleted the file; kept its History entry.'],
 ]) {
-  for (const warning of [undefined, 'Media changed or was replaced; preserved.', 'Media deleted, but its subtitle could not be deleted.']) {
+  for (const warning of [undefined, 'The file changed or was replaced, so it was kept.', 'File deleted, but its subtitle file could not be deleted.']) {
     test(`History deletion reports deleted=${deleted}, removed=${removed}, warning=${warning ?? 'none'}`, async () => {
       const message = await deleteFromHistory({ deleted, removed, ...(warning ? { warning } : {}) });
       assert.equal(message.textContent, warning ? `${expected} ${warning}` : expected);
@@ -59,7 +59,7 @@ for (const [deleted, removed, expected] of [
 
 test('History retains the specific persistence-failure diagnostic when media was deleted', async () => {
   const message = await deleteFromHistory({ deleted: true, removed: true, historyWriteFailed: true });
-  assert.equal(message.textContent, 'File deleted, but download history could not be updated.');
+  assert.equal(message.textContent, 'File deleted, but History could not be updated.');
   assert.equal(message.classList.contains('err'), true);
 });
 
@@ -81,14 +81,14 @@ test('combined subtitle and persistence failures retain both diagnostics without
     let message;
     if (surface === 'history') {
       const result = ledger.deleteHistory(saved.id);
-      assert.deepEqual(result, { deleted: true, removed: true, historyWriteFailed: true, warning: 'Media deleted, but its subtitle could not be deleted.', removedCardIds: [card] });
+      assert.deepEqual(result, { deleted: true, removed: true, historyWriteFailed: true, warning: 'File deleted, but its subtitle file could not be deleted.', removedCardIds: [card] });
       message = (await deleteFromHistory(result)).textContent;
     } else {
       const result = ledger.deleteCard(card);
       assert.equal(result.deleted, true);
       message = result.message;
     }
-    assert.equal(message, 'File deleted, but download history could not be updated. Media deleted, but its subtitle could not be deleted.');
+    assert.equal(message, 'File deleted, but History could not be updated. File deleted, but its subtitle file could not be deleted.');
     assert.equal(fs.existsSync(media), false);
     assert.equal(fs.readFileSync(subtitle, 'utf8'), 'replacement');
     await history.dispose();
@@ -97,6 +97,6 @@ test('combined subtitle and persistence failures retain both diagnostics without
 
 test('persistence diagnostics use the typed field independently of warning wording', async () => {
   const message = await deleteFromHistory({ deleted: true, removed: true, historyWriteFailed: true, warning: 'Additional diagnostic.' });
-  assert.equal(message.textContent, 'File deleted, but download history could not be updated. Additional diagnostic.');
+  assert.equal(message.textContent, 'File deleted, but History could not be updated. Additional diagnostic.');
   assert.equal(message.classList.contains('err'), true);
 });

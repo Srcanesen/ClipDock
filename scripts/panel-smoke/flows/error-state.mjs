@@ -20,10 +20,10 @@ export default {
       expectEqual('bridge state label', 'Not connected', state.bridgeState);
       expectEqual('project label', 'No project open', state.project);
       expectEqual('timeline label', 'No timeline', state.timeline);
-      expectEqual('refresh hint', "ClipDock can't reach Resolve. Keep Resolve open, then click Retry.", state.refreshHint);
+      expectEqual('refresh hint', "ClipDock can't reach Resolve. Keep Resolve open, then click Retry. Downloads still work.", state.refreshHint);
       expectIncludes('error message mentions Resolve', 'Resolve', state.message);
       return {
-        expected: { phase: 'bridge-error', bridgeState: 'Not connected', project: 'No project open', timeline: 'No timeline', refreshHint: "ClipDock can't reach Resolve. Keep Resolve open, then click Retry." },
+        expected: { phase: 'bridge-error', bridgeState: 'Not connected', project: 'No project open', timeline: 'No timeline', refreshHint: "ClipDock can't reach Resolve. Keep Resolve open, then click Retry. Downloads still work." },
         actual: { phase: state.phase, bridgeState: state.bridgeState, project: state.project, timeline: state.timeline, refreshHint: state.refreshHint, message: state.message },
         screenshot: await ctx.screenshot('02-error-state.png'),
       };

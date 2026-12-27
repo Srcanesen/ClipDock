@@ -23,7 +23,7 @@ test('safety: symlink custom folder is rejected and writes no marker through tar
     fs.symlinkSync(target, link);
 
     assert.equal(usableDownloadFolder(link), null, 'symlink folder must be rejected');
-    assert.throws(() => ManagedRoot.prepare(link, claimDownloadFolder), /safety check/i, 'symlink folder must be rejected');
+    assert.throws(() => ManagedRoot.prepare(link, claimDownloadFolder), /can't safely use its download folder/i, 'symlink folder must be rejected');
 
     const markerInTarget = path.join(target, DOWNLOAD_FOLDER_MARKER);
     const markerInLink = path.join(link, DOWNLOAD_FOLDER_MARKER);

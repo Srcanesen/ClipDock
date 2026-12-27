@@ -67,14 +67,14 @@ test('injected WorkflowIntegration status lifecycle', async (t) => {
     expect('provider: init failure -> bridge-error', s.phase, 'bridge-error');
     expect('provider: init failure not connected', s.bridge.connected, false);
     expect('provider: init failure error', s.bridge.error,
-      'WorkflowIntegration.Initialize failed. Is the plugin installed for Resolve Studio?');
+      'Could not connect to Resolve. Check that ClipDock is installed for Resolve Studio.');
   }
 
   // 3. GetResolve returns null / throws -> bridge-error.
   {
     const noResolve = await createStatusProvider(makeWorkflowIntegration({ resolve: null }), 'com.clipdock.app').getStatus();
     expect('provider: GetResolve null -> bridge-error', noResolve.phase, 'bridge-error');
-    expect('provider: GetResolve null error', noResolve.bridge.error, 'GetResolve returned no Resolve object.');
+    expect('provider: GetResolve null error', noResolve.bridge.error, 'Resolve did not respond. Keep Resolve open, then click Retry.');
 
     const threw = await createStatusProvider(makeWorkflowIntegration({ resolveThrows: true }), 'com.clipdock.app').getStatus();
     expect('provider: GetResolve throw -> bridge-error', threw.phase, 'bridge-error');
@@ -86,7 +86,7 @@ test('injected WorkflowIntegration status lifecycle', async (t) => {
     const noProj = await createStatusProvider(makeWorkflowIntegration({ resolve: makeResolve({ project: null }) }), 'com.clipdock.app').getStatus();
     expect('provider: no project -> no-project', noProj.phase, 'no-project');
     expect('provider: no project message', noProj.message,
-      'DaVinci Resolve is connected, but no project is currently open.');
+      'No project is open in Resolve. Open one to add clips; downloads still work.');
 
     const noTl = await createStatusProvider(
       makeWorkflowIntegration({ resolve: makeResolve({ project: 'Demo Project', timeline: null }) }),
@@ -104,7 +104,7 @@ test('injected WorkflowIntegration status lifecycle', async (t) => {
     p.noteResolveQuit();
     const after = await p.getStatus();
     expect('provider: quit -> bridge-error', after.phase, 'bridge-error');
-    expect('provider: quit error mentions shutting down', after.bridge.error,
-      'Resolve is shutting down; the bridge is no longer available.');
+    expect('provider: quit error mentions ClipDock is closing', after.bridge.error,
+      'Resolve is shutting down; ClipDock is no longer connected.');
   }
 });

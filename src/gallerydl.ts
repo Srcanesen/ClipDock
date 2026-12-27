@@ -15,6 +15,8 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { PIN_ID, pinterestPinHost, validatePinterestSearchQuery, validatePinterestShortUrl, validatePinterestUrl, type ValidPinterestUrl } from './ytdlp-url';
 import { literalPath, literalPathEnv } from './ytdlp';
+import { PINTEREST_ERROR, PINTEREST_STORY_ERROR, PINTEREST_SEARCH_ERROR, PINTEREST_EXTRACTION_ERROR, PINTEREST_SEARCH_TIMEOUT, PINTEREST_SEARCH_CANCELLED, PINTEREST_SEARCH_TOO_LARGE, PINTEREST_COMPATIBILITY_ERROR, PINTEREST_SNAPSHOT_ERROR, PINTEREST_OPAQUE_VIDEO_ERROR, PINTEREST_DOWNLOAD_ERROR, PINTEREST_PRIVATE_ERROR, PINTEREST_YTDLP_ERROR, PINTEREST_REQUEST_TIMED_OUT, PINTEREST_REQUEST_STOPPED, PINTEREST_PIN_URL_MESSAGE, PINTEREST_SHORT_LINK_PREFIX, PINTEREST_SCHEDULED_STORY_MESSAGE, PINTEREST_INCOMPLETE_MESSAGE, PINTEREST_DIFFERENT_PIN_MESSAGE, PINTEREST_UNSUPPORTED_CLIP_MESSAGE, PINTEREST_SEARCH_UNEXPECTED_MESSAGE, PINTEREST_SAFETY_ERROR, PINTEREST_SIGNATURE_ERROR, PINTEREST_NOT_ONE_FILE_MESSAGE, PINTEREST_DOWNLOAD_MISMATCH_MESSAGE, PINTEREST_DOWNLOAD_TOO_MUCH_MESSAGE, PINTEREST_RETURNED_TOO_MUCH_MESSAGE, PINTEREST_DISK_FULL_MESSAGE, PINTEREST_SHORT_LINK_RESOLVED, PINTEREST_SHORT_LINK_REJECTED, PINTEREST_SHORT_LINK_PUBLIC, PINTEREST_SHORT_LINK_TIMED_OUT, galleryDlMissingMessage, pinterestSizeLimitMessage, isPinterestSearchPreservedMessage, isPinterestMetadataPreservedMessage, isPinterestDownloadPreservedMessage, SAFE_FS_ERROR_PREFIX, MANAGED_ROOT_FAILURE_MESSAGE } from './messages';
+export { PINTEREST_OPAQUE_VIDEO_ERROR };
 
 export type PinterestMediaKind = 'image' | 'video';
 export type PinterestItem = {
@@ -116,7 +118,7 @@ const SEARCH_CACHE_MAX = 10;
 const MAX_ARTIFACTS = 50;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 2 * 1024 * 1024 * 1024;
-const sizeLimitMessage = (kind: 'image' | 'video'): string => `This ${kind} exceeds ClipDock’s ${kind === 'image' ? '20 MB' : '2 GB'} download limit.`;
+const sizeLimitMessage = pinterestSizeLimitMessage;
 const NETWORK_HELPER_TIMEOUT_MS = 10_000;
 const METADATA_TIMEOUT_MS = 30_000;
 const DOWNLOAD_STALL_MS = 10 * 60 * 1000;
@@ -127,19 +129,6 @@ const IMAGE_MIMES = new Set(['image/jpeg', 'image/png']);
 const HTTP_TIMEOUT_SECONDS = '30';
 const HTTP_RETRIES = '2';
 const HTTP_SLEEP_SECONDS = '0';
-const PINTEREST_ERROR = 'Could not load this Pinterest Pin.';
-const PINTEREST_STORY_ERROR = 'Pinterest Story Pins are not supported.';
-const PINTEREST_SEARCH_ERROR = 'Could not search Pinterest.';
-const PINTEREST_EXTRACTION_ERROR = 'Pinterest could not extract download URLs. Try again later.';
-const PINTEREST_SEARCH_TIMEOUT = 'Pinterest search timed out.';
-const PINTEREST_SEARCH_CANCELLED = 'Pinterest search cancelled.';
-const PINTEREST_SEARCH_TOO_LARGE = 'Search results were too large.';
-const PINTEREST_COMPATIBILITY_ERROR = 'Pinterest search returned media that ClipDock could not use. The provider response may have changed.';
-const PINTEREST_SNAPSHOT_ERROR = 'This Pinterest search selection expired or is unavailable. Search again, then select the Pin.';
-export const PINTEREST_OPAQUE_VIDEO_ERROR = 'Video downloads from Pinterest search selections are not supported. Use a numeric Pin URL instead.';
-const PINTEREST_DOWNLOAD_ERROR = 'Pinterest download failed.';
-const PINTEREST_PRIVATE_ERROR = 'This Pin is private or requires login. Only public Pins are supported.';
-const PINTEREST_YTDLP_ERROR = 'Pinterest video download requires the yt-dlp Python module. Install yt-dlp, then retry.';
 
 /** Parse the first semantic version printed by gallery-dl. */
 function parseGalleryDlVersion(value: unknown): [number, number, number] | null {
@@ -288,7 +277,7 @@ function lineError(value: unknown): string | null {
 
 /** Parse bounded JSONL and preserve gallery-dl's message tuples verbatim. */
 export function parseGalleryDlJsonl(text: string): unknown[] {
-  if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > MAX_METADATA_BYTES) throw new Error('Pinterest metadata output was too large.');
+  if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > MAX_METADATA_BYTES) throw new Error(PINTEREST_RETURNED_TOO_MUCH_MESSAGE);
   const values: unknown[] = [];
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -321,7 +310,7 @@ function normalizeArtifact(raw: Record<string, unknown>, parent: Record<string, 
   return {
     index: outputIndex,
     kind,
-    title: firstString(raw, ['title', 'description', 'alt', 'name'], 300) ?? firstString(parent, ['title', 'description', 'alt', 'name'], 300) ?? `Pinterest item ${outputIndex}`,
+    title: firstString(raw, ['title', 'description', 'alt', 'name'], 300) ?? firstString(parent, ['title', 'description', 'alt', 'name'], 300) ?? `Pinterest clip ${outputIndex}`,
     creator: firstString(raw, ['creator', 'author', 'username', 'uploader', 'owner'], 160) ?? firstString(parent, ['creator', 'author', 'username', 'uploader', 'owner'], 160),
     extension: extension.slice(1),
   };
@@ -334,20 +323,20 @@ export function parsePinterestMetadataJsonl(text: string, valid: ValidPinterestU
 
 export function parsePinterestMetadataValues(values: unknown[], valid: ValidPinterestUrl): PinterestMetadata {
   if (values.some((value) => Array.isArray(value) && (value[0] === 6 || value[0] === '6') && storyRecord(objectValue(value[2]) ?? {}))) throw new Error(PINTEREST_STORY_ERROR);
-  if (values.some((value) => Array.isArray(value) && (value[0] === 6 || value[0] === '6'))) throw new Error('Pinterest Queue and Story Pins are not supported.');
+  if (values.some((value) => Array.isArray(value) && (value[0] === 6 || value[0] === '6'))) throw new Error(PINTEREST_SCHEDULED_STORY_MESSAGE);
   const directories = values.flatMap((value) => { const record = tupleRecord(value, 2); return record ? [record] : []; });
   const urls = values.flatMap((value) => { const record = tupleRecord(value, 3); return record ? [record] : []; });
-  if (directories.length !== 1 || urls.length < 1 || urls.length > MAX_ARTIFACTS || values.length !== directories.length + urls.length) throw new Error('Pinterest Pin metadata was incomplete or exceeded the 50-item limit.');
+  if (directories.length !== 1 || urls.length < 1 || urls.length > MAX_ARTIFACTS || values.length !== directories.length + urls.length) throw new Error(PINTEREST_INCOMPLETE_MESSAGE);
   const directory = directories[0];
   const reportedCount = directory.count;
   if (storyRecord(directory) || urls.some((record) => storyRecord(record))) throw new Error(PINTEREST_STORY_ERROR);
-  if (pinId(directory) !== valid.pinId) throw new Error('Pinterest Pin metadata did not match the requested Pin.');
-  if (typeof reportedCount !== 'number' || !Number.isInteger(reportedCount) || reportedCount !== urls.length || reportedCount > MAX_ARTIFACTS) throw new Error('Pinterest Pin metadata was incomplete or exceeded the 50-item limit.');
+  if (pinId(directory) !== valid.pinId) throw new Error(PINTEREST_DIFFERENT_PIN_MESSAGE);
+  if (typeof reportedCount !== 'number' || !Number.isInteger(reportedCount) || reportedCount !== urls.length || reportedCount > MAX_ARTIFACTS) throw new Error(PINTEREST_INCOMPLETE_MESSAGE);
   const artifacts = urls.map((record, index) => {
     if (storyRecord(record)) throw new Error(PINTEREST_STORY_ERROR);
-    if (pinId(record) !== valid.pinId) throw new Error('Pinterest Pin metadata did not match the requested Pin.');
+    if (pinId(record) !== valid.pinId) throw new Error(PINTEREST_DIFFERENT_PIN_MESSAGE);
     const artifact = normalizeArtifact(record, directory, index + 1);
-    if (!artifact) throw new Error('Pinterest Pin contains an unsupported or malformed media item.');
+    if (!artifact) throw new Error(PINTEREST_UNSUPPORTED_CLIP_MESSAGE);
     return artifact;
   });
   const title = firstString(directory, ['title', 'description', 'alt', 'name'], 300) ?? `Pinterest Pin ${valid.pinId}`;
@@ -463,15 +452,15 @@ function parsePinterestSearchValues(values: unknown[]): SearchParseResult {
   let mediaBearing = false;
 
   for (const value of values) {
-    if (!Array.isArray(value)) throw new Error('Pinterest search metadata was malformed.');
+    if (!Array.isArray(value)) throw new Error(PINTEREST_SEARCH_UNEXPECTED_MESSAGE);
     const type = value[0];
     if (type === 6 || type === '6') {
       if (storyRecord(objectValue(value[2]) ?? {})) continue;
-      throw new Error('Pinterest Queue and Story Pins are not supported.');
+      throw new Error(PINTEREST_SCHEDULED_STORY_MESSAGE);
     }
     if (type === 2) {
       const record = objectValue(value[1]);
-      if (!record) throw new Error('Pinterest search metadata was malformed.');
+      if (!record) throw new Error(PINTEREST_SEARCH_UNEXPECTED_MESSAGE);
       const id = pinId(record);
       currentRecord = record;
       current = id ? {id, record, urls: [], mediaUrls: new Set<string>()} : null;
@@ -484,9 +473,9 @@ function parsePinterestSearchValues(values: unknown[]): SearchParseResult {
     }
     if (type !== 3) continue;
     const mediaUrl = value[1];
-    if (typeof mediaUrl !== 'string' || mediaUrl.length > 2_048 || /[\u0000-\u0020\u005c\u007f-\u009f]/.test(mediaUrl)) throw new Error('Pinterest search metadata was malformed.');
+    if (typeof mediaUrl !== 'string' || mediaUrl.length > 2_048 || /[\u0000-\u0020\u005c\u007f-\u009f]/.test(mediaUrl)) throw new Error(PINTEREST_SEARCH_UNEXPECTED_MESSAGE);
     const record = objectValue(value[2]);
-    if (!record) throw new Error('Pinterest search metadata was malformed.');
+    if (!record) throw new Error(PINTEREST_SEARCH_UNEXPECTED_MESSAGE);
     if (!storyRecord(record) && !storyRecord(currentRecord ?? {}) && !searchPromo(currentRecord ?? {})) mediaBearing = true;
     const id = pinId(record);
     if (!id) continue;
@@ -589,15 +578,15 @@ function outputFiles(root: string): {files: string[]; symlink: boolean} {
   return {files, symlink};
 }
 function validateOutput(file: string, root: string): {path: string; kind: PinterestMediaKind} {
-  if (!isAbsolute(file) || !existsSync(file)) throw new Error('Pinterest download failed its safety check.');
+  if (!isAbsolute(file) || !existsSync(file)) throw new Error(PINTEREST_SAFETY_ERROR);
   let info;
-  try { info = lstatSync(file); } catch { throw new Error('Pinterest download failed its safety check.'); }
-  if (!info.isFile() || info.isSymbolicLink()) throw new Error('Pinterest download failed its safety check.');
+  try { info = lstatSync(file); } catch { throw new Error(PINTEREST_SAFETY_ERROR); }
+  if (!info.isFile() || info.isSymbolicLink()) throw new Error(PINTEREST_SAFETY_ERROR);
   const realRoot = realpathSync(root);
   const realFile = realpathSync(file);
-  if (!within(realRoot, realFile)) throw new Error('Pinterest download failed its safety check.');
+  if (!within(realRoot, realFile)) throw new Error(PINTEREST_SAFETY_ERROR);
   const kind = signatureKind(realFile);
-  if (!kind) throw new Error('Pinterest download failed its media-signature check.');
+  if (!kind) throw new Error(PINTEREST_SIGNATURE_ERROR);
   const size = statSync(realFile).size;
   const max = kind === 'image' ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
   if (size < 1 || size > max) throw new Error(sizeLimitMessage(kind));
@@ -608,8 +597,8 @@ function mapError(detail: unknown, download = false): string {
   if (detail === PINTEREST_EXTRACTION_ERROR || text.includes('error when extracting download urls')) return PINTEREST_EXTRACTION_ERROR;
   if (/private|login|required authentication|unauthori[sz]ed|sign in|cookies?/.test(text)) return PINTEREST_PRIVATE_ERROR;
   if (/no module named ['"]?yt[_-]?dlp|yt[_-]?dlp.*(?:module|required|not found|missing)|(?:module|package).*yt[_-]?dlp/.test(text)) return PINTEREST_YTDLP_ERROR;
-  if (/timed? ?out|timeout/.test(text)) return 'Pinterest request timed out.';
-  if (/no space|enospc|disk full/.test(text)) return 'There is not enough disk space to finish the Pinterest download.';
+  if (/timed? ?out|timeout/.test(text)) return PINTEREST_REQUEST_TIMED_OUT;
+  if (/no space|enospc|disk full/.test(text)) return PINTEREST_DISK_FULL_MESSAGE;
   return download ? PINTEREST_DOWNLOAD_ERROR : PINTEREST_ERROR;
 }
 function mapSearchError(detail: unknown): string {
@@ -624,7 +613,7 @@ function searchStderrFailed(stderr: string): boolean {
 }
 
 export class GalleryDlWorker {
-  private readonly jobs = new ProviderJobRunner({cancelledMessage: 'Download cancelled.', busyMessage: 'Another Pinterest job is already active.', disposedMessage: 'Pinterest worker is shut down.'});
+  private readonly jobs = new ProviderJobRunner({cancelledMessage: 'Download stopped.', busyMessage: 'Another Pinterest download is already running.', disposedMessage: 'Pinterest is not available.'});
   private current: (JobDetails & {context: ProviderJobContext}) | null = null;
   private readonly session: ProviderSession;
   private readonly platform: NodeJS.Platform;
@@ -658,8 +647,7 @@ export class GalleryDlWorker {
   isActive(): boolean { return this.jobs.isActive(); }
   isDownloadActive(): boolean { return this.jobs.isActive() && this.current?.kind === 'download'; }
   private assertAvailable(): string {
-    const install = this.platform === 'win32' ? 'Run py -3 -m pip install --user "gallery-dl>=1.28.0"' : 'Install gallery-dl';
-    return requireBinary(this.binary, `gallery-dl 1.28.0 or newer was not found. ${install} or set CLIPDOCK_GALLERYDL_PATH to an absolute executable path.`);
+    return requireBinary(this.binary, galleryDlMissingMessage(this.platform));
   }
   private jobDirectory(prefix: 'metadata' | 'download' | 'search'): string {
     return join(this.session.path, `${prefix}-${randomUUID()}`);
@@ -667,11 +655,11 @@ export class GalleryDlWorker {
   private runJob<T>(details: JobDetails, body: (context: ProviderJobContext) => Promise<T>, mapError?: (error: Error) => Error): Promise<T> {
     return this.session.run(this.jobs, details.jobId ?? randomUUID(), details.jobDir, body, {
       mapError, notifyFailure: details.kind === 'download',
-      cancelledEventMessage: details.kind === 'metadata' ? 'Download cancelled.' : undefined,
+      cancelledEventMessage: details.kind === 'metadata' ? 'Download stopped.' : undefined,
       invalidMessage: 'Invalid Pinterest download request.', prerequisites: () => { this.assertAvailable(); },
-      cancelledMessage: details.kind === 'search' ? PINTEREST_SEARCH_CANCELLED : details.kind === 'metadata' ? 'Pinterest request cancelled.' : 'Download cancelled.',
+      cancelledMessage: details.kind === 'search' ? PINTEREST_SEARCH_CANCELLED : details.kind === 'metadata' ? PINTEREST_REQUEST_STOPPED : 'Download stopped.',
       timeoutMs: details.kind === 'download' ? undefined : this.metadataTimeoutMs,
-      timeoutMessage: details.kind === 'search' ? PINTEREST_SEARCH_TIMEOUT : 'Pinterest request timed out.',
+      timeoutMessage: details.kind === 'search' ? PINTEREST_SEARCH_TIMEOUT : PINTEREST_REQUEST_TIMED_OUT,
     }, context => {
       const current = {...details, context}; this.current = current;
       return () => { if (this.current === current) this.current = null; };
@@ -708,7 +696,7 @@ export class GalleryDlWorker {
       processSpawn: this.processSpawn as unknown as import('./provider-platform').Spawn,
     });
     return context.wait(bounded).then(result => {
-      if (result.timedOut) throw new Error(details.kind === 'search' ? PINTEREST_SEARCH_TIMEOUT : 'Pinterest request timed out.');
+      if (result.timedOut) throw new Error(details.kind === 'search' ? PINTEREST_SEARCH_TIMEOUT : PINTEREST_REQUEST_TIMED_OUT);
       return result;
     });
   }
@@ -719,36 +707,36 @@ export class GalleryDlWorker {
     const direct = validatePinterestUrl(input);
     if (direct) return direct;
     const short = validatePinterestShortUrl(input);
-    if (!short) throw new Error('Enter a valid public Pinterest Pin URL.');
+    if (!short) throw new Error(PINTEREST_PIN_URL_MESSAGE);
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal?.addEventListener('abort', abort, {once: true});
     if (signal?.aborted) controller.abort();
     const timer = setTimeout(abort, NETWORK_HELPER_TIMEOUT_MS);
-    const request = (url: string): Promise<FetchResponse> => abortableFetch(url, {redirect: 'manual', signal: controller.signal}, {fetch: this.fetcher, signal: controller.signal, cancelledMessage: 'Pinterest request cancelled.'});
+    const request = (url: string): Promise<FetchResponse> => abortableFetch(url, {redirect: 'manual', signal: controller.signal}, {fetch: this.fetcher, signal: controller.signal, cancelledMessage: PINTEREST_REQUEST_STOPPED});
     try {
       const first = await request(short.url);
       cancelBody(first);
-      if (first.status < 300 || first.status > 399) throw new Error('Pinterest short link could not be resolved.');
-      if (signal?.aborted) throw new Error('Pinterest request cancelled.');
+      if (first.status < 300 || first.status > 399) throw new Error(PINTEREST_SHORT_LINK_RESOLVED);
+      if (signal?.aborted) throw new Error(PINTEREST_REQUEST_STOPPED);
       const firstLocation = first.headers.get('location') ?? '';
       const immediate = pinterestPinRedirect(firstLocation, short.url);
       if (immediate) return immediate;
       const apiUrl = pinterestApiRedirect(firstLocation, short.url, short.token);
-      if (!apiUrl) throw new Error('Pinterest short link redirect was rejected.');
+      if (!apiUrl) throw new Error(PINTEREST_SHORT_LINK_REJECTED);
       const second = await request(apiUrl);
       cancelBody(second);
-      if (second.status < 300 || second.status > 399) throw new Error('Pinterest short link could not be resolved.');
-      if (signal?.aborted) throw new Error('Pinterest request cancelled.');
+      if (second.status < 300 || second.status > 399) throw new Error(PINTEREST_SHORT_LINK_RESOLVED);
+      if (signal?.aborted) throw new Error(PINTEREST_REQUEST_STOPPED);
       const resolved = pinterestPinRedirect(second.headers.get('location') ?? '', apiUrl);
-      if (!resolved) throw new Error('Pinterest short link did not resolve to a public Pin.');
+      if (!resolved) throw new Error(PINTEREST_SHORT_LINK_PUBLIC);
       return resolved;
     } catch (error) {
-      if (signal?.aborted) throw new Error('Pinterest request cancelled.');
-      if (controller.signal.aborted) throw new Error('Pinterest short link resolution timed out.');
+      if (signal?.aborted) throw new Error(PINTEREST_REQUEST_STOPPED);
+      if (controller.signal.aborted) throw new Error(PINTEREST_SHORT_LINK_TIMED_OUT);
       const message = error instanceof Error ? error.message : '';
-      if (message.startsWith('Pinterest short link')) throw error;
-      throw new Error('Pinterest short link could not be resolved.');
+      if (message.startsWith(PINTEREST_SHORT_LINK_PREFIX)) throw error;
+      throw new Error(PINTEREST_SHORT_LINK_RESOLVED);
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
   }
   private async searchPage(query: string, page: number, results: PinterestSearchItem[], thumbnailUrls: Map<string, string>, parentSignal?: AbortSignal, orientation: Orientation = 'all'): Promise<PinterestSearchPage> {
@@ -763,7 +751,7 @@ export class GalleryDlWorker {
   async search(input: unknown, page: unknown, options?: SearchOptions): Promise<PinterestSearchPage> {
     const orientation = searchOrientation(options, 'pinterest');
     const query = validatePinterestSearchQuery(input);
-    if (!query) throw new Error('Enter 2–100 characters to search Pinterest.');
+    if (!query) throw new Error('Enter 2 to 100 characters to search Pinterest.');
     if (typeof page !== 'number' || !Number.isInteger(page) || page < 1 || page > 3) throw new Error('Invalid search request.');
     const key = query.toLocaleLowerCase('en-US');
     const cached = this.searchCache.get(key);
@@ -799,7 +787,7 @@ export class GalleryDlWorker {
       return pageResult;
     }, error => {
       const message = error instanceof Error ? error.message : '';
-      if (message === PINTEREST_COMPATIBILITY_ERROR || message === PINTEREST_SEARCH_TIMEOUT || message === PINTEREST_SEARCH_CANCELLED || message === PINTEREST_SEARCH_TOO_LARGE || message === PINTEREST_PRIVATE_ERROR || message === PINTEREST_SEARCH_ERROR || message.startsWith('gallery-dl 1.28.0')) return error;
+      if (isPinterestSearchPreservedMessage(message)) return error;
       return new Error(mapSearchError(message));
     });
   }
@@ -818,7 +806,7 @@ export class GalleryDlWorker {
       const pending = this.begin(args, {jobDir, kind: 'metadata', jobId: context?.jobId}, () => undefined);
       const result = await pending;
       job.check();
-      if (result.stdoutTruncated || Buffer.byteLength(result.stdout, 'utf8') > MAX_METADATA_BYTES) throw new Error('Pinterest metadata output was too large.');
+      if (result.stdoutTruncated || Buffer.byteLength(result.stdout, 'utf8') > MAX_METADATA_BYTES) throw new Error(PINTEREST_RETURNED_TOO_MUCH_MESSAGE);
       const output = result.stdout;
       if (result.code !== 0 || searchStderrFailed(result.stderr)) throw new Error(mapError(result.stderr));
       // One bounded JSONL parse catches [-1] even when gallery-dl exits zero;
@@ -831,9 +819,7 @@ export class GalleryDlWorker {
       return metadata;
     }, error => {
       const message = error instanceof Error ? error.message : '';
-      if (message === PINTEREST_SNAPSHOT_ERROR || message === 'Pinterest request timed out.') return new Error(message);
-      if (message === 'Enter a valid public Pinterest Pin URL.' || message.startsWith('Pinterest short link') || message.startsWith('gallery-dl 1.28.0')) return error;
-      if (message === PINTEREST_STORY_ERROR || message.includes('metadata was too large') || message.includes('incomplete') || message === PINTEREST_PRIVATE_ERROR || message === PINTEREST_YTDLP_ERROR) return error;
+      if (isPinterestMetadataPreservedMessage(message)) return error;
       return new Error(mapError(message || PINTEREST_ERROR));
     });
   }
@@ -848,7 +834,7 @@ export class GalleryDlWorker {
         const snapshot = this.searchSnapshots.get(valid.pinId);
         if (!snapshot) throw new Error(PINTEREST_SNAPSHOT_ERROR);
         const item = snapshot.metadata.items[itemIndex - 1];
-        if (!item || item.kind !== expectedKind) throw new Error('Pinterest download media did not match its verified metadata.');
+        if (!item || item.kind !== expectedKind) throw new Error(PINTEREST_DOWNLOAD_MISMATCH_MESSAGE);
         if (item.kind === 'video') throw new Error(PINTEREST_OPAQUE_VIDEO_ERROR);
         target = snapshot.mediaUrls[itemIndex - 1];
         range = '1';
@@ -861,7 +847,7 @@ export class GalleryDlWorker {
       const pending = this.begin(args, {jobDir, kind: 'download', jobId, emit}, () => undefined);
       const result = await pending;
       context.check();
-      if (result.stdoutTruncated) throw new Error('Pinterest download output was too large.');
+      if (result.stdoutTruncated) throw new Error(PINTEREST_DOWNLOAD_TOO_MUCH_MESSAGE);
       // Download mode writes completed file paths to stdout, not metadata JSON.
       // Artifact discovery and validation are performed from the private job directory below.
       // gallery-dl treats --filesize-max rejection as a successful skip.
@@ -869,11 +855,11 @@ export class GalleryDlWorker {
       if (result.code !== 0 || /error when extracting download urls/i.test(result.stderr)) throw new Error(mapError(result.stderr, true));
       if (/no module named ['"]?yt[_-]?dlp|yt[_-]?dlp.*(?:module|required|not found|missing)|(?:module|package).*yt[_-]?dlp/i.test(result.stderr)) throw new Error(PINTEREST_YTDLP_ERROR);
       const scanned = outputFiles(jobDir);
-      if (scanned.symlink || scanned.files.length > MAX_OUTPUT_FILES) throw new Error('Pinterest download failed its safety check.');
+      if (scanned.symlink || scanned.files.length > MAX_OUTPUT_FILES) throw new Error(PINTEREST_SAFETY_ERROR);
       const mediaFiles = scanned.files.filter((file) => !file.endsWith('.part') && !file.endsWith('.tmp') && !file.endsWith('.ytdl'));
-      if (mediaFiles.length !== 1 || !/^pinterest\.(?:jpe?g|png|mp4)$/i.test(basename(mediaFiles[0])) || resolve(mediaFiles[0]) !== join(resolve(jobDir), basename(mediaFiles[0]))) throw new Error('Pinterest download did not produce exactly one safe media artifact.');
+      if (mediaFiles.length !== 1 || !/^pinterest\.(?:jpe?g|png|mp4)$/i.test(basename(mediaFiles[0])) || resolve(mediaFiles[0]) !== join(resolve(jobDir), basename(mediaFiles[0]))) throw new Error(PINTEREST_NOT_ONE_FILE_MESSAGE);
       const safe = validateOutput(mediaFiles[0], jobDir);
-      if (safe.kind !== expectedKind) throw new Error('Pinterest download media did not match its verified metadata.');
+      if (safe.kind !== expectedKind) throw new Error(PINTEREST_DOWNLOAD_MISMATCH_MESSAGE);
       // Successful media stays in its private managed provider job directory so
       // Resolve/history can continue to reference it after this worker returns.
       // Failed/cancelled jobs are removed in the finally block.
@@ -885,7 +871,11 @@ export class GalleryDlWorker {
       const filesystemMessage = downloadFileSystemMessage(error);
       if (filesystemMessage) return new Error(filesystemMessage);
       const message = error instanceof Error ? error.message : '';
-      const userMessage = message === PINTEREST_SNAPSHOT_ERROR || message === PINTEREST_OPAQUE_VIDEO_ERROR || message === PINTEREST_YTDLP_ERROR || message.startsWith('The download folder path') || message.startsWith('gallery-dl 1.28.0') ? message : message.includes('limit') || message.includes('safety') || message.includes('signature') || message.includes('output') || message.includes('exactly one') ? message : mapError(message || PINTEREST_DOWNLOAD_ERROR, true);
+      if (message.startsWith(SAFE_FS_ERROR_PREFIX)) {
+        try { this.session.directory.verify(); }
+        catch { return new Error(MANAGED_ROOT_FAILURE_MESSAGE); }
+      }
+      const userMessage = isPinterestDownloadPreservedMessage(message) ? message : mapError(message || PINTEREST_DOWNLOAD_ERROR, true);
       return new Error(userMessage);
     });
   }
@@ -893,7 +883,7 @@ export class GalleryDlWorker {
     const pending = this.jobs.cancel(jobId);
     if (!pending) return null;
     const current = this.current;
-    if (current?.kind === 'download' && current.jobId) current.emit?.({jobId: current.jobId, state: 'downloading', percent: null, message: 'Cancelling download…'});
+    if (current?.kind === 'download' && current.jobId) current.emit?.({jobId: current.jobId, state: 'downloading', percent: null, message: 'Stopping download…'});
     return pending;
   }
 

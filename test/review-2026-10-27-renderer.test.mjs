@@ -38,7 +38,7 @@ test('an action result outlives host polls for a bounded window, then the host m
   const realNow = Date.now; Date.now = () => now; t.after(() => { Date.now = realNow; });
   const h = await boot({ historyList: async () => [record('one')] });
   h.test.setSurface('library'); await h.flush();
-  find(h.elements.get('history-list').children[0], (e) => e.tagName === 'BUTTON' && e.textContent === 'Media Pool').click(); await h.flush();
+  find(h.elements.get('history-list').children[0], (e) => e.tagName === 'BUTTON' && e.textContent === 'Add to Media Pool').click(); await h.flush();
   assert.equal(h.elements.get('message').textContent, 'one.mp4 is missing. Relink it first.');
   now += 8_000;
   h.elements.get('refresh-btn').click(); await h.flush();
@@ -52,7 +52,7 @@ test('a second action result replaces the first one', async () => {
   const h = await boot({ historyList: async () => [record('one')], historyCopy: async () => { throw new Error('Could not copy the path.'); } });
   h.test.setSurface('library'); await h.flush();
   const row = () => h.elements.get('history-list').children[0];
-  find(row(), (e) => e.tagName === 'BUTTON' && e.textContent === 'Media Pool').click(); await h.flush();
+  find(row(), (e) => e.tagName === 'BUTTON' && e.textContent === 'Add to Media Pool').click(); await h.flush();
   assert.equal(h.elements.get('message').textContent, 'one.mp4 is missing. Relink it first.');
   find(row(), (e) => e.tagName === 'BUTTON' && e.textContent === 'More').click(); await h.flush();
   find(row(), (e) => e.getAttribute?.('role') === 'menuitem' && e.textContent === 'Copy path').click(); await h.flush();
@@ -64,7 +64,7 @@ test('a host status refresh after a failed status call replaces the failure text
   const status = h.api.getStatus;
   h.api.getStatus = async () => { throw new Error('bridge down'); };
   h.elements.get('refresh-btn').click(); await h.flush();
-  assert.equal(h.elements.get('message').textContent, 'Renderer call failed: bridge down');
+  assert.equal(h.elements.get('message').textContent, 'ClipDock panel error: bridge down');
   h.api.getStatus = status;
   h.elements.get('refresh-btn').click(); await h.flush();
   assert.equal(h.elements.get('message').textContent, 'Ready');
@@ -77,16 +77,16 @@ test('a History action keeps the shown batch and focus on a row past the first b
   const list = h.elements.get('history-list');
   h.elements.get('history-show-more').click(); h.elements.get('history-show-more').click(); await h.flush();
   assert.equal(list.children.length, 45);
-  const reveal = find(list.children[39], (e) => e.tagName === 'BUTTON' && e.textContent === 'Reveal in Finder' && e.className.includes('reveal'));
+  const reveal = find(list.children[39], (e) => e.tagName === 'BUTTON' && e.textContent === 'Show in folder' && e.className.includes('reveal'));
   reveal.focus(); reveal.click(); await h.flush();
   assert.equal(list.children.length, 45, 'the batch resets only for a query or filter change');
   assert.equal(attached(list, h.activeElement), true, 'focus stays inside the rebuilt list');
-  assert.equal(h.activeElement.getAttribute('aria-label'), 'Reveal in Finder: r40.mp4');
+  assert.equal(h.activeElement.getAttribute('aria-label'), 'Show in folder: r40.mp4');
   fire(h.elements.get('history-search-input'), 'input'); await h.flush();
   assert.equal(list.children.length, 20, 'a query change still resets the batch');
 });
 
-test('Cmd+Enter downloads only while the clip detail with its download control is visible', async () => {
+test('Cmd+Enter downloads only while the clip panel with its download control is visible', async () => {
   const h = await boot();
   await search(h); await open(h, 0);
   h.test.setSurface('queue'); await h.flush();
@@ -95,7 +95,7 @@ test('Cmd+Enter downloads only while the clip detail with its download control i
   h.test.setSurface('search'); await h.flush();
   fire(h.elements.get('back-to-results'), 'click'); await h.flush();
   h.keydown({ key: 'Enter', ctrlKey: true }); await h.flush();
-  assert.equal(h.downloads.length, 0, 'closed clip detail: no download');
+  assert.equal(h.downloads.length, 0, 'closed clip panel: no download');
   await open(h, 0);
   h.keydown({ key: 'Enter', metaKey: true }); await h.flush();
   assert.deepEqual(h.downloads.map((entry) => entry.url), ['https://www.youtube.com/watch?v=aaaaaaaaaaa']);
@@ -109,7 +109,7 @@ test('marking a result updates its frame in place instead of rebuilding the shee
   mark.checked = true; fire(mark, 'change'); await h.flush();
   assert.equal(rows(h)[1], row, 'the marked frame is the same element');
   assert.equal(row.getAttribute('aria-selected'), 'true');
-  assert.equal(mark.getAttribute('aria-label'), 'Remove B from the staged selection');
+  assert.equal(mark.getAttribute('aria-label'), 'Remove B from the selected clips');
   assert.equal(h.elements.get('selection-count').textContent, '1 selected');
   mark.checked = false; fire(mark, 'change'); await h.flush();
   assert.equal(row.getAttribute('aria-selected'), 'false');
@@ -127,7 +127,7 @@ test('a run of completed downloads scans the workspace once, when the queue goes
   assert.equal(scans, before, 'a queued download is still pending');
   h.downloads[1].resolve({ cardId: 'card-2', fileName: 'B.mp4' }); await h.flush();
   assert.equal(scans, before + 1);
-  assert.equal(h.elements.get('workspace-status').textContent, `${before + 1} stored files · 0 B`);
+  assert.equal(h.elements.get('workspace-status').textContent, `ClipDock folder: ${before + 1} files · 0 B`);
 });
 
 test('Settings shows why the download folder is unusable', async () => {
@@ -137,5 +137,5 @@ test('Settings shows why the download folder is unusable', async () => {
   assert.equal(h.elements.get('settings-folder-note').textContent, error);
   h.api.downloadFolderStatus = async () => ({ folder: '/Volumes/T7/ClipDock', userSelected: true });
   h.test.setSurface('search'); h.test.setSurface('settings'); await h.flush();
-  assert.equal(h.elements.get('settings-folder-note').textContent, 'Custom folder: new downloads and the managed workspace use this location. Files already elsewhere are kept.');
+  assert.equal(h.elements.get('settings-folder-note').textContent, 'Custom folder: new downloads go here. Existing files stay where they are.');
 });

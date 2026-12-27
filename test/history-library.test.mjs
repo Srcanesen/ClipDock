@@ -106,7 +106,7 @@ function loadRenderer({ records = [], hostStatus = null, historyListImpl = null,
   elements.get('history-empty-state').className = 'library-empty-state history-empty-state hidden';
   elements.get('history-empty-state').hidden = true;
   elements.get('history-empty-title').textContent = 'No clips match.';
-  elements.get('history-empty-hint').textContent = 'Clear the search or pick another filter.';
+  elements.get('history-empty-hint').textContent = 'Clear the search or choose another filter.';
   elements.get('history-provider-filter').value = 'all';
   elements.get('history-availability-filter').value = 'all';
   elements.get('youtube-target-bin').value = 'active';
@@ -183,14 +183,14 @@ test('history shows 20 then 40 rows and a truthful count status; Show more hides
   const { context, elements } = loadRenderer({ records });
   await context.refreshHistory();
   assert.equal(elements.get('history-list').children.length, 20, 'initial visible batch is 20');
-  assert.equal(elements.get('history-status').textContent, 'Showing 20 of 45 downloads.');
+  assert.equal(elements.get('history-status').textContent, 'Showing 20 of 45 clips in History.');
   assert.equal(elements.get('history-show-more').classList.contains('hidden'), false);
   elements.get('history-show-more').listeners.click();
   assert.equal(elements.get('history-list').children.length, 40, 'Show more adds exactly 20');
-  assert.equal(elements.get('history-status').textContent, 'Showing 40 of 45 downloads.');
+  assert.equal(elements.get('history-status').textContent, 'Showing 40 of 45 clips in History.');
   elements.get('history-show-more').listeners.click();
   assert.equal(elements.get('history-list').children.length, 45);
-  assert.equal(elements.get('history-status').textContent, 'Showing 45 of 45 downloads.');
+  assert.equal(elements.get('history-status').textContent, '45 clips in History.');
   assert.equal(elements.get('history-show-more').classList.contains('hidden'), true, 'Show more hides once everything is visible');
   // Order stays newest-first (backend order), not reordered by the library.
   assert.equal(elements.get('history-list').children[0].dataset.recordId, 'h1');
@@ -219,7 +219,7 @@ test('query and filter changes reset the visible batch back to 20', async () => 
   elements.get('history-availability-filter').value = 'missing';
   elements.get('history-availability-filter').listeners.change();
   assert.equal(elements.get('history-list').children.length, 0, 'availability change resets batch and filters');
-  assert.equal(elements.get('history-status').textContent, 'No history entries match the current search or filters.');
+  assert.equal(elements.get('history-status').textContent, 'No clips match the current search or filters.');
 });
 
 test('aria-live status covers loading, empty, and no-match states', async () => {
@@ -230,16 +230,16 @@ test('aria-live status covers loading, empty, and no-match states', async () => 
   assert.equal(elements.get('history-status').textContent, 'Loading history…');
   resolveList([]);
   await pending;
-  assert.equal(elements.get('history-status').textContent, 'No downloads in history yet.');
+  assert.equal(elements.get('history-status').textContent, 'No downloads saved yet.');
   api.historyList = async () => [historyRecord({ id: 'only', title: 'Solo' })];
   await context.refreshHistory();
   elements.get('history-search-input').value = 'nothing matches';
   elements.get('history-search-input').listeners.input();
-  assert.equal(elements.get('history-status').textContent, 'No history entries match the current search or filters.');
+  assert.equal(elements.get('history-status').textContent, 'No clips match the current search or filters.');
   assert.equal(elements.get('history-status').getAttribute('role'), null, 'role lives on the static markup');
   elements.get('history-search-input').value = '';
   elements.get('history-search-input').listeners.input();
-  assert.equal(elements.get('history-status').textContent, 'Showing 1 of 1 download.');
+  assert.equal(elements.get('history-status').textContent, '1 clip in History.');
 });
 
 test('empty History uses empty-history copy for start, filters and recovery; filtered no-match keeps today\'s copy', async () => {
@@ -256,15 +256,15 @@ test('empty History uses empty-history copy for start, filters and recovery; fil
   finishList([]);
   await loading;
   assert.equal(empty.hidden, false, 'empty state appears on first start');
-  assert.equal(title.textContent, 'Nothing downloaded yet.');
-  assert.equal(hint.textContent, 'Downloads you finish will appear here.');
-  assert.equal(elements.get('history-status').textContent, 'No downloads in history yet.');
+  assert.equal(title.textContent, 'No downloads saved yet.');
+  assert.equal(hint.textContent, 'Clips you download will be listed here.');
+  assert.equal(elements.get('history-status').textContent, 'No downloads saved yet.');
 
   elements.get('history-provider-filter').value = 'pexels';
   elements.get('history-provider-filter').listeners.change();
   assert.equal(empty.hidden, false, 'empty History with a filter still fits an empty History');
-  assert.equal(title.textContent, 'Nothing downloaded yet.');
-  assert.equal(elements.get('history-status').textContent, 'No downloads in history yet.');
+  assert.equal(title.textContent, 'No downloads saved yet.');
+  assert.equal(elements.get('history-status').textContent, 'No downloads saved yet.');
   elements.get('history-provider-filter').value = 'all';
   elements.get('history-provider-filter').listeners.change();
 
@@ -275,7 +275,7 @@ test('empty History uses empty-history copy for start, filters and recovery; fil
   api.historyList = async () => records;
   await context.refreshHistory();
   assert.equal(empty.hidden, false, 'a successful load restores the empty state');
-  assert.equal(title.textContent, 'Nothing downloaded yet.');
+  assert.equal(title.textContent, 'No downloads saved yet.');
 
   records = [historyRecord({ id: 'only', title: 'Only clip' })];
   await context.refreshHistory();
@@ -283,13 +283,13 @@ test('empty History uses empty-history copy for start, filters and recovery; fil
   elements.get('history-search-input').listeners.input();
   assert.equal(empty.hidden, false);
   assert.equal(title.textContent, 'No clips match.');
-  assert.equal(hint.textContent, 'Clear the search or pick another filter.');
-  assert.equal(elements.get('history-status').textContent, 'No history entries match the current search or filters.');
+  assert.equal(hint.textContent, 'Clear the search or choose another filter.');
+  assert.equal(elements.get('history-status').textContent, 'No clips match the current search or filters.');
   elements.get('history-search-input').value = '';
   elements.get('history-search-input').listeners.input();
 });
 
-test('empty History copy follows deleting the last record and Clear history', async () => {
+test('empty History copy follows deleting the last record and Clear History…', async () => {
   let records = [historyRecord({ id: 'last', title: 'Last clip' })];
   const { context, elements, api } = loadRenderer({ records: [], historyListImpl: async () => records, historyDeleteImpl: async () => { records = []; return { deleted: true, removed: true }; } });
   const empty = elements.get('history-empty-state');
@@ -300,18 +300,18 @@ test('empty History copy follows deleting the last record and Clear history', as
   const record = records[0];
   await context.historyAction(record, 'delete');
   assert.equal(empty.hidden, false);
-  assert.equal(title.textContent, 'Nothing downloaded yet.');
-  assert.equal(hint.textContent, 'Downloads you finish will appear here.');
-  assert.equal(elements.get('history-status').textContent, 'No downloads in history yet.');
+  assert.equal(title.textContent, 'No downloads saved yet.');
+  assert.equal(hint.textContent, 'Clips you download will be listed here.');
+  assert.equal(elements.get('history-status').textContent, 'No downloads saved yet.');
 
   records = [historyRecord({ id: 'clear-me', title: 'Clear clip' })];
   await context.refreshHistory();
   api.historyClear = async () => { records = []; return 1; };
   await context.clearHistory();
   assert.equal(empty.hidden, false);
-  assert.equal(title.textContent, 'Nothing downloaded yet.');
-  assert.equal(hint.textContent, 'Downloads you finish will appear here.');
-  assert.equal(elements.get('history-status').textContent, 'No downloads in history yet.');
+  assert.equal(title.textContent, 'No downloads saved yet.');
+  assert.equal(hint.textContent, 'Clips you download will be listed here.');
+  assert.equal(elements.get('history-status').textContent, 'No downloads saved yet.');
 });
 
 test('failed refresh with no matching record restores the empty state on the next status update', async () => {
@@ -342,7 +342,7 @@ test('history delete reports file and record outcomes without claiming false suc
   const message = elements.get('message');
 
   await context.historyAction(record, 'delete');
-  assert.equal(message.textContent, 'Removed from history. The file was kept.');
+  assert.equal(message.textContent, 'Removed from History. The file was kept.');
   assert.equal(message.classList.contains('err'), true, 'kept-file outcome is visible as attention, not success');
 
   result = { deleted: false, removed: false };
@@ -352,12 +352,12 @@ test('history delete reports file and record outcomes without claiming false suc
 
   result = { deleted: true, removed: true };
   await context.historyAction(record, 'delete');
-  assert.equal(message.textContent, 'Removed from history and deleted the managed file.');
+  assert.equal(message.textContent, 'Removed from History and deleted the file.');
   assert.equal(message.classList.contains('ok'), true);
 
   result = { deleted: true, removed: true, historyWriteFailed: true };
   await context.historyAction(record, 'delete');
-  assert.equal(message.textContent, 'File deleted, but download history could not be updated.');
+  assert.equal(message.textContent, 'File deleted, but History could not be updated.');
   assert.equal(message.classList.contains('err'), true, 'persistence warning is never presented as full success');
 });
 

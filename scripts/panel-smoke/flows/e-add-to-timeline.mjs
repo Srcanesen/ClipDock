@@ -26,16 +26,16 @@ export default {
       await setIntent(ctx, 'end');
       await setTargetBin(ctx, 'active');
       const action = await driver.text('#download-youtube-btn');
-      expectEqual('action label', 'Add to timeline end', action);
+      expectEqual('action label', 'Add to timeline', action);
       await driver.click('#download-youtube-btn');
       await driver.click('#surface-nav-queue');
       await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 1 && cards[0].dataset.state === 'completed'; })()`, { equals: true, timeoutMs: 20000, label: 'clip 1 downloaded and handed off' });
       const status = await driver.text('#youtube-download-queue .download-card [data-field="status"]');
-      expectEqual('clip 1 card status', 'Added to the active timeline.', status);
+      expectEqual('clip 1 card status', 'Added to the end of the timeline.', status);
       const files = mediaFiles(ctx.downloadFolder);
       expectEqual('one downloaded file', 1, files.length);
       expectEqual('clip 1 file name', 'Dock Test Clip 04 [ytdock00004] [Custom range].mp4', path.basename(files[0]));
-      return { expected: { status: 'Added to the active timeline.', file: 'Dock Test Clip 04 [ytdock00004] [Custom range].mp4' }, actual: { status, file: path.basename(files[0]) }, screenshot: await ctx.screenshot('02-clip1-at-end.png') };
+      return { expected: { status: 'Added to the end of the timeline.', file: 'Dock Test Clip 04 [ytdock00004] [Custom range].mp4' }, actual: { status, file: path.basename(files[0]) }, screenshot: await ctx.screenshot('02-clip1-at-end.png') };
     });
 
     await ctx.step('move the Resolve playhead to 00:00:09:00 for the neighbour clip', async () => {
@@ -61,7 +61,7 @@ export default {
       expectIncludes('neighbour card status', 'Added at the playhead.', statuses.join(' | '));
       const files = mediaFiles(ctx.downloadFolder).map((file) => path.basename(file)).sort();
       expectEqual('two downloaded files', ['Dock Test Clip 04 [ytdock00004] [Custom range].mp4', 'Dock Test Clip 06 [ytdock00006] [Custom range].mp4'], files);
-      return { expected: { statuses: ['Added to the active timeline.', 'Added at the playhead.'] }, actual: { statuses, files }, screenshot: await ctx.screenshot('03-neighbor-at-playhead.png') };
+      return { expected: { statuses: ['Added to the end of the timeline.', 'Added at the playhead.'] }, actual: { statuses, files }, screenshot: await ctx.screenshot('03-neighbor-at-playhead.png') };
     });
 
     await ctx.stepResolveOnly('Resolve readback: neighbour starts at 00:00:09:00 with its 2 second range', async () => {
@@ -99,7 +99,7 @@ export default {
       expectIncludes('clip 2 card status', 'Added at the playhead.', statuses.join(' | '));
       const files = mediaFiles(ctx.downloadFolder).map((file) => path.basename(file)).sort();
       expectEqual('three downloaded files', ['Dock Test Clip 04 [ytdock00004] [Custom range].mp4', 'Dock Test Clip 05 [ytdock00005] [Custom range].mp4', 'Dock Test Clip 06 [ytdock00006] [Custom range].mp4'], files);
-      return { expected: { statuses: ['Added to the active timeline.', 'Added at the playhead.'] }, actual: { statuses, files }, screenshot: await ctx.screenshot('04-clip2-at-playhead.png') };
+      return { expected: { statuses: ['Added to the end of the timeline.', 'Added at the playhead.'] }, actual: { statuses, files }, screenshot: await ctx.screenshot('04-clip2-at-playhead.png') };
     });
 
     await ctx.stepResolveOnly('Resolve readback: clips are in the right bins, at end and playhead, and the inserted clip ends at the neighbour without overwriting it', async () => {

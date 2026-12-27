@@ -75,7 +75,7 @@ interface TimelineLike {
 type DestinationCheck = () => Promise<TransferResult | null>;
 const destinationChanged = (): TransferResult => ({
   ok: false, kind: 'destination-changed',
-  message: 'Resolve destination changed during transfer. Check the active project, timeline and bin, then retry. Earlier transfer steps may already have completed.',
+  message: 'Resolve changed the active project, timeline or bin during the transfer. Check them, then try again. Earlier steps may already have finished.',
 });
 
 /** Prefer persistent Resolve IDs: native bridges may return fresh wrappers. */
@@ -281,7 +281,7 @@ async function openTargetContext(mediaPool: unknown, targetBin: TargetBin, check
   try {
     const root = await (mediaPool as MediaPoolLike).GetRootFolder();
     if (!root) {
-      return await fail({ ok: false, kind: 'bin-error', message: 'Resolve returned no root Media Pool folder.' });
+      return await fail({ ok: false, kind: 'bin-error', message: 'Resolve has no Media Pool folder.' });
     }
     let folder = await findSubFolder(root, CLIPDOCK_BIN);
     if (!folder) {
@@ -292,7 +292,7 @@ async function openTargetContext(mediaPool: unknown, targetBin: TargetBin, check
         return await fail({
           ok: false,
           kind: 'bin-error',
-          message: `Could not create the "${CLIPDOCK_BIN}" bin in the Media Pool.`,
+          message: `Couldn't create the “${CLIPDOCK_BIN}” bin in the Media Pool.`,
         });
       }
       folder = created;
@@ -308,13 +308,13 @@ async function openTargetContext(mediaPool: unknown, targetBin: TargetBin, check
       return await fail({
         ok: false,
         kind: 'bin-error',
-        message: `Could not switch to the "${CLIPDOCK_BIN}" bin.`,
+        message: `Couldn't switch to the “${CLIPDOCK_BIN}” bin.`,
       });
     }
     check = checkFolder(folderId);
     return { folder, binLabel: 'ClipDock', restore, check, markerCheck: folderCheck([folderId], false) };
   } catch (err) {
-    return await fail({ ok: false, kind: 'bin-error', message: `Resolve API call failed: ${msg(err)}.` });
+    return await fail({ ok: false, kind: 'bin-error', message: `Resolve call failed: ${msg(err)}.` });
   }
 }
 
@@ -356,11 +356,11 @@ async function applyAutomation(project: unknown, timeline: unknown, clip: unknow
 function timelineSuccess(placement: TimelinePlacement, warning: AutomationWarning, automation?: TimelineAutomation): TransferResult {
   const kind = placement === 'playhead' ? 'timeline-inserted' : 'timeline-appended';
   if (warning === 'destination-changed') {
-    const completed = placement === 'playhead' ? 'Added at the captured playhead.' : 'Added to the captured timeline.';
-    return { ok: true, kind, message: `${completed} Resolve destination changed after the append.${automation ? ' ClipDock color/marker updates may be incomplete.' : ''}` };
+    const completed = placement === 'playhead' ? 'Added at the playhead.' : 'Added to the end of the timeline.';
+    return { ok: true, kind, message: `${completed} Resolve changed the active timeline during the transfer.${automation ? ' Markers may be incomplete.' : ''}` };
   }
-  const completed = placement === 'playhead' ? 'Added at the playhead.' : 'Added to the active timeline.';
-  return { ok: true, kind, message: `${completed}${warning ? ' ClipDock color/markers unavailable.' : ''}` };
+  const completed = placement === 'playhead' ? 'Added at the playhead.' : 'Added to the end of the timeline.';
+  return { ok: true, kind, message: `${completed}${warning ? ' Markers could not be added.' : ''}` };
 }
 
 export function createTransfer(
@@ -371,7 +371,7 @@ export function createTransfer(
   const validatePath = typeof platformOrOptions === 'object' ? platformOrOptions.validatePath : undefined;
   const takePristine = typeof platformOrOptions === 'object' ? platformOrOptions.takePristine : undefined;
   const instancePlatform: string | undefined = typeof platformOrOptions === 'string' ? platformOrOptions : platformOrOptions?.platform;
-  const trustedPathFailure = (): TransferResult => ({ ok: false, kind: 'import-failed', message: 'Media file no longer satisfies its trusted path boundary.' });
+  const trustedPathFailure = (): TransferResult => ({ ok: false, kind: 'import-failed', message: 'The file failed the safety check and cannot be added to Resolve. Download it again.' });
   function trustedPath(filePath: string): string | null {
     return validatePath ? validatePath(filePath) : filePath;
   }
@@ -440,19 +440,19 @@ export function createTransfer(
           error: {
             ok: false,
             kind: 'bridge-error',
-            message: 'WorkflowIntegration.Initialize failed. Is the plugin installed for Resolve Studio?',
+            message: 'Could not connect to Resolve. Check that ClipDock is installed for Resolve Studio.',
           },
         };
       }
       const resolve = await workflowIntegration.GetResolve();
       if (!resolve) {
         binIndex = null;
-        return { error: { ok: false, kind: 'bridge-error', message: 'GetResolve returned no Resolve object.' } };
+        return { error: { ok: false, kind: 'bridge-error', message: 'Resolve did not respond. Keep Resolve open, then click Retry.' } };
       }
       return { resolve };
     } catch (err) {
       binIndex = null;
-      return { error: { ok: false, kind: 'bridge-error', message: `Resolve bridge call failed: ${msg(err)}.` } };
+      return { error: { ok: false, kind: 'bridge-error', message: `Resolve connection failed: ${msg(err)}.` } };
     }
   }
 
@@ -472,7 +472,7 @@ export function createTransfer(
       const storage = await (resolve as ResolveLike).GetMediaStorage();
       if (!storage) {
         binIndex = null;
-        return { ok: false, kind: 'bridge-error', message: 'Resolve returned no MediaStorage object.' };
+        return { ok: false, kind: 'bridge-error', message: 'Resolve returned no Media Storage.' };
       }
       let clips: unknown;
       try {
@@ -496,7 +496,7 @@ export function createTransfer(
         return {
           ok: false,
           kind: 'import-failed',
-          message: `Import failed: ${msg(err)}. Make sure a project is open in Resolve.`,
+          message: `Couldn't add to Media Pool: ${msg(err)}. Make sure a project is open in Resolve.`,
         };
       }
       const clip = Array.isArray(clips) && clips.length > 0 ? clips[0] : null;
@@ -504,13 +504,13 @@ export function createTransfer(
         return {
           ok: false,
           kind: 'import-failed',
-          message: 'Import failed: Resolve added no clips. Make sure a project is open in Resolve.',
+          message: "Couldn't add to Media Pool: Resolve added no clip. Make sure a project is open in Resolve.",
         };
       }
       return { clip, reused: false };
     } catch (err) {
       binIndex = null;
-      return { ok: false, kind: 'bridge-error', message: `Resolve API call failed: ${msg(err)}.` };
+      return { ok: false, kind: 'bridge-error', message: `Resolve call failed: ${msg(err)}.` };
     }
   }
 
@@ -518,7 +518,7 @@ export function createTransfer(
     ok: true,
     kind: 'imported',
     importedCount: 1,
-    message: 'Imported 1 clip to the Media Pool.',
+    message: 'Added 1 clip to the Media Pool.',
   });
 
   async function importToMediaPoolTransaction(filePath: string, targetBin: TargetBin): Promise<TransferResult> {
@@ -529,13 +529,13 @@ export function createTransfer(
       const project = await currentProject(r.resolve);
       if (!project) {
         binIndex = null;
-        return { ok: false, kind: 'no-project', message: 'No project is open in Resolve. Open a project, then retry.' };
+        return { ok: false, kind: 'no-project', message: 'Open a project in Resolve, then try again.' };
       }
       const checkDestination = await captureDestination(r.resolve, project);
       const mediaPool = await (project as ProjectLike).GetMediaPool();
       if (!mediaPool) {
         binIndex = null;
-        return { ok: false, kind: 'bridge-error', message: 'Resolve returned no MediaPool object.' };
+        return { ok: false, kind: 'bridge-error', message: 'Resolve returned no Media Pool.' };
       }
       const ctx = await openTargetContext(mediaPool, targetBin, checkDestination);
       if ('error' in ctx) { binIndex = null; return ctx.error; }
@@ -547,21 +547,21 @@ export function createTransfer(
         // A successful native import cannot be undone by a later check. Only
         // reuse (which has not mutated Resolve) can still fail revalidation.
         if (!imported.reused) return changed ? {
-          ...importedOk(), message: 'Imported 1 clip to the captured Media Pool bin. Resolve destination changed after the import.',
+          ...importedOk(), message: 'Added 1 clip to the Media Pool. Resolve changed the active bin during the transfer.',
         } : importedOk();
         if (changed) return changed;
         if (!trustedPath(filePath)) return trustedPathFailure();
         return {
           ok: true,
           kind: 'already-imported',
-          message: `Already imported to the ${ctx.binLabel} bin — using the existing clip.`,
+          message: `Already in the ${ctx.binLabel} bin; using the existing clip.`,
         };
       } finally {
         await ctx.restore();
       }
     } catch (err) {
       binIndex = null;
-      return { ok: false, kind: 'bridge-error', message: `Resolve API call failed: ${msg(err)}.` };
+      return { ok: false, kind: 'bridge-error', message: `Resolve call failed: ${msg(err)}.` };
     }
   }
 
@@ -577,21 +577,21 @@ export function createTransfer(
       const project = pm ? await (pm as ProjectManagerLike).GetCurrentProject() : null;
       if (!project) {
         binIndex = null;
-        return { ok: false, kind: 'no-project', message: 'No project is open in Resolve. Open a project, then retry.' };
+        return { ok: false, kind: 'no-project', message: 'Open a project in Resolve, then try again.' };
       }
       const timeline = await (project as ProjectLike).GetCurrentTimeline();
       if (!timeline) {
         return {
           ok: false,
           kind: 'no-timeline',
-          message: 'The current project has no active timeline. Open a timeline, then retry.',
+          message: 'No timeline is open. Open a timeline, then try again.',
         };
       }
       const checkDestination = await captureDestination(resolve, project, timeline);
       const mediaPool = await (project as ProjectLike).GetMediaPool();
       if (!mediaPool) {
         binIndex = null;
-        return { ok: false, kind: 'bridge-error', message: 'Resolve returned no MediaPool object.' };
+        return { ok: false, kind: 'bridge-error', message: 'Resolve returned no Media Pool.' };
       }
 
       const ctx = await openTargetContext(mediaPool, targetBin, checkDestination);
@@ -608,10 +608,10 @@ export function createTransfer(
             if (typeof resolve.OpenPage !== 'function' || typeof (clip as ClipLike).GetClipProperty !== 'function' ||
               typeof (timeline as TimelineLike).GetStartFrame !== 'function' || typeof (timeline as TimelineLike).GetStartTimecode !== 'function' ||
               typeof (timeline as TimelineLike).GetCurrentTimecode !== 'function' || typeof (timeline as TimelineLike).GetSetting !== 'function') {
-              return unsupported('Playhead insertion is unsupported by this Resolve API version.');
+              return unsupported('This version of Resolve cannot add clips at the playhead. Use Add to timeline to add it at the end.');
             }
             const openResult = await resolve.OpenPage('edit');
-            if (openResult === false || openResult === null) return unsupported('Could not open Resolve’s Edit page for playhead insertion.');
+            if (openResult === false || openResult === null) return unsupported('Couldn\'t open Resolve’s Edit page to add the clip at the playhead.');
             const frames = Number(await (clip as ClipLike).GetClipProperty('Frames'));
             const rawTimelineStartFrame = await (timeline as TimelineLike).GetStartFrame();
             const timelineStartFrame = typeof rawTimelineStartFrame === 'number' || (typeof rawTimelineStartFrame === 'string' && rawTimelineStartFrame.trim() !== '') ? Number(rawTimelineStartFrame) : NaN;
@@ -619,16 +619,16 @@ export function createTransfer(
             const currentTimecode = await (timeline as TimelineLike).GetCurrentTimecode();
             const frameRate = await timelineFrameRate(project, timeline);
             if (!Number.isInteger(frames) || frames <= 0 || !Number.isInteger(timelineStartFrame)) {
-              return unsupported('Resolve returned invalid clip or timeline frame data for playhead insertion.');
+              return unsupported('Resolve could not add the clip at the playhead (invalid timeline timing).');
             }
             const start = timecodeToFrames(startTimecode, frameRate);
             const current = timecodeToFrames(currentTimecode, frameRate);
             if (!start || !current || start.dropFrame !== current.dropFrame || current.frames < start.frames) {
-              return unsupported('Resolve returned unsupported or invalid timeline timecode for playhead insertion.');
+              return unsupported('Resolve could not add the clip at the playhead (invalid timecode).');
             }
             const recordFrame = timelineStartFrame + current.frames - start.frames;
             if (!Number.isInteger(recordFrame) || !Number.isFinite(recordFrame) || recordFrame < timelineStartFrame) {
-              return unsupported('Resolve returned an invalid playhead frame for insertion.');
+              return unsupported('Resolve could not read the playhead position.');
             }
             let appended: unknown;
             try {
@@ -638,16 +638,16 @@ export function createTransfer(
               // Resolve's endFrame is exclusive: measured with -nogui, endFrame = frames matches a plain append, frames - 1 drops the last frame.
               appended = await (mediaPool as MediaPoolLike).AppendToTimeline([{ mediaPoolItem: clip, startFrame: 0, endFrame: frames, recordFrame }]);
             } catch (err) {
-              return { ok: false, kind: 'append-failed', message: `Append to timeline failed: ${msg(err)}.` };
+              return { ok: false, kind: 'append-failed', message: `Couldn't add to the end of the timeline: ${msg(err)}.` };
             }
             const items = appendedItems(appended);
             if (!items) {
-              return { ok: false, kind: 'append-failed', message: 'Append to timeline failed: Resolve returned no usable appended clips.' };
+              return { ok: false, kind: 'append-failed', message: "Couldn't add to the end of the timeline: Resolve added no clip." };
             }
             const warning = await applyAutomation(project, timeline, clip, automation ? await itemStart(items[0]) : null, ctx.check, ctx.markerCheck, automation);
             return timelineSuccess('playhead', warning, automation);
           } catch (err) {
-            return unsupported(`Playhead insertion is unsupported: ${msg(err)}.`);
+            return unsupported(`Couldn't add at the playhead: ${msg(err)}.`);
           }
         }
 
@@ -658,11 +658,11 @@ export function createTransfer(
           if (!trustedPath(filePath)) return trustedPathFailure();
           appended = await (mediaPool as MediaPoolLike).AppendToTimeline([clip]);
         } catch (err) {
-          return { ok: false, kind: 'append-failed', message: `Append to timeline failed: ${msg(err)}.` };
+          return { ok: false, kind: 'append-failed', message: `Couldn't add to the end of the timeline: ${msg(err)}.` };
         }
         const items = appendedItems(appended);
         if (!items) {
-          return { ok: false, kind: 'append-failed', message: 'Append to timeline failed: Resolve returned no usable appended clips.' };
+          return { ok: false, kind: 'append-failed', message: "Couldn't add to the end of the timeline: Resolve added no clip." };
         }
         const warning = await applyAutomation(project, timeline, clip, automation ? await itemStart(items[0]) : null, ctx.check, ctx.markerCheck, automation);
         return timelineSuccess('end', warning, automation);
@@ -671,7 +671,7 @@ export function createTransfer(
       }
     } catch (err) {
       binIndex = null;
-      return { ok: false, kind: 'bridge-error', message: `Resolve API call failed: ${msg(err)}.` };
+      return { ok: false, kind: 'bridge-error', message: `Resolve call failed: ${msg(err)}.` };
     }
   }
 

@@ -70,12 +70,12 @@ for (const outcome of ['completed', 'failed', 'cancelled']) {
     assert.equal(h.elements.get('youtube-status').textContent, 'Downloading… 44.0% · 2.0 MB/s · 3s');
     if (outcome === 'completed') h.downloads[0].resolve({ cardId: 'card', fileName: 'clip.mp4' });
     else {
-      if (outcome === 'cancelled') event({ jobId, state: 'cancelled', percent: 44, message: 'Download cancelled.' });
+      if (outcome === 'cancelled') event({ jobId, state: 'cancelled', percent: 44, message: 'Download stopped.' });
       h.downloads[0].reject(new Error('Network failed'));
     }
     await h.flush();
     assert.equal(h.test.queue()[0].status, outcome);
-    assert.equal(h.elements.get('youtube-status').textContent, outcome === 'completed' ? 'Download complete.' : outcome === 'failed' ? 'Failed: Network failed' : 'Cancelled.');
+    assert.equal(h.elements.get('youtube-status').textContent, outcome === 'completed' ? 'Download complete.' : outcome === 'failed' ? 'Download failed: Network failed. Click Retry, or Remove from list.' : 'Stopped.');
     assert.equal(h.elements.get('youtube-progress').value, 0);
   });
 }
@@ -88,10 +88,10 @@ test('a queue card shows the delivered resolution when it is lower than the requ
   await enqueue(h, stage, 'card');
   const operation = node => node.dataset?.field === 'operation' ? node.textContent : node.children?.map(operation).find(Boolean);
   const card = () => operation(h.elements.get('youtube-download-queue'));
-  assert.equal(card(), 'Best quality · 1080p · Download only · Source: YouTube');
+  assert.equal(card(), 'Original · 1080p · Download only · Source: YouTube');
   h.downloads[0].resolve({ cardId: 'card', fileName: 'clip.mp4', quality: '720p' });
   await h.flush();
-  assert.equal(card(), 'Best quality · 720p · Download only · Source: YouTube');
+  assert.equal(card(), 'Original · 720p · Download only · Source: YouTube');
 });
 
 function findButton(node, label) {

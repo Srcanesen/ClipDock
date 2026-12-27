@@ -75,14 +75,14 @@ test('a History action keeps keyboard focus on its row, including actions from t
   const h = await boot({ historyList: async () => [record('one'), record('two')] });
   h.test.setSurface('library'); await h.flush();
   const list = h.elements.get('history-list');
-  const reveal = (row) => find(row, (e) => e.tagName === 'BUTTON' && e.textContent === 'Reveal in Finder' && e.className.includes('reveal'));
+  const reveal = (row) => find(row, (e) => e.tagName === 'BUTTON' && e.textContent === 'Show in folder' && e.className.includes('reveal'));
   reveal(list.children[1]).focus(); reveal(list.children[1]).click(); await h.flush();
   assert.equal(attached(list, h.activeElement), true, 'quick action focus survives the refresh');
-  assert.equal(h.activeElement.getAttribute('aria-label'), 'Reveal in Finder: two.mp4');
+  assert.equal(h.activeElement.getAttribute('aria-label'), 'Show in folder: two.mp4');
   named(list.children[0], 'More').click(); await h.flush();
   find(list.children[0], (e) => e.getAttribute?.('role') === 'menuitem' && e.textContent === 'Copy path').click(); await h.flush();
   assert.equal(attached(list, h.activeElement), true, 'menu action returns focus to its row');
-  assert.equal(h.activeElement.getAttribute('aria-label'), 'Actions for one.mp4');
+  assert.equal(h.activeElement.getAttribute('aria-label'), 'More actions for one.mp4');
 });
 
 test('a History rebuild closes an open More menu instead of keeping a detached one', async () => {
@@ -92,7 +92,7 @@ test('a History rebuild closes an open More menu instead of keeping a detached o
   named(list.children[0], 'More').click(); await h.flush();
   fire(h.elements.get('history-search-input'), 'input'); await h.flush();
   h.keydown({ key: 'Escape' }); await h.flush();
-  assert.notEqual(h.activeElement?.getAttribute?.('aria-label'), 'Actions for one.mp4', 'Escape must not focus the detached trigger');
+  assert.notEqual(h.activeElement?.getAttribute?.('aria-label'), 'More actions for one.mp4', 'Escape must not focus the detached trigger');
   assert.equal(attached(list, h.activeElement) || !h.activeElement?.getAttribute?.('aria-haspopup'), true);
 });
 

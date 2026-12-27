@@ -47,7 +47,7 @@ for (const placement of ['end', 'playhead']) {
       const h = fixture({ appendResult });
       const result = await h.transfer.addToTimeline('/clip.mp4', 'active', placement, automation);
       assert.deepEqual([result.ok, result.kind, h.calls.colors, h.calls.markers], [false, 'append-failed', [], []]);
-      assert.match(result.message, /Resolve returned no usable appended clips/);
+      assert.match(result.message, /Resolve added no clip/);
       delete h.state.appendResult;
       assert.equal((await h.transfer.addToTimeline('/clip.mp4', 'active', placement, automation)).ok, true);
       assert.equal(h.calls.appends.length, 2);
@@ -175,7 +175,7 @@ test('ENG-4: unreadable or invalid returned item starts warn without placing gue
     const h = fixture({ appendResult: [{ GetStart: getStart }] });
     const result = await h.transfer.addToTimeline('/clip.mp4', 'active', 'end', automation);
     assert.equal(result.kind, 'timeline-appended');
-    assert.match(result.message, /markers unavailable/);
+    assert.match(result.message, /Markers could not be added/);
     assert.deepEqual(h.calls.markers, []);
   }
 });

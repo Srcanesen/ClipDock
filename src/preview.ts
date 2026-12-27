@@ -144,7 +144,7 @@ const NO_PROJECT: StatusSnapshot = {
   bridge: { connected: true, moduleVersion: MODULE_VERSION, resolveVersion: RESOLVE_VERSION, error: null },
   project: { name: null, loaded: false },
   timeline: { name: null, loaded: false },
-  message: 'DaVinci Resolve is connected, but no project is currently open.',
+  message: 'No project is open in Resolve. Open one to add clips; downloads still work.',
   refreshHint: 'Open a project in Resolve, then click Retry.',
 };
 
@@ -153,17 +153,17 @@ const NO_TIMELINE: StatusSnapshot = {
   bridge: { connected: true, moduleVersion: MODULE_VERSION, resolveVersion: RESOLVE_VERSION, error: null },
   project: { name: PROJECT_NAME, loaded: true },
   timeline: { name: null, loaded: false },
-  message: `Project "${PROJECT_NAME}" is open, but it has no active timeline.`,
+  message: `Project “${PROJECT_NAME}” is open, but no timeline is open.`,
   refreshHint: 'Open or create a timeline in Resolve, then click Retry.',
 };
 
 const BRIDGE_ERROR: StatusSnapshot = {
   phase: 'bridge-error',
-  bridge: { connected: false, moduleVersion: null, resolveVersion: null, error: 'Preview fixture: simulated bridge failure.' },
+  bridge: { connected: false, moduleVersion: null, resolveVersion: null, error: 'Preview fixture: simulated disconnect.' },
   project: { name: null, loaded: false },
   timeline: { name: null, loaded: false },
-  message: 'Preview fixture: simulated bridge failure.',
-  refreshHint: "ClipDock can't reach Resolve. Keep Resolve open, then click Retry.",
+  message: 'Preview fixture: simulated disconnect.',
+  refreshHint: "ClipDock can't reach Resolve. Keep Resolve open, then click Retry. Downloads still work.",
 };
 
 const FIXTURES: Record<string, StatusSnapshot> = {
@@ -187,7 +187,7 @@ const SAMPLE_CARD: PreviewSelectResult = { canceled: false, cardId: 'preview-car
 const IMPORT_OK: PreviewTransferResult = {
   ok: true,
   kind: 'imported',
-  message: 'Imported 1 clip to the Media Pool.',
+  message: 'Added 1 clip to the Media Pool.',
 };
 const TIMELINE_OK: PreviewTransferResult = {
   ok: true,
@@ -197,17 +197,17 @@ const TIMELINE_OK: PreviewTransferResult = {
 const IMPORT_FAILED: PreviewTransferResult = {
   ok: false,
   kind: 'import-failed',
-  message: 'Import failed: Resolve added no clips. Make sure a project is open in Resolve.',
+  message: "Couldn't add to Media Pool: Resolve added no clip. Make sure a project is open in Resolve.",
 };
 const NO_PROJECT_RESULT: PreviewTransferResult = {
   ok: false,
   kind: 'no-project',
-  message: 'No project is open in Resolve. Open a project, then retry.',
+  message: 'Open a project in Resolve, then try again.',
 };
 const NO_TIMELINE_RESULT: PreviewTransferResult = {
   ok: false,
   kind: 'no-timeline',
-  message: 'The current project has no active timeline. Open a timeline, then retry.',
+  message: 'No timeline is open. Open a timeline, then try again.',
 };
 const SEARCH_ITEMS: PreviewYoutubeSearchItem[] = Array.from({ length: 23 }, (_, index) => {
   const id = `preview${String(index + 1).padStart(4, '0')}`;
@@ -269,7 +269,7 @@ function previewPinterestItems(found: PreviewPinterestSearchItem): PreviewPinter
 const BRIDGE_RESULT: PreviewTransferResult = {
   ok: false,
   kind: 'bridge-error',
-  message: 'Preview fixture: simulated bridge failure.',
+  message: 'Preview fixture: simulated disconnect.',
 };
 
 // Import is duplicate-aware per (targetBin, cardId): the second import of the same
@@ -318,10 +318,10 @@ if (previewParam !== null) {
   const api: PreviewApi = {
     onHistoryPreparationProgress: callback => { preparationListener = callback; return () => { preparationListener = null; }; },
     historyRetryPreparation: async id => {
-      if (preparationRuns.has(id)) throw new Error('Conversion is already running for this item.');
+      if (preparationRuns.has(id)) throw new Error('A conversion is already running for this clip.');
       const record = historyRecords.find(record => record.id === id);
       const profile = record?.preparationFailed?.profile;
-      if (!record || !profile) throw new Error('This item has no failed conversion to retry.');
+      if (!record || !profile) throw new Error('This clip has no failed conversion to retry.');
       let cancel!: () => void;
       const cancelled = new Promise<true>(resolve => { cancel = () => resolve(true); });
       preparationRuns.set(id, { cancel });
@@ -389,23 +389,23 @@ if (previewParam !== null) {
         youtubeListener?.({ jobId, state: 'downloading', percent: 42, message: 'Downloading…', speedBytesPerSecond: 2_500_000, etaSeconds: 4 });
         if (readyAttempt === 2) throw new Error('Preview fixture: network unavailable.');
         if (readyAttempt === 3) {
-          youtubeListener?.({ jobId, state: 'cancelled', percent: null, message: 'Download cancelled.' });
-          throw new Error('Download cancelled.');
+          youtubeListener?.({ jobId, state: 'cancelled', percent: null, message: 'Download stopped.' });
+          throw new Error('Download stopped.');
         }
         // A pending mock job keeps the ready fixture deterministic for queue checks.
         if (readyAttempt === 4) return await new Promise<never>((_resolve, reject) => { readyDownloadReject = reject; });
         await new Promise((resolve) => setTimeout(resolve, previewParam === 'queue' ? 1500 : 60));
-        if (previewDownloadJob !== jobId) throw new Error('Download cancelled.');
-        if (profile !== 'original') youtubeListener?.({ jobId, state: 'processing', percent: 68, message: 'Preparing for Resolve…' });
+        if (previewDownloadJob !== jobId) throw new Error('Download stopped.');
+        if (profile !== 'original') youtubeListener?.({ jobId, state: 'processing', percent: 68, message: 'Converting for Resolve…' });
         await new Promise((resolve) => setTimeout(resolve, previewParam === 'queue' ? 1500 : 60));
-        if (previewDownloadJob !== jobId) throw new Error('Download cancelled.');
+        if (previewDownloadJob !== jobId) throw new Error('Download stopped.');
         const fileName = options.mediaMode === 'audio' ? `Preview audio [dQw4w9WgXcQ].${options.audioFormat}` : profile === 'editing' ? 'Preview video [dQw4w9WgXcQ].resolve.mov' : profile === 'original' ? 'Preview video [dQw4w9WgXcQ].mp4' : 'Preview video [dQw4w9WgXcQ].resolve.mp4';
         const result = { cardId: `preview-download-card-${++previewDownloadSequence}`, fileName, ...(options.subtitles ? { subtitle: { cardId: `preview-subtitle-card-${previewDownloadSequence}`, fileName: 'Preview video [dQw4w9WgXcQ].en.srt' } } : {}) };
-        youtubeListener?.({ jobId, state: 'completed', percent: 100, message: 'Ready for Resolve.', ...result });
+        youtubeListener?.({ jobId, state: 'completed', percent: 100, message: 'Download complete.', ...result });
         return result;
       } finally { if (previewDownloadJob === jobId) previewDownloadJob = null; }
     },
-    cancelYoutube: async (jobId) => { if (previewDownloadJob !== jobId) return false; readyDownloadReject?.(new Error('Download cancelled.')); readyDownloadReject = null; previewDownloadJob = null; youtubeListener?.({ jobId, state: 'cancelled', percent: null, message: 'Download cancelled.' }); return true; },
+    cancelYoutube: async (jobId) => { if (previewDownloadJob !== jobId) return false; readyDownloadReject?.(new Error('Download stopped.')); readyDownloadReject = null; previewDownloadJob = null; youtubeListener?.({ jobId, state: 'cancelled', percent: null, message: 'Download stopped.' }); return true; },
     onYoutubeEvent: (callback) => { youtubeListener = callback; return () => { youtubeListener = null; }; },
     loadSocialThumbnail: async () => null,
     loadSocial: async (url) => {
@@ -416,10 +416,10 @@ if (previewParam !== null) {
     downloadSocial: async (_url, _quality, _profile, jobId) => {
       if (previewDownloadJob) throw new Error('Preview fixture: only one backend job may be active.');
       previewDownloadJob = jobId;
-      try { socialListener?.({ jobId, state: 'downloading', percent: 50, message: 'Downloading…' }); await new Promise((resolve) => setTimeout(resolve, 60)); if (previewDownloadJob !== jobId) throw new Error('Download cancelled.'); const result = { cardId: `preview-social-${++previewDownloadSequence}`, fileName: 'preview-social.mp4' }; socialListener?.({ jobId, state: 'completed', percent: 100, message: 'Ready for Resolve.', ...result }); return result; }
+      try { socialListener?.({ jobId, state: 'downloading', percent: 50, message: 'Downloading…' }); await new Promise((resolve) => setTimeout(resolve, 60)); if (previewDownloadJob !== jobId) throw new Error('Download stopped.'); const result = { cardId: `preview-social-${++previewDownloadSequence}`, fileName: 'preview-social.mp4' }; socialListener?.({ jobId, state: 'completed', percent: 100, message: 'Download complete.', ...result }); return result; }
       finally { if (previewDownloadJob === jobId) previewDownloadJob = null; }
     },
-    cancelSocial: async (jobId) => { if (previewDownloadJob !== jobId) return false; previewDownloadJob = null; socialListener?.({ jobId, state: 'cancelled', percent: null, message: 'Download cancelled.' }); return true; },
+    cancelSocial: async (jobId) => { if (previewDownloadJob !== jobId) return false; previewDownloadJob = null; socialListener?.({ jobId, state: 'cancelled', percent: null, message: 'Download stopped.' }); return true; },
     onSocialEvent: (callback) => { socialListener = callback; return () => { socialListener = null; }; },
     loadPinterest: async (url) => {
       if (previewParam === 'slow') await new Promise(resolve => setTimeout(resolve, 2000));
@@ -453,61 +453,61 @@ if (previewParam !== null) {
       try {
         pinterestListener?.({ jobId, state: 'downloading', percent: 50, message: 'Downloading from Pinterest…' });
         await new Promise((resolve) => setTimeout(resolve, previewParam === 'queue' ? 300 : 60));
-        if (previewDownloadJob !== jobId) throw new Error('Download cancelled.');
+        if (previewDownloadJob !== jobId) throw new Error('Download stopped.');
         const image = itemIndex === 1;
         const fileName = image ? `Preview Pinterest image ${itemIndex}.jpg` : profile === 'editing' ? 'Preview Pinterest video.resolve.mov' : profile === 'fast' ? 'Preview Pinterest video.resolve.mp4' : 'Preview Pinterest video.mp4';
         const result = { cardId: `preview-pinterest-${++previewDownloadSequence}`, fileName };
-        pinterestListener?.({ jobId, state: 'completed', percent: 100, message: 'Ready for Resolve.', ...result });
+        pinterestListener?.({ jobId, state: 'completed', percent: 100, message: 'Download complete.', ...result });
         return result;
       } finally { if (previewDownloadJob === jobId) previewDownloadJob = null; }
     },
-    cancelPinterest: async (jobId) => { if (previewDownloadJob !== jobId) return false; previewDownloadJob = null; pinterestListener?.({ jobId, state: 'cancelled', percent: null, message: 'Download cancelled.' }); return true; },
+    cancelPinterest: async (jobId) => { if (previewDownloadJob !== jobId) return false; previewDownloadJob = null; pinterestListener?.({ jobId, state: 'cancelled', percent: null, message: 'Download stopped.' }); return true; },
     onPinterestEvent: (callback) => { pinterestListener = callback; return () => { pinterestListener = null; }; },
     setAlwaysOnTop: async (pinned) => pinned,
     pexelsKeyStatus: async () => { const connected = previewParam === 'pexels-photo' || previewParam === 'pexels-video'; return { connected, persisted: connected, message: connected ? 'Connected · saved securely' : 'Disconnected.' }; },
     setPexelsKey: async () => ({ connected: true, persisted: true, message: 'Connected · saved securely' }), clearPexelsKey: async () => ({ connected: false, persisted: false, message: 'Disconnected.' }),
     searchPexels: async (kind, query, page, options) => { if (previewParam === 'slow') await new Promise(resolve => setTimeout(resolve, 2500)); const results = pexelsAssets(kind).filter(item => previewDimensionsMatch(item, options)); return {query, page, pageSize: 15, hasPrevious: false, hasNext: false, totalResults: results.length, results}; },
-    loadPexels: async (kind, id) => { if (previewParam === 'slow') await new Promise(resolve => setTimeout(resolve, 2000)); const asset = pexelsAssets(kind).find(item => item.id === id); if (!asset) throw new Error('Pexels returned invalid media metadata.'); return asset; },
+    loadPexels: async (kind, id) => { if (previewParam === 'slow') await new Promise(resolve => setTimeout(resolve, 2000)); const asset = pexelsAssets(kind).find(item => item.id === id); if (!asset) throw new Error('Pexels returned invalid clip information.'); return asset; },
     downloadPexels: async (asset, _fileId, profile, jobId) => {
       if (previewDownloadJob) throw new Error('Preview fixture: only one backend job may be active.');
       previewDownloadJob = jobId;
       try {
         pexelsListener?.({jobId, state: 'downloading', percent: 50, message: 'Downloading from Pexels…'});
         await new Promise(resolve => setTimeout(resolve, 60));
-        if (previewDownloadJob !== jobId) throw new Error('Download cancelled.');
-        if (profile !== 'original') pexelsListener?.({jobId, state: 'processing', percent: 75, message: 'Preparing for Resolve…'});
+        if (previewDownloadJob !== jobId) throw new Error('Download stopped.');
+        if (profile !== 'original') pexelsListener?.({jobId, state: 'processing', percent: 75, message: 'Converting for Resolve…'});
         const result = {cardId: `preview-pexels-${jobId}`, fileName: asset.kind === 'video' ? 'preview-pexels.mp4' : 'preview-pexels.jpg'};
-        pexelsListener?.({jobId, state: 'completed', percent: 100, message: 'Ready for Resolve.', ...result});
+        pexelsListener?.({jobId, state: 'completed', percent: 100, message: 'Download complete.', ...result});
         return result;
       } finally { if (previewDownloadJob === jobId) previewDownloadJob = null; }
     },
-    cancelPexels: async (jobId) => { if (previewDownloadJob !== jobId) return false; previewDownloadJob = null; pexelsListener?.({jobId, state: 'cancelled', percent: null, message: 'Download cancelled.'}); return true; },
+    cancelPexels: async (jobId) => { if (previewDownloadJob !== jobId) return false; previewDownloadJob = null; pexelsListener?.({jobId, state: 'cancelled', percent: null, message: 'Download stopped.'}); return true; },
     cancelPexelsRequests: async () => true,
     onPexelsEvent: (callback) => { pexelsListener = callback; return () => { if (pexelsListener === callback) pexelsListener = null; }; },
     openPexelsExternal: async () => true,
     pixabayKeyStatus: async () => { const connected = previewParam === 'ready' || previewParam === 'pixabay'; return { connected, persisted: connected, message: connected ? 'Connected · saved securely' : 'Disconnected.' }; },
     setPixabayKey: async () => ({ connected: true, persisted: true, message: 'Connected · saved securely' }), clearPixabayKey: async () => ({ connected: false, persisted: false, message: 'Disconnected.' }),
     searchPixabay: async (_kind, query, page, options) => { const results = PIXABAY_RESULTS.filter(item => previewDimensionsMatch(item, options)); return {query, page, pageSize: 15, hasPrevious: false, hasNext: false, totalResults: previewOrientation(options) === 'all' ? PIXABAY_RESULTS.length : null, ...(previewOrientation(options) === 'all' ? {} : {matchingResultsOnPage: results.length}), results}; },
-    loadPixabay: async (_kind, id) => { const asset = PIXABAY_RESULTS.find(item => item.id === id); if (!asset) throw new Error('Pixabay returned invalid media metadata.'); return asset; },
+    loadPixabay: async (_kind, id) => { const asset = PIXABAY_RESULTS.find(item => item.id === id); if (!asset) throw new Error('Pixabay returned invalid clip information.'); return asset; },
     downloadPixabay: async (_asset, _fileId, profile, jobId) => {
       if (previewDownloadJob) throw new Error('Preview fixture: only one backend job may be active.');
       previewDownloadJob = jobId;
       try {
         pixabayListener?.({jobId, state: 'downloading', percent: 50, message: 'Downloading from Pixabay…'});
         await new Promise(resolve => setTimeout(resolve, 60));
-        if (previewDownloadJob !== jobId) throw new Error('Download cancelled.');
-        if (profile !== 'original') pixabayListener?.({jobId, state: 'processing', percent: 75, message: 'Preparing for Resolve…'});
+        if (previewDownloadJob !== jobId) throw new Error('Download stopped.');
+        if (profile !== 'original') pixabayListener?.({jobId, state: 'processing', percent: 75, message: 'Converting for Resolve…'});
         const result = {cardId: `preview-pixabay-${jobId}`, fileName: 'preview-pixabay.mp4'};
-        pixabayListener?.({jobId, state: 'completed', percent: 100, message: 'Ready for Resolve.', ...result});
+        pixabayListener?.({jobId, state: 'completed', percent: 100, message: 'Download complete.', ...result});
         return result;
       } finally { if (previewDownloadJob === jobId) previewDownloadJob = null; }
     },
-    cancelPixabay: async (jobId) => { if (previewDownloadJob !== jobId) return false; previewDownloadJob = null; pixabayListener?.({jobId, state: 'cancelled', percent: null, message: 'Download cancelled.'}); return true; },
+    cancelPixabay: async (jobId) => { if (previewDownloadJob !== jobId) return false; previewDownloadJob = null; pixabayListener?.({jobId, state: 'cancelled', percent: null, message: 'Download stopped.'}); return true; },
     cancelPixabayRequests: async () => true,
     onPixabayEvent: (callback) => { pixabayListener = callback; return () => { if (pixabayListener === callback) pixabayListener = null; }; },
     openPixabayExternal: async () => true,
-    workspaceStatus: async () => ({ fileCount: 3, totalBytes: 48_000_000, cleanupFileCount: 2, cleanupBytes: 32_000_000 }), openWorkspace: async () => true, cleanupWorkspace: async () => ({ deletedFileCount: 2, deletedBytes: 32_000_000, fileCount: 1, totalBytes: 16_000_000 }), queueDelete: async () => previewParam === 'missing-file' ? { deleted: false, message: 'The file is no longer available. It remains in the queue.' } : { deleted: true, message: 'File deleted.' }, historyList: async cardId => historyRecords.filter(record => !cardId || record.cardId === cardId).map(record => ({ ...record, preparing: preparationRuns.has(record.id) })), historyThumbnail: async id => historyRecords.some(record => record.id === id) ? id === 'preview-history-2' ? PREVIEW_HISTORY_PHOTO : SYNTHETIC_THUMBNAIL_DATA_URL : null, historyClear: async () => { const count = historyRecords.length; historyRecords = []; return count; }, historyReuse: async () => null, historyReveal: async () => false, historySource: async () => false, historyCopy: async () => false, historyRelink: async () => null, historyDelete: async id => {
-      if (preparationRuns.has(id)) throw new Error('Conversion is running for this item. Cancel it first.');
+    workspaceStatus: async () => ({ fileCount: 3, totalBytes: 48_000_000, cleanupFileCount: 2, cleanupBytes: 32_000_000 }), openWorkspace: async () => true, cleanupWorkspace: async () => ({ deletedFileCount: 2, deletedBytes: 32_000_000, fileCount: 1, totalBytes: 16_000_000 }), queueDelete: async () => previewParam === 'missing-file' ? { deleted: false, message: 'This file is missing from disk. Remove from list, or download it again.' } : { deleted: true, message: 'File deleted.' }, historyList: async cardId => historyRecords.filter(record => !cardId || record.cardId === cardId).map(record => ({ ...record, preparing: preparationRuns.has(record.id) })), historyThumbnail: async id => historyRecords.some(record => record.id === id) ? id === 'preview-history-2' ? PREVIEW_HISTORY_PHOTO : SYNTHETIC_THUMBNAIL_DATA_URL : null, historyClear: async () => { const count = historyRecords.length; historyRecords = []; return count; }, historyReuse: async () => null, historyReveal: async () => false, historySource: async () => false, historyCopy: async () => false, historyRelink: async () => null, historyDelete: async id => {
+      if (preparationRuns.has(id)) throw new Error('A conversion is running for this clip. Stop it first.');
       if (id === 'preview-history-3') throw new Error('Preview fixture: file is busy.');
       const record = historyRecords.find(record => record.id === id);
       historyRecords = historyRecords.filter(record => record.id !== id);

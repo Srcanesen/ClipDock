@@ -49,30 +49,30 @@ test('completion binds the card with automation/historyId, records history, emit
   assert.deepEqual(calls.history, [history]);
   assert.deepEqual(calls.cards, [{path: artifact.filePath, automation, historyId: 'history-1'}]);
   assert.deepEqual(calls.events, [{
-    jobId, state: 'completed', percent: 100, message: 'Ready for Resolve.',
+    jobId, state: 'completed', percent: 100, message: 'Download complete.',
     cardId: 'card-1', fileName: 'clip.mp4', subtitle: undefined, warning: undefined,
   }]);
 });
 
 test('completion merges artifact and history warnings into the event, message, and result', async () => {
-  const {service, calls} = setup({recordHistory: () => ({record: {id: 'history-2'}, warning: 'Download history could not be updated.'})});
-  const result = await service.completeDownload({jobId, automation, artifact: {...artifact, warning: 'Subtitles were unavailable; the media download is ready.'}, history});
-  assert.equal(result.warning, 'Subtitles were unavailable; the media download is ready. Download history could not be updated.');
-  assert.equal(calls.events[0].message, 'Ready for Resolve with a warning.');
+  const {service, calls} = setup({recordHistory: () => ({record: {id: 'history-2'}, warning: 'History could not be updated.'})});
+  const result = await service.completeDownload({jobId, automation, artifact: {...artifact, warning: 'No subtitles were available. The clip downloaded without them.'}, history});
+  assert.equal(result.warning, 'No subtitles were available. The clip downloaded without them. History could not be updated.');
+  assert.equal(calls.events[0].message, 'Download complete with a warning.');
   assert.equal(calls.events[0].warning, result.warning);
 });
 
 test('completion rejects an unsafe artifact before any history, card, or event side effect', async () => {
   const {service, calls} = setup({isSafeMediaFile: () => false});
-  await assert.rejects(() => service.completeDownload({jobId, automation, artifact, history}), /Prepared file is no longer available/);
+  await assert.rejects(() => service.completeDownload({jobId, automation, artifact, history}), /The converted file is no longer available/);
   assert.deepEqual(calls, {refresh: 0, history: [], cards: [], events: []});
 });
 
 test('completion still completes when history persistence fails, binding the card without a history id', async () => {
-  const {service, calls} = setup({recordHistory: () => ({record: null, warning: 'Download history could not be updated.'})});
+  const {service, calls} = setup({recordHistory: () => ({record: null, warning: 'History could not be updated.'})});
   const result = await service.completeDownload({jobId, automation, artifact, history});
-  assert.equal(result.warning, 'Download history could not be updated.');
-  assert.equal(calls.events[0].message, 'Ready for Resolve with a warning.');
+  assert.equal(result.warning, 'History could not be updated.');
+  assert.equal(calls.events[0].message, 'Download complete with a warning.');
   assert.deepEqual(calls.cards, [{path: artifact.filePath, automation, historyId: undefined}]);
 });
 
@@ -98,7 +98,7 @@ test('completion carries the subtitle artifact through the event and result', as
 });
 
 test('completion propagates preparation failure for editing without fallback or side effects', async () => {
-  const prepareError = new Error('Media preparation failed: ffmpeg failed.');
+  const prepareError = new Error('Conversion failed: ffmpeg failed.');
   const calls = {refresh: 0, history: [], cards: [], events: []};
   let prepareCalls = 0;
   const service = createArtifactCompletionService({
@@ -136,7 +136,7 @@ test('completion propagates unsafe prepared output for fast without fallback or 
   let result;
   await assert.rejects(
     async () => { result = await service.completeDownload({jobId, automation, artifact: {...artifact, warning: 'Download warning.'}, history: {...history, profile: 'fast'}, prepare: {jobId, inputPath: artifact.filePath, allowedRoot: '/tmp/clipdock', profile: 'fast', emit: () => undefined}}); },
-    (error) => error instanceof Error && error.message === 'Prepared file is no longer available.',
+    (error) => error instanceof Error && error.message === 'The converted file is no longer available.',
   );
   assert.equal(result, undefined);
   assert.deepEqual(calls, {refresh: 0, history: [], cards: [], events: []});

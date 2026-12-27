@@ -268,8 +268,8 @@ test('R2 non-refusal failures never switch to m3u8', async t => {
     ['unavailable', 'ERROR: [youtube] dQw4w9WgXcQ: Video unavailable\n', 'This video was removed or is no longer available.'],
     ['no network', 'ERROR: Unable to download webpage: <urlopen error [Errno 8] nodename nor servname provided>\n', 'Download failed.'],
     ['disk full', 'ERROR: unable to write: [Errno 28] No space left on device\n', 'There is not enough disk space to finish the download.'],
-    ['folder permission', 'ERROR: unable to open for writing: [Errno 13] Permission denied\n', 'Could not write the downloaded media. Check the download folder permissions and try again.'],
-    ['format unavailable', 'ERROR: [youtube] dQw4w9WgXcQ: Requested format is not available. Use --list-formats for a list of available formats\n', 'The requested format is not available. Choose another quality or media mode.'],
+    ['folder permission', 'ERROR: unable to open for writing: [Errno 13] Permission denied\n', 'Could not write the downloaded file. Check the download folder permissions and try again.'],
+    ['format unavailable', 'ERROR: [youtube] dQw4w9WgXcQ: Requested format is not available. Use --list-formats for a list of available formats\n', 'That quality is not available. Choose another quality or format.'],
     ['ffmpeg code 1', 'ERROR: ffmpeg exited with code 1\n', 'Download failed.'],
   ];
   for (const [label, stderr, message] of cases) {
@@ -315,7 +315,7 @@ test('cancel during the first attempt, between attempts and during the second at
     const pending = worker.download(url, '360p', 'job-cancel-first', () => {}, {...baseOptions, selection: range});
     await until(() => downloads.length === 1);
     const cancellation = worker.cancel('job-cancel-first');
-    await assert.rejects(pending, {message: 'Download cancelled.'});
+    await assert.rejects(pending, {message: 'Download stopped.'});
     await cancellation;
     assert.equal(downloads.length, 1);
     assert.deepEqual(downloads[0].child.signals, ['SIGTERM']);
@@ -329,7 +329,7 @@ test('cancel during the first attempt, between attempts and during the second at
       cancellation = worker.cancel('job-cancel-between');
       child.emit('close', 1);
     }]});
-    await assert.rejects(worker.download(url, '360p', 'job-cancel-between', () => {}, {...baseOptions, selection: range}), {message: 'Download cancelled.'});
+    await assert.rejects(worker.download(url, '360p', 'job-cancel-between', () => {}, {...baseOptions, selection: range}), {message: 'Download stopped.'});
     await cancellation;
     assert.equal(downloads.length, 1);
     assert.deepEqual(readdirSync(sessionDir).filter(name => name.startsWith('download-')), []);
@@ -339,7 +339,7 @@ test('cancel during the first attempt, between attempts and during the second at
     const pending = worker.download(url, '360p', 'job-cancel-second', () => {}, {...baseOptions, selection: range});
     await until(() => downloads.length === 2);
     const cancellation = worker.cancel('job-cancel-second');
-    await assert.rejects(pending, {message: 'Download cancelled.'});
+    await assert.rejects(pending, {message: 'Download stopped.'});
     await cancellation;
     assert.equal(downloads.length, 2);
     assert.deepEqual(downloads[1].child.signals, ['SIGTERM']);

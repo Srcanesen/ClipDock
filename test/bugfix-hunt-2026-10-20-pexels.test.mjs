@@ -35,8 +35,8 @@ test('browse request cancellation leaves a download\'s metadata step running', a
 test('a search without a connected key asks for one', async t => {
   const {client} = setup(t, async () => json({photos: []}));
   t.after(() => client.dispose());
-  await assert.rejects(client.search('photo', 'studio', 1), {message: 'Connect a Pexels API key.'});
-  await assert.rejects(client.load('photo', 1), {message: 'Connect a Pexels API key.'});
+  await assert.rejects(client.search('photo', 'studio', 1), {message: 'Add a Pexels API key in Settings.'});
+  await assert.rejects(client.load('photo', 1), {message: 'Add a Pexels API key in Settings.'});
 });
 
 test('an oversized API body whose cancel never resolves still fails the request', async t => {
@@ -61,7 +61,7 @@ for (const ending of ['size limit', 'cancel', 'idle timeout']) {
       await new Promise(resolve => setTimeout(resolve, 20));
       if (ending === 'cancel') cancelled = client.cancel('hostile'); else timers.fire(30_000);
     }
-    assert.equal(await settled(download), {'size limit': 'Pexels media exceeds the download size limit.', cancel: 'Download cancelled.', 'idle timeout': 'Pexels media download timed out.'}[ending]);
+    assert.equal(await settled(download), {'size limit': 'Pexels file exceeds the download size limit.', cancel: 'Download stopped.', 'idle timeout': 'Pexels download timed out.'}[ending]);
     if (cancelled) assert.equal(await settled(cancelled), 'completed');
     assert.deepEqual(readdirSync(root), []);
     assert.equal(client.isDownloading(), false);
@@ -78,7 +78,7 @@ for (const operation of ['API', 'download']) {
     const pending = operation === 'API' ? client.load('photo', 7, {jobId: 'late'}) : client.download('late', {url: 'https://images.pexels.com/photos/1/a.jpeg', mime: 'image/jpeg'}, () => undefined);
     await new Promise(resolve => setImmediate(resolve));
     const cancelled = client.cancel('late');
-    assert.equal(await settled(pending), operation === 'API' ? 'Pexels request cancelled.' : 'Download cancelled.');
+    assert.equal(await settled(pending), operation === 'API' ? 'Pexels request stopped.' : 'Download stopped.');
     assert.equal(await settled(cancelled), 'completed');
     respond(new Response(new ReadableStream({cancel() {bodiesCancelled++; return hostileCancel();}})));
     await new Promise(resolve => setImmediate(resolve));

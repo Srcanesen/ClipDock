@@ -25,7 +25,7 @@ test('bulk delete counts typed history-write failures as warnings and preserves 
   const h = await history([record('a')]);
   h.api.historyDelete = async () => ({ deleted: true, removed: true, historyWriteFailed: true, warning: 'Subtitle was preserved.' });
   selectAll(h); openDelete(h); confirmDelete(h); await h.flush();
-  assert.equal(h.elements.get('message').textContent, '1 deleted (1 with a warning: Download history could not be updated. Subtitle was preserved).');
+  assert.equal(h.elements.get('message').textContent, '1 deleted (1 with a warning: History could not be updated. Subtitle was preserved).');
   assert.equal(h.elements.get('message').classList.contains('err'), true);
 });
 
@@ -135,11 +135,11 @@ test('bulk deletion confirms known size in-panel, calls the existing delete API 
     calls.push(id);
     if (id === 'a') return new Promise(resolve => { completeFirst = () => { records = records.filter(record => record.id !== id); resolve({ deleted: true, removed: true, removedCardIds: [] }); }; });
     if (id === 'b') throw new Error('File is busy.');
-    return Promise.resolve({ deleted: false, removed: false, warning: 'Media changed or was replaced; preserved.' });
+    return Promise.resolve({ deleted: false, removed: false, warning: 'The file changed or was replaced, so it was kept.' });
   };
   selectAll(h); openDelete(h);
   assert.equal(h.elements.get('history-delete-dialog').open, true);
-  assert.equal(h.elements.get('history-delete-summary').textContent, 'Remove 3 History entries? Up to 3 available files (3 KB known size) may be deleted from disk.');
+  assert.equal(h.elements.get('history-delete-summary').textContent, 'Remove 3 clips from History? Up to 3 files (3 KB known size) may be deleted from your computer.');
   assert.equal(h.activeElement, h.elements.get('history-delete-cancel'));
   assert.deepEqual(calls, [], 'opening the dialog cannot delete anything');
   confirmDelete(h); await h.flush();
@@ -230,7 +230,7 @@ test('Space on History cannot activate the preview control in a hidden Search In
 });
 
 
-for (const action of ['Remove from queue', 'Clear finished']) test(`${action} preserves files and History without a This session block`, async () => {
+for (const action of ['Remove from list', 'Clear finished']) test(`${action} preserves files and History without a This session block`, async () => {
   const h = await history([record('stored')]); let deletes = 0;
   h.api.queueDelete = async () => { deletes++; return { deleted: true }; };
   const stage = { key: 'youtube:aaaaaaaaaaa', provider: 'youtube', resultId: 'aaaaaaaaaaa', source: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', title: 'Finished clip', channel: null, thumbnailDataUrl: null, snapshot: { profile: 'original', quality: 'best', mediaMode: 'video', audioFormat: 'mp3', intent: 'download', targetBin: 'active', subtitles: false, subtitleLanguage: 'en', selection: null }, overrides: {} };
@@ -239,7 +239,7 @@ for (const action of ['Remove from queue', 'Clear finished']) test(`${action} pr
   h.test.setSurface('queue');
   if (action === 'Clear finished') h.elements.get('clear-finished-btn').click();
   else {
-    const find = element => element.textContent === 'Remove from queue' ? element : (element.children ?? []).map(find).find(Boolean);
+    const find = element => element.textContent === 'Remove from list' ? element : (element.children ?? []).map(find).find(Boolean);
     find(h.elements.get('youtube-download-queue')).click();
   }
   await h.flush(); h.test.setSurface('library'); await h.flush();
@@ -256,13 +256,13 @@ test('bulk result stays readable in the History header until selection changes o
   assert.equal(status.textContent, '0 deleted, 1 failed: File is busy.');
   assert.equal(status.classList.contains('err'), true);
   openDelete(h);
-  assert.equal(status.textContent, 'Showing 1 of 1 download.', 'starting the next delete clears the previous result');
+  assert.equal(status.textContent, '1 clip in History.', 'starting the next delete clears the previous result');
   h.elements.get('history-delete-cancel').click();
   h.api.historyList = async () => [record('busy')];
   openDelete(h); confirmDelete(h); await h.flush();
   assert.equal(status.textContent, '0 deleted, 1 failed: File is busy.');
   toggle(rows(h)[0]);
-  assert.equal(status.textContent, 'Showing 1 of 1 download.');
+  assert.equal(status.textContent, '1 clip in History.');
   assert.equal(status.classList.contains('err'), false);
 });
 
@@ -278,13 +278,13 @@ test('History filter chips prune hidden selections so Delete files counts only v
   assert.deepEqual(selected(h), ['youtube']);
   const calls = []; h.api.historyDelete = async id => { calls.push(id); return { deleted: false, removed: false }; };
   openDelete(h);
-  assert.equal(h.elements.get('history-delete-summary').textContent, 'Remove 1 History entry? Up to 1 available file (1 KB) may be deleted from disk.');
+  assert.equal(h.elements.get('history-delete-summary').textContent, 'Remove 1 clip from History? Up to 1 file (1 KB) may be deleted from your computer.');
   confirmDelete(h); await h.flush();
   assert.deepEqual(calls, ['youtube']);
-  assert.equal(h.elements.get('history-status').textContent, '0 deleted, 1 failed: The file could not be deleted safely.');
+  assert.equal(h.elements.get('history-status').textContent, "0 deleted, 1 failed: The file couldn't be deleted safely.");
   h.elements.get('history-provider-chips').children.find(chip => chip.dataset.value === 'pexels').click();
   assert.equal(h.elements.get('history-selection-count').textContent, '0 selected');
-  assert.equal(h.elements.get('history-status').textContent, 'Showing 1 of 1 download.');
+  assert.equal(h.elements.get('history-status').textContent, '1 clip in History.');
 });
 
 
@@ -304,7 +304,7 @@ for (const trigger of ['Refresh click', 'History surface entry']) test(`${trigge
   assert.equal(status.textContent, 'History could not be loaded.');
   assert.equal(status.classList.contains('err'), true);
   h.api.historyList = async () => records; h.elements.get('history-refresh-btn').click(); await h.flush();
-  assert.equal(status.textContent, 'Showing 1 of 1 download.', 'the old result cannot return after a successful retry');
+  assert.equal(status.textContent, '1 clip in History.', 'the old result cannot return after a successful retry');
 });
 
 test('a post-delete History load error takes precedence over the completed bulk result', async () => {
@@ -335,7 +335,7 @@ test('bulk delete counts a deleted file with a warning only once and preserves t
 test('bulk confirmation separates available files from Missing entry-only removals and lists all three selected titles', async () => {
   const h = await history([record('a', { title: 'First available' }), record('missing', { title: 'Missing title', available: false, bytes: 10_000 }), record('b', { title: '<b>Second available</b>' })]);
   selectAll(h); openDelete(h);
-  assert.equal(h.elements.get('history-delete-summary').textContent, 'Remove 3 History entries? Up to 2 available files (2 KB) may be deleted from disk. 1 missing entry will only be removed from History.');
+  assert.equal(h.elements.get('history-delete-summary').textContent, 'Remove 3 clips from History? Up to 2 files (2 KB) may be deleted from your computer. 1 missing clip will only be removed from History.');
   assert.deepEqual(h.elements.get('history-delete-titles')?.children.map(item => item.textContent), ['First available', 'Missing title', '<b>Second available</b>']);
   assert.equal(h.elements.get('history-delete-titles').children[2].children.length, 0, 'titles are literal text, never markup');
 });
@@ -351,8 +351,8 @@ test('Missing-only selection confirms History removal and reports removed entrie
   const h = await history(records); h.api.historyList = async () => records;
   h.api.historyDelete = async () => { records = []; return { deleted: false, removed: true }; };
   selectAll(h); openDelete(h);
-  assert.equal(h.elements.get('history-delete-summary').textContent, 'Remove 1 History entry? 1 missing entry will only be removed from History.');
-  assert.equal(h.elements.get('history-delete-confirm').textContent, 'Remove entries');
+  assert.equal(h.elements.get('history-delete-summary').textContent, 'Remove 1 clip from History? 1 missing clip will only be removed from History.');
+  assert.equal(h.elements.get('history-delete-confirm').textContent, 'Remove from History');
   confirmDelete(h); await h.flush();
   assert.equal(h.elements.get('history-status').textContent, '1 removed from History.');
   assert.equal(h.elements.get('history-status').classList.contains('err'), false);
@@ -387,7 +387,7 @@ test('single delete confirmation keeps the Resolve offline warning when dragged 
   const menu = row1.children.find(child => child.getAttribute?.('role') === 'menu');
   const deleteItem = menu.children.find(item => item.textContent === 'Delete');
   deleteItem.click(); await h.flush();
-  assert.match(confirmText, /Deleting it takes the clip offline there\./);
+  assert.match(confirmText, /It was sent to Resolve; that clip will go offline there\./);
 });
 
 test('Delete or Clear while History is loading preserves data-loading until the refresh finishes', async () => {

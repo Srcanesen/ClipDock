@@ -36,7 +36,7 @@ test('PRV-19 metadata coalesces, caches pristine data, expires and bounds entrie
 });
 test('PRV-19 and PRV-21 quota cooldown respects headers and cancels rejected body', async t => {
  let calls = 0, cancelled = 0, now = 1000; const {client} = setup(t, async () => {calls++; return new Response(new ReadableStream({cancel() {cancelled++;}}), {status: 429, headers: {'retry-after': '2', 'x-ratelimit-reset': '4'}});}, {now: () => now});
- await assert.rejects(client.search('photo', 'studio', 1), /quota/); await assert.rejects(client.load('photo', 1), /quota/); assert.equal(calls, 1); assert.equal(cancelled, 1); now=4001; await assert.rejects(client.load('photo', 1), /quota/); assert.equal(calls, 2);
+ await assert.rejects(client.search('photo', 'studio', 1), /rate limit/); await assert.rejects(client.load('photo', 1), /rate limit/); assert.equal(calls, 1); assert.equal(cancelled, 1); now=4001; await assert.rejects(client.load('photo', 1), /rate limit/); assert.equal(calls, 2);
 });
 test('PRV-21 rejected headers, oversized bodies and redirects cancel body ownership', async t => {
  let cancelled = 0; const response = (headers, status=200) => new Response(new ReadableStream({start(c){c.enqueue(new Uint8Array(1024*1024+1));}, cancel(){cancelled++;}}), {status, headers});
@@ -78,7 +78,7 @@ test('a slow download that keeps moving past 30 minutes completes; a stalled one
   assert.deepEqual(readdirSync(root), [done.fileName]);
 
   const stalled = client.download('stalled', {url: 'https://videos.pexels.com/2.mp4', mime: 'video/mp4'}, () => {});
-  const outcome = assert.rejects(stalled, {message: 'Pexels media download timed out.'});
+  const outcome = assert.rejects(stalled, {message: 'Pexels download timed out.'});
   await turn(); stream.enqueue(new Uint8Array(1024)); await turn(); await turn();
   timers.advance(30_000); await outcome;
   assert.deepEqual(readdirSync(root), [done.fileName]);
@@ -101,9 +101,9 @@ test('opening Pexels search results reuses the search response until the cache e
 test('PRV-19 cooldown accepts reset-only and HTTP date headers and stays account scoped', async t => {
  for(const headers of [{'x-ratelimit-reset':'3'},{'retry-after':new Date(3000).toUTCString()}]) {
  let now=1000,calls=0; const {client}=setup(t,async()=>{calls++; return calls===1?new Response('quota',{status:429,headers}):json(row(1));},{now:()=>now});
- await assert.rejects(client.load('photo',1),/quota/); now=2999; await assert.rejects(client.load('photo',1),/quota/); assert.equal(calls,1);
+ await assert.rejects(client.load('photo',1),/rate limit/); now=2999; await assert.rejects(client.load('photo',1),/rate limit/); assert.equal(calls,1);
  client.setKey('Q'.repeat(20),false); assert.equal((await client.load('photo',1)).id,1); assert.equal(calls,2);
- client.setKey('P'.repeat(20),false); await assert.rejects(client.load('photo',1),/quota/); now=3000; assert.equal((await client.load('photo',1)).id,1); assert.equal(calls,3);
+ client.setKey('P'.repeat(20),false); await assert.rejects(client.load('photo',1),/rate limit/); now=3000; assert.equal((await client.load('photo',1)).id,1); assert.equal(calls,3);
  }
 });
 
@@ -129,7 +129,7 @@ for (const observer of ['job', 'inspector']) {
     // Capture before asserting so even the red run releases the shared response.
     const aborted = upstream.aborted, detachedBeforeResponse = detached;
     respond();
-    assert.equal(await a, 'Pexels request cancelled.'); await cancelling;
+    assert.equal(await a, 'Pexels request stopped.'); await cancelling;
     assert.equal(await b, 7, 'a cancelled consumer must not poison the shared fetch');
     assert.equal(aborted, false);
     assert.equal(detachedBeforeResponse, true);
@@ -152,7 +152,7 @@ test('shared metadata aborts once after the last consumer detaches and retry get
   const aliveAfterA = !signals[0].aborted;
   const cancellingB = client.cancel('B');
   const retry = client.load('photo', 7, {jobId: 'retry'});
-  assert.deepEqual(await Promise.all([a, b]), ['Pexels request cancelled.', 'Pexels request cancelled.']);
+  assert.deepEqual(await Promise.all([a, b]), ['Pexels request stopped.', 'Pexels request stopped.']);
   await Promise.all([cancellingA, cancellingB]);
   assert.equal((await retry).id, 7);
   assert.equal(aliveAfterA, true);

@@ -63,7 +63,7 @@ export default {
       expectEqual('percent never went backwards', null, backwards);
       expectEqual('card never showed an error', 0, errorSamples.length);
       expectEqual('final card state', 'completed', final.state);
-      expectEqual('final card status', 'Imported 1 clip to the Media Pool.', final.status);
+      expectEqual('final card status', 'Added 1 clip to the Media Pool.', final.status);
       const files = mediaFiles(ctx.downloadFolder);
       expectEqual('downloaded file count', 1, files.length);
       expectEqual('downloaded file name', 'M3U8 Recovered Clip [ytm3u8ok001].mp4', path.basename(files[0]));
@@ -118,8 +118,8 @@ export default {
 
     await ctx.step('the refused card shows the normal product error', async () => {
       const statuses = await driver.eval(`Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).filter((card) => card.dataset.state === 'failed').map((card) => card.querySelector('[data-field="status"]')?.textContent ?? '')`);
-      expectEqual('failed card status', 'Failed: Download failed.', statuses[0]);
-      return { expected: { statuses: ['Failed: Download failed.'] }, actual: { statuses } };
+      expectEqual('failed card status', 'Download failed. Click Retry, or Remove from list.', statuses[0]);
+      return { expected: { statuses: ['Download failed. Click Retry, or Remove from list.'] }, actual: { statuses } };
     });
     await ctx.step('a private-video failure from the fake tool shows the product reason on the card', async () => {
       await driver.click('#surface-nav-search');
@@ -129,8 +129,8 @@ export default {
       await driver.click('#surface-nav-queue');
       await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 4 && cards.filter((card) => card.dataset.state === 'failed').length === 2; })()`, { equals: true, timeoutMs: 20000, label: 'private-video download failed' });
       const status = await driver.eval(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).filter((card) => card.dataset.state === 'failed'); const card = cards.find((entry) => (entry.textContent ?? '').includes('private')) ?? cards[0]; return card?.querySelector('[data-field="status"]')?.textContent ?? ''; })()`);
-      expectEqual('private-video card status', 'Failed: This video is private or requires login. Only public videos are supported.', status);
-      return { expected: { state: 'failed', status: 'Failed: This video is private or requires login. Only public videos are supported.' }, actual: { state: 'failed', status } };
+      expectEqual('private-video card status', 'Download failed: This video is private or requires login. Only public videos are supported. Click Retry, or Remove from list.', status);
+      return { expected: { state: 'failed', status: 'Download failed: This video is private or requires login. Only public videos are supported. Click Retry, or Remove from list.' }, actual: { state: 'failed', status } };
     });
 
     await ctx.step('a full-disk failure from the fake tool shows the product reason on the card', async () => {
@@ -141,11 +141,11 @@ export default {
       await driver.click('#surface-nav-queue');
       await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 5 && cards.filter((card) => card.dataset.state === 'failed').length === 3; })()`, { equals: true, timeoutMs: 20000, label: 'full-disk download failed' });
       const status = await driver.eval(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).filter((card) => card.dataset.state === 'failed'); const card = cards.find((entry) => (entry.textContent ?? '').includes('disk space')) ?? cards[0]; return card?.querySelector('[data-field="status"]')?.textContent ?? ''; })()`);
-      expectEqual('full-disk card status', 'Failed: There is not enough disk space to finish the download.', status);
+      expectEqual('full-disk card status', 'Download failed: There is not enough disk space to finish the download. Click Retry, or Remove from list.', status);
       const files = mediaFiles(ctx.downloadFolder).map((file) => path.basename(file)).sort();
       expectEqual('failed downloads added no file', ['M3U8 Recovered Clip [ytm3u8ok001] [Custom range].mp4', 'M3U8 Recovered Clip [ytm3u8ok001].mp4'], files);
       expectEqual('no partial files left', [], listFiles(ctx.root).filter((file) => file.endsWith('.part')));
-      return { expected: { state: 'failed', status: 'Failed: There is not enough disk space to finish the download.', files }, actual: { state: 'failed', status, files } };
+      return { expected: { state: 'failed', status: 'Download failed: There is not enough disk space to finish the download. Click Retry, or Remove from list.', files }, actual: { state: 'failed', status, files } };
     });
 
     await ctx.step('a missing download folder shows the product reason on the card', async () => {
@@ -157,15 +157,15 @@ export default {
       await driver.click('#surface-nav-queue');
       await driver.waitFor(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')); return cards.length === 6 && cards.filter((card) => card.dataset.state === 'failed').length === 4; })()`, { equals: true, timeoutMs: 20000, label: 'missing-folder download failed' });
       const status = await driver.eval(`(() => { const cards = Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).filter((card) => card.dataset.state === 'failed'); const card = cards.find((entry) => (entry.textContent ?? '').includes('download folder')) ?? cards[0]; return card?.querySelector('[data-field="status"]')?.textContent ?? ''; })()`);
-      expectEqual('missing-folder card status', 'Failed: The download folder changed or became unavailable. Choose the download folder again to restore access.', status);
-      return { expected: { state: 'failed', status: 'Failed: The download folder changed or became unavailable. Choose the download folder again to restore access.' }, actual: { state: 'failed', status } };
+      expectEqual('missing-folder card status', 'Download failed: The download folder changed or became unavailable. Choose the download folder again to restore access. Click Retry, or Remove from list.', status);
+      return { expected: { state: 'failed', status: 'Download failed: The download folder changed or became unavailable. Choose the download folder again to restore access. Click Retry, or Remove from list.' }, actual: { state: 'failed', status } };
     });
 
     await ctx.step('the three failure reasons fit failed cards at 960 and 560 px and a finished card keeps its height', async () => {
       const reasons = [
-        'Failed: There is not enough disk space to finish the download.',
-        'Failed: This video is private or requires login. Only public videos are supported.',
-        'Failed: The download folder changed or became unavailable. Choose the download folder again to restore access.',
+        'Download failed: There is not enough disk space to finish the download. Click Retry, or Remove from list.',
+        'Download failed: This video is private or requires login. Only public videos are supported. Click Retry, or Remove from list.',
+        'Download failed: The download folder changed or became unavailable. Choose the download folder again to restore access. Click Retry, or Remove from list.',
       ];
       const measure = () => driver.eval(`(() => {
         const expected = ${JSON.stringify(reasons)};
@@ -293,7 +293,7 @@ export default {
         if (!status) return { found: false };
         window.__longStatus = status;
         window.__longOriginal = status.textContent;
-        status.textContent = 'Failed: Media preparation failed: ' + 'x'.repeat(65536);
+        status.textContent = 'Download failed: Conversion failed: ' + 'x'.repeat(65536) + '. Click Retry, or Remove from list.';
         status.scrollTop = 0;
         const style = getComputedStyle(status);
         const line = parseFloat(style.lineHeight);

@@ -87,8 +87,8 @@ for (const [kind, quality, expectedId, expectedQuality, expectedProfile] of [
 
 test('unsupported Pexels renditions and empty Pinterest metadata fail before mutation', () => {
   const f = fixture();
-  assert.throws(() => f.queue.add(input('pexels', { ...pexels(), files: [] })), /no supported source rendition/);
-  assert.throws(() => f.queue.add(input('pinterest', pinterest(0))), /no downloadable Pin items/);
+  assert.throws(() => f.queue.add(input('pexels', { ...pexels(), files: [] })), /no downloadable file/);
+  assert.throws(() => f.queue.add(input('pinterest', pinterest(0))), /no downloadable clips/);
   assert.deepEqual([f.queue.items.length, f.downloads.length], [0, 0]);
 });
 
@@ -137,7 +137,7 @@ test('chapter expansion deduplicates ranges independently and ignores display la
 test('invalid trim is rejected atomically instead of downloading the full source', () => {
   const f = fixture();
   const selectionPlan = { source: 'a', mode: 'manual', start: '20', end: '10', indices: [], ranges: [] };
-  assert.throws(() => f.queue.add(input('youtube', youtube(), { selectionPlan })), /In\/Out must be a valid range/);
+  assert.throws(() => f.queue.add(input('youtube', youtube(), { selectionPlan })), /In and Out must be within the clip/);
   assert.deepEqual([f.queue.items.length, f.downloads.length], [0, 0]);
 });
 
@@ -154,9 +154,9 @@ test('completed jobs reject normal adds; Download again permits completed histor
 test('failed and cancelled jobs retry in place with fresh IDs; retry rejects an existing live fingerprint', async () => {
   for (const cancelled of [false, true]) {
     const f = fixture(); f.queue.add(input()); const item = f.queue.items[0];
-    if (cancelled) { await f.queue.stop(item.queueId); f.queue.event('youtube', { jobId: item.jobId, state: 'cancelled', message: 'Cancelled.', percent: null }); }
+    if (cancelled) { await f.queue.stop(item.queueId); f.queue.event('youtube', { jobId: item.jobId, state: 'cancelled', message: 'Stopped.', percent: null }); }
     f.downloads[0].reject(new Error('download failed')); await flush();
-    assert.deepEqual([item.status, item.message], cancelled ? ['cancelled', 'Cancelled.'] : ['failed', 'download failed']);
+    assert.deepEqual([item.status, item.message], cancelled ? ['cancelled', 'Stopped.'] : ['failed', 'download failed']);
     const firstJobId = item.jobId;
     assert.equal(f.queue.repeat(item.queueId).added, 1);
     assert.equal(f.queue.items.length, 1);
@@ -197,7 +197,7 @@ test('progress, preparation and cancellation events notify; wrong providers and 
   f.queue.event('youtube', event); assert.deepEqual([item.percent, item.speedBytesPerSecond, item.etaSeconds, f.changes.at(-1).progress], [100, 20, 604800, true]);
   f.queue.event('youtube', { ...event, state: 'processing', percent: NaN });
   assert.deepEqual([item.status, item.percent, item.speedBytesPerSecond, item.etaSeconds], ['preparing', null, null, null]);
-  f.queue.event('youtube', { ...event, state: 'cancelled', message: 'Cancelled.' });
+  f.queue.event('youtube', { ...event, state: 'cancelled', message: 'Stopped.' });
   f.downloads[0].reject(new Error('cancelled')); await flush();
   f.queue.event('youtube', event); assert.equal(item.status, 'cancelled');
   assert.deepEqual(f.changes.filter(change => change.settled).map(change => change.status), ['cancelled']);
@@ -257,7 +257,7 @@ test('Stop is single-flight; stop and delete failures remain action errors, with
   await f.queue.stop(item.queueId);
   assert.deepEqual([item.stopping, f.cancels], [true, [item.jobId]]);
   cancel.resolve(false); await stopping;
-  assert.deepEqual([item.stopping, item.actionError, item.transferError, item.status], [false, 'Could not stop this download. Try again.', undefined, 'downloading']);
+  assert.deepEqual([item.stopping, item.actionError, item.transferError, item.status], [false, "Couldn't stop the download. Try again.", undefined, 'downloading']);
   f.adapter.cancel = async () => { throw new Error('Stop unavailable'); };
   await f.queue.stop(item.queueId); assert.equal(item.actionError, 'Stop unavailable');
   await complete(f);
@@ -314,7 +314,7 @@ test('a Stop failure never outlives the download it tried to stop', async () => 
   const f = fixture(); f.queue.add(input()); const item = f.queue.items[0];
   f.adapter.cancel = async () => false;
   await f.queue.stop(item.queueId);
-  assert.equal(item.actionError, 'Could not stop this download. Try again.');
+  assert.equal(item.actionError, "Couldn't stop the download. Try again.");
   await complete(f);
   assert.deepEqual([item.status, item.actionError, item.message], ['completed', undefined, 'Download complete.']);
   f.queue.add(input('youtube', youtube('b'))); const late = f.queue.items[1];

@@ -82,7 +82,7 @@ test('first screen YouTube: heading, three steps, search box placeholder; first 
   const h = createHarness(); await h.fireReady();
   assert.equal(h.elements.get('feed-pane').dataset.searchState, 'idle');
   assert.equal(h.elements.get('search-start-title').textContent, 'Start with a search or link above.');
-  assert.match(h.elements.get('search-start-lead').textContent, /drops it right into your Resolve project/);
+  assert.match(h.elements.get('search-start-lead').textContent, /adds them to your Resolve project/);
   assert.equal(h.elements.get('search-start-step1-title').textContent, 'Search or paste a video link');
   assert.equal(h.elements.get('search-start-step3-title').textContent, 'Send directly to Resolve');
   assert.equal(h.elements.get('search-start-steps').hidden, false);
@@ -149,19 +149,19 @@ test('Resolve destination card shows the real four states, what to do, and the r
   assert.equal(h.elements.get('resolve-card-project').textContent, 'My Project');
   assert.equal(h.elements.get('resolve-card-status-text').textContent, 'Connected · Main Edit');
   assert.equal(h.elements.get('resolve-card-status').dataset.state, 'ready');
-  assert.equal(h.elements.get('resolve-card-destination').textContent, 'Active Media Pool bin');
+  assert.equal(h.elements.get('resolve-card-destination').textContent, 'Active bin');
   assert.equal(h.elements.get('resolve-card-help').hidden, true);
 
-  current = statusOf({ phase: 'no-timeline', timeline: { loaded: false, name: null }, message: 'Project "My Project" is open, but it has no active timeline.', refreshHint: 'Open or create a timeline in Resolve, then click Retry.' });
+  current = statusOf({ phase: 'no-timeline', timeline: { loaded: false, name: null }, message: 'Project "My Project" is open, but no timeline is open.', refreshHint: 'Open or create a timeline in Resolve, then click Retry.' });
   h.test.refresh(); await h.flush(); await h.flush();
   assert.equal(h.elements.get('resolve-card-project').textContent, 'My Project');
   assert.equal(h.elements.get('resolve-card-status-text').textContent, 'Connected · No timeline');
   assert.equal(h.elements.get('resolve-card-status').dataset.state, 'no-timeline');
   assert.equal(h.elements.get('resolve-card-help').hidden, false);
   assert.equal(h.elements.get('resolve-card-help').textContent, 'Open or create a timeline in Resolve, then click Retry.');
-  assert.equal(h.elements.get('resolve-card-destination').textContent, 'Active Media Pool bin');
+  assert.equal(h.elements.get('resolve-card-destination').textContent, 'Active bin');
 
-  current = statusOf({ phase: 'no-project', project: { loaded: false, name: null }, timeline: { loaded: false, name: null }, message: 'DaVinci Resolve is connected, but no project is currently open.', refreshHint: 'Open a project in Resolve, then click Retry.' });
+  current = statusOf({ phase: 'no-project', project: { loaded: false, name: null }, timeline: { loaded: false, name: null }, message: 'No project is open in Resolve. Open one to add clips; downloads still work.', refreshHint: 'Open a project in Resolve, then click Retry.' });
   h.test.refresh(); await h.flush(); await h.flush();
   assert.equal(h.elements.get('resolve-card-project').textContent, 'No project open');
   assert.equal(h.elements.get('resolve-card-status-text').textContent, 'Connected · No project');
@@ -169,9 +169,9 @@ test('Resolve destination card shows the real four states, what to do, and the r
   assert.equal(h.elements.get('resolve-card-help').hidden, true, 'no-project keeps the instruction only in the top strip');
   assert.equal(h.elements.get('resolve-card-help').textContent, '');
   assert.match(html, /host-banner-text" data-phase="no-project">No project is open in Resolve\. Open one to add clips; downloads still work\./);
-  assert.equal(h.elements.get('resolve-card-destination').textContent, 'Save file only');
+  assert.equal(h.elements.get('resolve-card-destination').textContent, 'Download only');
 
-  current = statusOf({ phase: 'bridge-error', bridge: { connected: false, moduleVersion: null, resolveVersion: null, error: 'down' }, project: { loaded: false, name: null }, timeline: { loaded: false, name: null }, message: 'Resolve is closed.', refreshHint: "ClipDock can't reach Resolve. Keep Resolve open, then click Retry." });
+  current = statusOf({ phase: 'bridge-error', bridge: { connected: false, moduleVersion: null, resolveVersion: null, error: 'down' }, project: { loaded: false, name: null }, timeline: { loaded: false, name: null }, message: 'Resolve is closed.', refreshHint: "ClipDock can't reach Resolve. Keep Resolve open, then click Retry. Downloads still work." });
   h.test.refresh(); await h.flush(); await h.flush();
   assert.equal(h.elements.get('resolve-card-project').textContent, 'Resolve not connected');
   assert.equal(h.elements.get('resolve-card-status-text').textContent, 'Not connected');
@@ -179,7 +179,7 @@ test('Resolve destination card shows the real four states, what to do, and the r
   assert.equal(h.elements.get('resolve-card-help').hidden, true, 'bridge error keeps the instruction only in the top strip');
   assert.equal(h.elements.get('resolve-card-help').textContent, '');
   assert.match(html, /host-banner-text" data-phase="bridge-error">ClipDock can't reach Resolve\. Keep Resolve open, then click Retry\./);
-  assert.equal(h.elements.get('resolve-card-destination').textContent, 'Save file only');
+  assert.equal(h.elements.get('resolve-card-destination').textContent, 'Download only');
 
   current = statusOf();
   h.test.refresh(); await h.flush(); await h.flush();
@@ -366,8 +366,8 @@ test('M17: rejected key, unreachable service and other service answers get three
     { error: 'Pexels request failed.', expected: "Couldn't connect to Pexels: Pexels could not be reached. Check your internet connection and try again.", mentionsKey: false, network: true },
     { error: 'Pexels request timed out.', expected: "Couldn't connect to Pexels: Pexels could not be reached. Check your internet connection and try again.", mentionsKey: false, network: true },
     { error: 'Pexels request failed (500).', expected: "Couldn't connect to Pexels: Pexels couldn't complete the connection check. Try again later.", mentionsKey: false, network: false },
-    { error: 'Pexels returned invalid API data.', expected: "Couldn't connect to Pexels: Pexels couldn't complete the connection check. Try again later.", mentionsKey: false, network: false },
-    { error: 'Pexels quota reached. Try again after the provider rate limit resets.', expected: "Couldn't connect to Pexels: Pexels couldn't complete the connection check. Try again later.", mentionsKey: false, network: false },
+    { error: 'Pexels returned unexpected data.', expected: "Couldn't connect to Pexels: Pexels couldn't complete the connection check. Try again later.", mentionsKey: false, network: false },
+    { error: 'Pexels rate limit reached. Try again later.', expected: "Couldn't connect to Pexels: Pexels couldn't complete the connection check. Try again later.", mentionsKey: false, network: false },
     { error: 'Enter a valid Pexels API key.', expected: "Couldn't connect to Pexels: Enter a valid Pexels API key.", mentionsKey: true, network: false },
   ];
   for (const testCase of cases) {

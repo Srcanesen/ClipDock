@@ -73,11 +73,11 @@ async function credentialMainFixture(t) {
   };
 }
 
-test('Pexels disconnect preserves the connected session and saved credential when removal fails', async (t) => {
+test('Pexels disconnect preserves the connected session and saved key when removal fails', async (t) => {
   const f = await credentialMainFixture(t);
   const connected = { connected: true, persisted: true, message: 'Connected' };
   assert.deepEqual(await f.invoke('pexelsKeyStatus'), connected);
-  await assert.rejects(f.invoke('clearPexelsKey'), /^Error: Could not disconnect Pexels because the saved credential was not removed\.$/);
+  await assert.rejects(f.invoke('clearPexelsKey'), /^Error: Couldn't disconnect Pexels because the saved key was not removed\.$/);
   assert.deepEqual(f.calls, ['remove-saved']);
   assert.deepEqual(await f.invoke('pexelsKeyStatus'), connected);
   assert.equal(fs.readFileSync(f.credentialFile, 'utf8'), f.key);

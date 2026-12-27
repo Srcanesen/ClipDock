@@ -41,10 +41,10 @@ test('replacement fails closed in session but history survives a new session at 
   legacy.records[0].rootIdentity = { ...snapshot, directories: snapshot.directories.map(entry => ({ ...entry, birthtimeMs: 123 })) };
   fs.writeFileSync(path.join(dir, 'history.json'), JSON.stringify(legacy));
   fs.renameSync(folder, path.join(dir, 'original')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.linkSync(path.join(dir, 'original', 'youtube', 'clip.mp4'), file);
-  assert.throws(() => root.verify(), /Managed root.*safety check/);
+  assert.throws(() => root.verify(), /can't safely use its download folder/);
   assert.equal(ledger.resolve(card), null);
   assert.equal(ManagedRoot.restore(snapshot).resolve(file), null);
-  assert.throws(() => cleanupWorkspace(root, []), /Managed root.*safety check/);
+  assert.throws(() => cleanupWorkspace(root, []), /can't safely use its download folder/);
   const restarted = new DownloadHistory(path.join(dir, 'history.json'), ManagedRoot.capture(folder));
   assert.equal(restarted.resolve(record.id)?.path, file);
   assert.equal(restarted.get(record.id).available, true);
@@ -65,14 +65,14 @@ test('swapping an ancestor for a symlink rejects every consumer and preserves al
   fs.renameSync(ancestor, path.join(dir, 'original')); fs.symlinkSync(outside, ancestor);
   assert.equal(ledger.resolve(card), null);
   assert.equal(ledger.deleteCard(card).deleted, false);
-  assert.throws(() => history.add(input(media)), /Managed root.*safety check/);
+  assert.throws(() => history.add(input(media)), /can't safely use its download folder/);
   assert.equal(history.list().length, 1);
   assert.equal(ledger.deleteHistory(record.id).deleted, false);
-  assert.throws(() => inspectWorkspace(root, ledger.protectedPaths()), /Managed root.*safety check/);
-  assert.throws(() => cleanupWorkspace(root, ledger.protectedPaths()), /Managed root.*safety check/);
-  await assert.rejects(async () => inspectWorkspaceAsync(root, ledger.protectedPaths()), /Managed root.*safety check/);
-  await assert.rejects(async () => cleanupWorkspaceAsync(root, ledger.protectedPaths()), /Managed root.*safety check/);
-  assert.throws(() => root.providerPath('youtube'), /Managed root.*safety check/);
+  assert.throws(() => inspectWorkspace(root, ledger.protectedPaths()), /can't safely use its download folder/);
+  assert.throws(() => cleanupWorkspace(root, ledger.protectedPaths()), /can't safely use its download folder/);
+  await assert.rejects(async () => inspectWorkspaceAsync(root, ledger.protectedPaths()), /can't safely use its download folder/);
+  await assert.rejects(async () => cleanupWorkspaceAsync(root, ledger.protectedPaths()), /can't safely use its download folder/);
+  assert.throws(() => root.providerPath('youtube'), /can't safely use its download folder/);
   assert.equal(history.resolve(record.id), null);
   assert.equal(fs.readFileSync(replacement, 'utf8'), 'precious');
   assert.equal(fs.readFileSync(path.join(dir, 'original', 'managed', 'youtube', 'clip.mp4'), 'utf8'), 'owned');
@@ -83,7 +83,7 @@ test('worker verifies the captured identity itself after main has sent it', asyn
   fs.renameSync(folder, path.join(dir, 'original')); fs.mkdirSync(folder); fs.writeFileSync(path.join(folder, 'keep.mp4'), 'keep');
   const worker = new Worker(new URL('../dist/workspace.js', import.meta.url), { workerData: { clipdockWorkspace: true, root: identity, protectedPaths: [], cleanup: true } });
   const error = await new Promise(resolve => worker.once('error', resolve));
-  assert.match(error.message, /Managed root.*safety check/);
+  assert.match(error.message, /can't safely use its download folder/);
   assert.equal(fs.readFileSync(path.join(folder, 'keep.mp4'), 'utf8'), 'keep');
 });
 
@@ -119,10 +119,10 @@ test('unsafe provider directory fails preparation before any consumer is changed
   const dir = fixture(t), selection = new ManagedRootSelection(), old = ManagedRoot.prepare(path.join(dir, 'old'));
   let applied = old; selection.change(old, [root => { applied = root; }]);
   const bad = path.join(dir, 'bad'); fs.mkdirSync(bad); fs.symlinkSync(dir, path.join(bad, 'youtube'));
-  assert.throws(() => selection.change(ManagedRoot.prepare(bad), [root => { applied = root; }]), /safety check/);
+  assert.throws(() => selection.change(ManagedRoot.prepare(bad), [root => { applied = root; }]), /safety check|can't safely use its download folder/);
   assert.equal(applied, old); assert.equal(selection.current(), old);
   fs.renameSync(old.verify(), path.join(dir, 'moved'));
-  assert.throws(() => selection.current(), /safety check/);
+  assert.throws(() => selection.current(), /can't safely use its download folder/);
   const recovered = ManagedRoot.prepare(path.join(dir, 'recovered'));
   selection.change(recovered, [root => { applied = root; }]);
   assert.equal(selection.current(), recovered); assert.equal(applied, recovered);
@@ -154,7 +154,7 @@ test('rollback failure closes the shared root until all adapters are successfull
   const adapters = [root => { actual[0] = root; if (fail) throw new Error('first adapter failed'); }, root => { actual[1] = root; }];
   selection.change(old, adapters); fail = true;
   assert.throws(() => selection.change(next, adapters), /first adapter failed/);
-  assert.throws(() => selection.current(), /Managed root.*safety check/);
+  assert.throws(() => selection.current(), /can't safely use its download folder/);
   assert.deepEqual(actual, [old, old]);
   fail = false; selection.change(next, adapters);
   assert.equal(selection.current(), next); assert.deepEqual(actual, [next, next]);
@@ -172,7 +172,7 @@ test('session ancestor identities stop at the volume mount point and omit birth 
   assert.equal(ManagedRoot.restore(JSON.parse(JSON.stringify(snapshot))).verify(), root.verify());
   if (snapshot.directories.length > 1) {
     const truncated = { ...snapshot, directories: snapshot.directories.slice(0, -1) };
-    assert.throws(() => ManagedRoot.restore(truncated).verify(), /Managed root.*safety check/);
+    assert.throws(() => ManagedRoot.restore(truncated).verify(), /can't safely use its download folder/);
   }
 });
 

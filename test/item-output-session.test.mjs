@@ -323,7 +323,7 @@ test('manual range keeps raw input text during editing and formats losslessly on
   assert.equal(session.range.inText, '90');
   assert.equal(session.range.outText, '');
   assert.equal(session.range.invalid, false);
-  assert.equal(session.range.modeLabel, 'Custom range');
+  assert.equal(session.range.modeLabel, 'Custom trim');
   assert.equal(session.range.lengthText, '1:50');
 
   session.setManualRange('90', '', true);
@@ -357,7 +357,7 @@ test('range handles clamp to fractional source duration', () => {
     session.setSource({ id: 'a', duration, chapters: [] });
     assert.equal(session.stepRangeHandle('out', 'End'), true);
     assert.equal(session.range.outText, duration === 59.5 ? '0:59.5' : '2:05.7');
-    assert.equal(session.range.modeLabel, 'Custom range');
+    assert.equal(session.range.modeLabel, 'Custom trim');
     assert.deepEqual(session.range.selection, { start: 0, end: duration, label: 'Custom range' });
 
     session.moveRangeHandle('out', 500);

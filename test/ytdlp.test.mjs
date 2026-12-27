@@ -99,7 +99,7 @@ test('yt-dlp dispose terminates an active subtitle process and leaves no session
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(worker.isActive(), true);
     worker.dispose();
-    await assert.rejects(pending, /Subtitles were unavailable/);
+    await assert.rejects(pending, /No subtitles are available for this clip/);
     assert.deepEqual(child.killed, ['SIGTERM']);
     assert.equal(worker.isActive(), false);
     assert.deepEqual(readdirSync(root), []);
@@ -151,7 +151,7 @@ test('yt-dlp cancellation during subtitles cancels the whole job and removes med
   assert.equal(worker.isActive(), true);
   assert.ok(subtitleChild, 'subtitle phase should have started');
   assert.equal(worker.cancel('job-sub-cancel') instanceof Promise, true);
-  await assert.rejects(pending, /Download cancelled/);
+  await assert.rejects(pending, /Download stopped/);
   assert.deepEqual(readdirSync(root).filter(name => name.startsWith('download-')), []);
   assert.ok(subtitleChild.killed.includes('SIGTERM'));
   assert.equal(worker.isActive(), false);
@@ -168,10 +168,10 @@ test('yt-dlp accepts cancellation at the starting event before spawning any proc
   await assert.rejects(providerDownload(worker, {url: 'https://youtu.be/dQw4w9WgXcQ', jobId: 'before-spawn', emit: event => {
     events.push(event);
     if (event.message === 'Starting download…') accepted = worker.cancel('before-spawn');
-  }}), {message: 'Download cancelled.'});
+  }}), {message: 'Download stopped.'});
   assert.notEqual(accepted, null); await accepted;
   assert.equal(spawned, 0);
-  assert.deepEqual(events.filter(event => event.state === 'cancelled'), [{jobId: 'before-spawn', state: 'cancelled', percent: null, message: 'Download cancelled.'}]);
+  assert.deepEqual(events.filter(event => event.state === 'cancelled'), [{jobId: 'before-spawn', state: 'cancelled', percent: null, message: 'Download stopped.'}]);
   assert.equal(worker.isActive(), false);
   assert.equal(readdirSync(root).some(name => name.startsWith('download-')), false);
 });
@@ -191,7 +191,7 @@ test('yt-dlp cancellation preserves a replacement of its private job directory',
     assert.notEqual(lstatSync(directory).ino, owned.ino);
     writeFileSync(path.join(directory, 'user-media.mov'), 'irreplaceable user media');
     cancellation = worker.cancel('job');
-  }}), {message: 'Download cancelled.'});
+  }}), {message: 'Download stopped.'});
   assert.notEqual(cancellation, null); await cancellation;
   assert.equal(spawns, 0);
   assert.equal(readFileSync(path.join(directory, 'user-media.mov'), 'utf8'), 'irreplaceable user media');

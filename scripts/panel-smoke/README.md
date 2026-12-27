@@ -12,7 +12,7 @@ every path with `realpath` first (including the nearest existing parent for a
 missing leaf), matches modules by their resolved real path, and installs the
 require hooks before loading the unmodified `dist/main.js`: it resolves
 `./WorkflowIntegration.node` (by canonical dist path) to the shim, replaces the
-macOS Keychain credential store with an in-memory one, forces hidden
+macOS Keychain API key store with an in-memory one, forces hidden
 non-focusing windows, hides the Dock icon, installs the spawn and clipboard
 guards, records `shell.openExternal`, `shell.openPath`,
 `showItemInFolder`, native dialogs, clipboard writes and `startDrag` instead
@@ -20,7 +20,7 @@ of performing them, and keeps renderer `window.confirm` confirmations inside the
 page (recorded in `window.__clipdockPanelConfirmDialogs`) so a hidden window
 never opens a native sheet. Main loads only after every replacement has been
 verified in force: the same module main will load resolves to the shim, the
-Electron facade and the in-memory credential store (loaded both as
+Electron facade and the in-memory API key store (loaded both as
 `./pexels-credential` and `./pexels-credential.js`), and the effective download
 folder (including the default fallback when settings has no folder) is inside
 the isolated temp root. Any doubt exits non-zero.
@@ -79,7 +79,7 @@ Resolve read-back.
 
 `--real-download` is off by default and selects only the opt-in
 `real-download` scenario. It uses the real `yt-dlp` from `PATH` through the
-same typed search URL, 360p chip, 0–2 s In/Out range and Download only clicks,
+same typed search URL, 360p chip, 0–2 s In/Out trim and Download only clicks,
 for `https://www.youtube.com/watch?v=aqz-KE-bpKQ`, and asserts the real file
 duration and streams with `ffprobe`. It needs network access.
 
@@ -97,20 +97,20 @@ panel in its own temporary folder.
 - `A` — type a YouTube search query, press Enter, page 1, Next page 2, open a
   result and show its details.
 - `B` — select chapters 1 and 3, enter In, leave with Tab, press Enter in Out,
-  queue; two downloads with exactly chapters 1 and 3 and no chapter 2 content.
-- `C` — typed In/Out make one clip of that length; an invalid range shows the
-  error and queues nothing.
-- `D` — Download only card queued → progress → ready; file in the temp folder;
+  download; two downloads with exactly chapters 1 and 3 and no chapter 2 content.
+- `C` — typed In/Out make one clip of that length; an invalid trim shows the
+  error and downloads nothing.
+- `D` — Download only card waiting → progress → downloaded; file in the temp folder;
   History shows the download at once and after Refresh.
-- `E` — download at timeline end into the active bin, add a neighbour at the
+- `E` — download at the end of the timeline into the active bin, add a neighbour at the
   playhead into the active bin, then insert at the earlier playhead into the
-  ClipDock bin; right bins, timeline starts, 4 s range lengths and the unchanged
+  ClipDock bin; right bins, timeline starts, 4 s trim lengths and the unchanged
   neighbour read back from Resolve.
-- `F` — same source again is refused in the queue and reuses the one clip in
+- `F` — same source again is refused in Downloads and reuses the one clip in
   the Media Pool instead of adding a second clip.
-- `G` — Stop during a slow download gives Cancelled with no leftovers; Retry
+- `G` — Stop during a slow download gives Stopped with no leftovers; Retry
   finishes.
-- `H` — 403 full clip and `ffmpeg exited with code 8` range recover on the
+- `H` — 403 whole clip and `ffmpeg exited with code 8` trim recover on the
   m3u8 attempt without showing an error or backwards progress; both refused
   shows the normal error with Retry; full-disk, private-video and missing-folder
   failures show their complete product reason on the failed card at 960 and
@@ -120,7 +120,7 @@ panel in its own temporary folder.
   offline warning before deletion.
 - `J` — restart the panel in the same temporary folder: History persists and
   an unchanged file can still be deleted.
-- `K` — Best quality keeps the original source, Fast transcodes to H.264/AAC
+- `K` — Original keeps the source, Fast transcodes to H.264/AAC
   MP4 and Edit-ready to ProRes/PCM MOV.
 - `L` — at 560 px wide the tabs and main action button are reachable and
   clickable.
@@ -148,15 +148,15 @@ wording fixes.
 
 - **I — deleting a file used in Resolve.** The task text says refusing the
   History deletion is the product promise, but `CHANGELOG.md`, the existing
-  `test/in-use-protection.test.mjs` and the code say explicit History/queue
+  `test/in-use-protection.test.mjs` and the code say explicit History/Downloads
   deletion stays possible with the offline warning (only cleanup keeps it).
   Scenario I asserts the documented warning and deletion and records the task
   wording conflict as open.
 
-Empty History with zero records now shows `Nothing downloaded yet.` and
-`Downloads you finish will appear here.` (baseline and I-06 screenshots); a
+Empty History with zero records now shows `No downloads saved yet.` and
+`Clips you download will be listed here.` (baseline and I-06 screenshots); a
 filtered no-match with records still shows `No clips match. Clear the search or
-pick another filter.`
+choose another filter.`
 
 ## Spawn and clipboard guards
 
@@ -245,7 +245,7 @@ the work.
 
 Proves: the current built `dist/` renderer, preload, main process and IPC run
 hidden outside Resolve, including every click/typing flow A–M against fixed
-media and a real Resolve Studio project per scenario; files, ranges, profiles,
+media and a real Resolve Studio project per scenario; files, trims, output formats,
 chapters, History, cancellation, m3u8 fallback, narrow layout and stock states;
 real Resolve read-back of bins and timeline items in Resolve mode; no visible
 or focused window, no focus change and no real Keychain spawn, external open,

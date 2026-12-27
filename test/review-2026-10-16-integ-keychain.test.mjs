@@ -32,7 +32,7 @@ for (const kind of ['temp-itself', 'outside-existing', 'outside-missing', 'share
     const result = await store.load();
     const allowed = kind.startsWith('private-');
     assert.equal(calls, allowed ? 1 : 0, 'only a dedicated private child of temp may admit a command');
-    assert.equal(result.message, allowed ? 'Disconnected.' : 'Disconnected. Saved credential could not be read.');
+    assert.equal(result.message, allowed ? 'Disconnected.' : 'Disconnected. Saved API key could not be read.');
     assert.equal(fs.statSync(temp).mode & 0o777, 0o755, 'never chmod the temp directory');
     assert.equal(fs.statSync(peer).mode & 0o777, 0o755, 'never chmod an unrelated parent');
     if (kind === 'outside-missing') assert.equal(fs.existsSync(parent), false, 'validate before mkdir');

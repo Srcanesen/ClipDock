@@ -19,7 +19,7 @@ test('selectFile rejects during cleanup before opening a dialog or publishing a 
   f.controls.dialog = async () => { dialogs++; return {canceled: false, filePaths: [file]}; };
   const cleanup = f.invoke('cleanupWorkspace'); await entered.promise;
   try {
-    await assert.rejects(f.invoke('selectFile'), {message: 'Wait for the download folder operation to finish.'});
+    await assert.rejects(f.invoke('selectFile'), {message: 'Wait for the download folder change to finish.'});
     assert.equal(dialogs, 0);
   } finally { release.resolve(); await cleanup; f.quit(); await tick(); }
 });
@@ -30,7 +30,7 @@ test('selectFile holds cleanup exclusion from dialog admission through card publ
   f.controls.dialog = async () => { entered.resolve(); return release.promise; };
   const selection = f.invoke('selectFile'); await entered.promise;
   try {
-    await assert.rejects(f.invoke('cleanupWorkspace'), {message: 'Wait for active downloads or media preparation to finish.'});
+    await assert.rejects(f.invoke('cleanupWorkspace'), {message: 'Wait for active downloads or conversions to finish.'});
   } finally { release.resolve({canceled: false, filePaths: [file]}); }
   const card = await selection;
   assert.equal(card.canceled, false);
@@ -51,7 +51,7 @@ test('selectFile rejects while a folder-change dialog is pending', async t => {
   };
   const folderChange = f.invoke('chooseDownloadFolder'); await entered.promise;
   try {
-    await assert.rejects(f.invoke('selectFile'), {message: 'Wait for the download folder operation to finish.'});
+    await assert.rejects(f.invoke('selectFile'), {message: 'Wait for the download folder change to finish.'});
     assert.equal(dialogs, 1);
   } finally {
     release.resolve({canceled: true, filePaths: []}); await folderChange;

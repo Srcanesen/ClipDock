@@ -73,7 +73,7 @@ test('stale refresh responses and errors are dropped once a newer refresh starts
   await fourth;
   pending[2].reject(new Error('Stale network failure'));
   assert.deepEqual(await third, { stale: true, rebuild: false });
-  assert.equal(session.view.status.text, 'Showing 1 of 1 download.');
+  assert.equal(session.view.status.text, '1 clip in History.');
   assert.equal(session.view.status.error, false);
 });
 
@@ -109,7 +109,7 @@ test('batch size resets on filter or query change and stays intact across refres
   assert.equal(HISTORY_BATCH_SIZE, 20);
   assert.equal(session.view.visible.length, 20);
   assert.equal(session.view.hasMore, true);
-  assert.equal(session.view.status.text, 'Showing 20 of 45 downloads.');
+  assert.equal(session.view.status.text, 'Showing 20 of 45 clips in History.');
 
   session.showMore();
   assert.equal(session.view.visible.length, 40);
@@ -227,7 +227,7 @@ test('bulk delete plans copy accurately, runs sequentially, invalidates removed 
     titles: ['One', 'Two', 'Three', 'Four', 'Five'],
     remainingTitleCount: 1,
     confirmLabel: 'Delete files',
-    summaryText: 'Remove 6 History entries? Up to 5 available files (4 KB known size) may be deleted from disk. 1 missing entry will only be removed from History. 1 of these was sent to DaVinci Resolve. Deleting its file takes that clip offline there.',
+    summaryText: 'Remove 6 clips from History? Up to 5 files (4 KB known size) may be deleted from your computer. 1 missing clip will only be removed from History. 1 of these was sent to DaVinci Resolve. Deleting its file takes that clip offline there.',
   });
 
   const pending = session.executeBulkDelete();
@@ -245,7 +245,7 @@ test('bulk delete plans copy accurately, runs sequentially, invalidates removed 
     removed: 2,
     failed: 2,
     warnings: 1,
-    message: '2 deleted, 2 removed from History, 2 failed: File is busy. (1 with a warning: Download history could not be updated. Subtitle preserved).',
+    message: '2 deleted, 2 removed from History, 2 failed: File is busy. (1 with a warning: History could not be updated. Subtitle preserved).',
     ok: false,
   });
   assert.deepEqual(selectedIds(session), ['fail-throw', 'fail-refused']);
@@ -327,7 +327,7 @@ test('preparation tracking reconciles restored jobs, tracks progress, and clears
   assert.equal(session.getPreparation('prep').percent, 55);
 
   await session.togglePreparation(rows[0].id);
-  assert.equal(messages.at(-1).message, 'Conversion cancelled.');
+  assert.equal(messages.at(-1).message, 'Conversion stopped.');
 
   rows = [record('prep', { preparationFailed: { profile: 'editing' }, preparing: false })];
   await session.refresh(true);
@@ -357,7 +357,7 @@ test('status precedence prefers deleteResult over statusOverride over count copy
   }));
 
   await session.refresh(false);
-  assert.deepEqual(session.view.status, { text: 'Showing 1 of 1 download.', error: false, loading: false });
+  assert.deepEqual(session.view.status, { text: '1 clip in History.', error: false, loading: false });
 
   session.selectAllVisible(true);
   session.planBulkDelete();
@@ -380,8 +380,8 @@ test('status precedence prefers deleteResult over statusOverride over count copy
   await session.executeBulkDelete();
   assert.deepEqual(session.view.status, { text: 'Reload failed', error: true, loading: false });
 
-  assert.equal(historyStatusCopy(0, 0, 0), 'No downloads in history yet.');
-  assert.equal(historyStatusCopy(3, 0, 0), 'No history entries match the current search or filters.');
+  assert.equal(historyStatusCopy(0, 0, 0), 'No downloads saved yet.');
+  assert.equal(historyStatusCopy(3, 0, 0), 'No clips match the current search or filters.');
   assert.deepEqual(filterHistoryRecords([record('x', { available: false })], 'x', 'youtube', 'missing').map(r => r.id), ['x']);
   assert.equal(typeof historyFileSignature(rows), 'string');
 });
@@ -419,5 +419,5 @@ test('periodic refresh after a failed explicit refresh does not rebuild when the
 
   failList = false;
   assert.deepEqual(await session.refresh(true), { stale: false, rebuild: false });
-  assert.equal(session.view.status.text, 'Showing 2 of 2 downloads.');
+  assert.equal(session.view.status.text, '2 clips in History.');
 });

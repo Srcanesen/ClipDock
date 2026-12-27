@@ -8,8 +8,8 @@ import {createRequire} from 'node:module';
 const {ProviderJobRunner, ProviderJobCancelledError, ProviderJobRejectedError, requireFfprobe} = createRequire(import.meta.url)('../dist/provider-job.js');
 const deferred = () => { let resolve; const promise = new Promise(r => {resolve = r;}); return {promise, resolve}; };
 const tick = () => new Promise(resolve => setImmediate(resolve));
-const runner = (single = true) => new ProviderJobRunner({cancelledMessage: 'Download cancelled.', disposedMessage: 'Worker shut down.', ...(single ? {busyMessage: 'Worker busy.'} : {})});
-const cancelled = pending => assert.rejects(pending, error => error instanceof ProviderJobCancelledError && error.message === 'Download cancelled.');
+const runner = (single = true) => new ProviderJobRunner({cancelledMessage: 'Download stopped.', disposedMessage: 'Worker shut down.', ...(single ? {busyMessage: 'Worker busy.'} : {})});
+const cancelled = pending => assert.rejects(pending, error => error instanceof ProviderJobCancelledError && error.message === 'Download stopped.');
 
 for (const boundary of ['before work', 'during body', 'after body resolves']) {
   test(`cancellation ${boundary} discards the result exactly once`, async () => {
@@ -21,7 +21,7 @@ for (const boundary of ['before work', 'during body', 'after body resolves']) {
       if (boundary === 'after body resolves') queueMicrotask(() => jobs.cancel('job'));
       else if (boundary === 'during body') { await tick(); context.check(); }
       return 'late result';
-    }, {terminal: outcome => {terminals++; assert.equal(outcome.state, 'cancelled'); assert.equal(outcome.error.message, 'Download cancelled.');}});
+    }, {terminal: outcome => {terminals++; assert.equal(outcome.state, 'cancelled'); assert.equal(outcome.error.message, 'Download stopped.');}});
     const rejection = cancelled(pending);
     if (boundary === 'before work') jobs.cancel('job');
     gate.resolve();
@@ -105,20 +105,20 @@ test('timeout is a failure, while an explicit cancellation preserves per-job mes
   await new Promise(resolve => setTimeout(resolve, 10)); gate.resolve();
   await assert.rejects(timed, error => error.constructor === Error && error.message === 'Tool timed out.');
   const release = deferred();
-  const pending = jobs.run('metadata', async () => {await release.promise; return 'late';}, {cancelledMessage: 'Pinterest request cancelled.'});
+  const pending = jobs.run('metadata', async () => {await release.promise; return 'late';}, {cancelledMessage: 'Pinterest request stopped.'});
   jobs.cancel('metadata'); release.resolve();
-  await assert.rejects(pending, error => error instanceof ProviderJobCancelledError && error.message === 'Pinterest request cancelled.');
+  await assert.rejects(pending, error => error instanceof ProviderJobCancelledError && error.message === 'Pinterest request stopped.');
   const child = runner(); let terminal;
   const nested = jobs.run('nested', context => context.perform(
     () => child.run('phase', async phase => {
       await new Promise(resolve => phase.signal.addEventListener('abort', resolve, {once: true}));
       phase.check();
-    }, {cancelledMessage: 'Media preparation cancelled.'}),
+    }, {cancelledMessage: 'Conversion stopped.'}),
     () => child.cancel('phase'),
   ), {terminal: outcome => {terminal = [outcome.state, outcome.error.terminalMessage];}});
   const rejected = cancelled(nested);
   await jobs.cancel('nested'); await rejected;
-  assert.deepEqual(terminal, ['cancelled', 'Media preparation cancelled.']);
+  assert.deepEqual(terminal, ['cancelled', 'Conversion stopped.']);
 });
 
 // Adapted from the reviewer's jobs-lifecycle-scenarios.cjs publication case.

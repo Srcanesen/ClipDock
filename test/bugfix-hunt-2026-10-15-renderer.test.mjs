@@ -64,7 +64,7 @@ test('bug 2: ruler End and far-right drag stay within fractional durations', asy
     await h.fireReady(); await search(h); await open(h);
     fire(h.elements.get('range-handle-out'), 'keydown', { key: 'End' });
     assert.equal(h.elements.get('range-out').value, duration === 59.5 ? '0:59.5' : '2:05.7');
-    assert.equal(h.elements.get('range-mode').textContent, 'Custom range');
+    assert.equal(h.elements.get('range-mode').textContent, 'Custom trim');
     fire(h.elements.get('range-ruler'), 'pointerdown', { clientX: 600, target: h.elements.get('range-handle-out'), pointerId: 1 });
     fire(h.elements.get('download-youtube-btn'), 'click'); await h.flush();
     assert.equal(h.downloads[0].options.selection.end, duration);
@@ -239,7 +239,7 @@ test('bug 12: history deletion invalidates matching session downloads and handof
   list = h.elements.get('history-list');
   fire(find(list, (e) => e.textContent === 'Delete'), 'click'); await h.flush();
   const deleted = queueRow(firstId);
-  assert.equal(field(deleted, 'status').textContent, 'File deleted. Download again to use this item.');
+  assert.equal(field(deleted, 'status').textContent, 'Download it again to use this clip.');
   assert.equal(deleted.draggable, false);
   assert.equal(find(deleted, (e) => e.dataset?.icon === 'pool').disabled, true);
   assert.equal(find(deleted, (e) => e.dataset?.icon === 'tl').disabled, true);

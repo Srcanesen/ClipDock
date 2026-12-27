@@ -39,7 +39,7 @@ test('claimDownloadFolder still rejects real non-dot files', () => {
     mkdirSync(chosen);
     writeFileSync(path.join(chosen, 'real.txt'), 'keep');
     writeFileSync(path.join(chosen, '.DS_Store'), 'dot');
-    assert.throws(() => claimDownloadFolder(ManagedRoot.capture(chosen)), /empty or already owned/);
+    assert.throws(() => claimDownloadFolder(ManagedRoot.capture(chosen)), /empty folder, or a folder ClipDock already uses/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

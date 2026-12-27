@@ -126,7 +126,7 @@ test('M21: the clip loading reason is visible and stays after Back, then clears'
   assert.equal(loading.visible, true);
   assert.equal(loading.tone, 'working');
   assert.equal(loading.text, 'Loading the clip… Search and cards wait until it finishes.');
-  assert.equal(h.elements.get('youtube-status').textContent, 'Loading video…');
+  assert.equal(h.elements.get('youtube-status').textContent, 'Loading the clip…');
   assert.equal(h.elements.get('youtube-search-input').disabled, true, 'search stays locked while a YouTube clip loads');
   assert.equal(cardAction(h.elements.get('youtube-search-results').children[0], 'enqueue').disabled, true, 'card actions stay locked');
   h.elements.get('back-to-results').click();
@@ -261,7 +261,7 @@ test('M01: card failures, duplicates and invalid trims show their reason on Sear
     await flushMessage(h);
     const invalid = problemState(h);
     assert.equal(invalid.visible, true);
-    assert.equal(invalid.reason, 'In/Out must be a valid range within the source duration.');
+    assert.equal(invalid.reason, 'In and Out must be within the clip, with In before Out.');
     assert.equal(h.test.queue().length, 0);
   }
 });
@@ -450,7 +450,7 @@ test('M21: card Add/Download shows why search and other cards lock while keeping
     const loading = messageState(h);
     assert.equal(loading.visible, true);
     assert.equal(loading.tone, 'working');
-    assert.equal(loading.text, 'Loading clip details… Search and other cards wait until it finishes.');
+    assert.equal(loading.text, 'Loading the clip… Search and other cards wait until it finishes.');
     assert.equal(cardAction(h.elements.get('youtube-search-results').children[0], 'enqueue').disabled, true);
     assert.equal(cardAction(h.elements.get('youtube-search-results').children[1], 'enqueue').disabled, true, 'other cards are locked');
   }
@@ -466,7 +466,7 @@ test('M21: card Add/Download shows why search and other cards lock while keeping
     cardAction(h.elements.get('youtube-search-results').children[1], 'enqueue').click();
     await h.flush();
     assert.equal(messageState(h).tone, 'working');
-    assert.equal(messageState(h).text, 'Loading clip details… Search and other cards wait until it finishes.');
+    assert.equal(messageState(h).text, 'Loading the clip… Search and other cards wait until it finishes.');
     assert.equal(problemState(h).visible, true, 'earlier problem stays while another card loads');
     assert.equal(problemState(h).reason, 'Metadata refused');
   }
@@ -652,7 +652,7 @@ test('Separate A and B: two trims of same clip, two clip load failures, Try agai
     cardAction(h.elements.get('youtube-search-results').children[1], 'enqueue').click();
     await h.flush();
     assert.equal(messageState(h).tone, 'working');
-    assert.equal(messageState(h).text, 'Loading clip details… Search and other cards wait until it finishes.');
+    assert.equal(messageState(h).text, 'Loading the clip… Search and other cards wait until it finishes.');
     assert.equal(problemState(h).visible, true);
     assert.equal(problemState(h).reason, 'network down');
   }
@@ -681,7 +681,7 @@ test('Separate A and B: two trims of same clip, two clip load failures, Try agai
     let ytEvent;
     h.api.onYoutubeEvent = (cb) => { ytEvent = cb; return () => {}; };
     h.api.cancelYoutube = async (jobId) => {
-      ytEvent?.({ jobId, state: 'cancelled', percent: null, message: 'Download cancelled.' });
+      ytEvent?.({ jobId, state: 'cancelled', percent: null, message: 'Download stopped.' });
       return true;
     };
     await h.fireReady();
@@ -692,7 +692,7 @@ test('Separate A and B: two trims of same clip, two clip load failures, Try agai
     assert.ok(stopBtn);
     stopBtn.click();
     await h.flush();
-    h.downloads[0].reject(new Error('Download cancelled.'));
+    h.downloads[0].reject(new Error('Download stopped.'));
     await settle(h, 6);
     assert.equal(problemState(h).visible, false, 'stopped download never creates a problem');
     assert.equal(messageState(h).tone, 'info');
@@ -741,14 +741,14 @@ test('opening a card keeps its failed Add visible until Add succeeds', async () 
   setIntent(h, 'download');
   const rows = await search(h);
   const load = h.api.loadYoutube;
-  h.api.loadYoutube = async () => { throw new Error('Could not read clip details'); };
+  h.api.loadYoutube = async () => { throw new Error('Could not read clip information'); };
   cardAction(rows[0], 'enqueue').click();
   await settle(h);
-  assert.equal(problemState(h).reason, 'Could not read clip details');
+  assert.equal(problemState(h).reason, 'Could not read clip information');
   h.api.loadYoutube = load;
   cardAction(h.elements.get('youtube-search-results').children[0], 'advanced').click();
   await settle(h);
-  assert.equal(problemState(h).reason, 'Could not read clip details');
+  assert.equal(problemState(h).reason, 'Could not read clip information');
   h.elements.get('download-youtube-btn').click();
   await settle(h);
   assert.equal(h.downloads.length, 1);
@@ -831,16 +831,16 @@ test('Media Pool completion preserves its destination when the filename overflow
   assert.equal(text.title, `Saved “${name}” and added it to the Media Pool.`);
 });
 
-test('the YouTube search box names the Pin or social clip currently loading', async () => {
-  for (const [url, api, label] of [
-    ['https://www.pinterest.com/pin/123456789/', 'loadPinterest', 'Pinterest Pin'],
-    ['https://www.instagram.com/reel/ABCdef123/', 'loadSocial', 'public social video'],
+test('the search box shows a plain loading message while a Pin or social clip loads', async () => {
+  for (const [url, api, loading] of [
+    ['https://www.pinterest.com/pin/123456789/', 'loadPinterest', 'Loading Pinterest Pin…'],
+    ['https://www.instagram.com/reel/ABCdef123/', 'loadSocial', 'Loading the clip…'],
   ]) {
     const h = createHarness(); await h.fireReady();
     h.api[api] = () => new Promise(() => {});
     h.elements.get('youtube-search-input').value = url;
     h.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} });
     await h.flush();
-    assert.equal(messageState(h).text, `Loading ${label}… Search and cards wait until it finishes.`);
+    assert.equal(messageState(h).text, `${loading} Search and cards wait until it finishes.`);
   }
 });

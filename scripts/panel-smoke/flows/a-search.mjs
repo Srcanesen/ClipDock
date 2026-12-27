@@ -50,7 +50,7 @@ export default {
       };
     });
 
-    await ctx.step('clicking a result opens its clip details and metadata', async () => {
+    await ctx.step('clicking a result opens its clip panel and metadata', async () => {
       await clickAfterScroll(ctx, '#youtube-search-results [data-result-id="ytdock00011"] .youtube-details');
       await driver.waitFor(`document.querySelector('#inspector-pane')?.getAttribute('aria-hidden') === 'false'`, { equals: true, timeoutMs: 10000, label: 'inspector open' });
       await driver.waitFor(`document.querySelector('#youtube-title')?.textContent === 'Dock Test Clip 11' && document.querySelector('#inspector-loading')?.classList.contains('hidden') === true`, { equals: true, timeoutMs: 15000, label: 'metadata loaded' });
@@ -65,12 +65,12 @@ export default {
       expectEqual('title', 'Dock Test Clip 11', title);
       expectEqual('channel', 'ClipDock Fixtures', channel);
       expectEqual('duration', '0:12', duration);
-      expectEqual('inspector title', 'FRAME 11 ▸ YOUTUBE', inspectorTitle);
-      expectEqual('verified marker', 'Verified metadata · YouTube', verified);
+      expectEqual('inspector title', 'Clip 11 · YouTube', inspectorTitle);
+      expectEqual('verified marker', 'Details from YouTube', verified);
       expectEqual('chapters', ['Opening', 'Middle', 'Ending'], chapters);
       expectEqual('quality chips', ['1080p', '720p', '360p'], qualityChips);
       expectEqual('action label', 'Add to Media Pool', action);
-      expectEqual('status after metadata', 'Choose a quality and download.', await driver.text('#youtube-status'));
+      expectEqual('status after metadata', 'Choose a quality, then click Add to Media Pool.', await driver.text('#youtube-status'));
       return {
         expected: { title: 'Dock Test Clip 11', channel: 'ClipDock Fixtures', duration: '0:12', chapters: ['Opening', 'Middle', 'Ending'], action: 'Add to Media Pool' },
         actual: { title, channel, duration, inspectorTitle, verified, chapters, qualityChips, action },

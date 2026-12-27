@@ -10,7 +10,7 @@ import { createHistoryPreparationHandlers, DownloadLedger } from '../dist/downlo
 import { identityOf } from './helpers/files-main.mjs';
 
 const { HistorySession } = createRequire(import.meta.url)('../dist/renderer-state/history-session.js');
-const PRESERVED = 'Media changed or was replaced; preserved.';
+const PRESERVED = 'The file changed or was replaced, so it was kept.';
 
 const source = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
 const input = filePath => ({ provider: 'youtube', source, filePath, title: 'Clip', creator: null, assetId: null, profile: 'original', quality: 'best', mediaMode: 'video', selection: null, automation: { provider: 'youtube', source, selection: null, chapters: [] } });
@@ -28,7 +28,7 @@ function fixture(t, scenario, registerMedia = true) {
   const recorded = ledger.record({ ...input(media), subtitle: { filePath: subtitle } });
   if (scenario === 'failed history write') {
     assert.equal(recorded.record, null);
-    assert.equal(recorded.warning, 'Download history could not be updated.');
+    assert.equal(recorded.warning, 'History could not be updated.');
     fs.unlinkSync(`${store}.lock`);
   } else assert.ok(recorded.record);
   const card = registerMedia ? ledger.register({ path: media, historyId: recorded.record?.id }, root) : null;
@@ -58,7 +58,7 @@ for (const scenario of ['evicted record', 'failed history write']) {
         assert.match(result.message, /subtitle.*could not be deleted/i);
       } else {
         assert.equal(result.deleted, false);
-        assert.match(result.message, /changed or was replaced; preserved/i);
+        assert.match(result.message, /changed or was replaced, so it was kept/i);
         assert.ok(ledger.resolve(target === 'subtitle card' ? subtitleCard : card), 'preserved card remains in the queue');
       }
     });
@@ -125,7 +125,7 @@ test('after a restart replaced media is kept and only the History entry goes', t
 
 test('after a restart a replaced subtitle companion is kept', t => {
   const f = restartFixture(t); replace(f.subtitle);
-  assert.deepEqual(f.restart().ledger.deleteHistory(f.id), { deleted: true, removed: true, warning: 'Media deleted, but its subtitle could not be deleted.', removedCardIds: [] });
+  assert.deepEqual(f.restart().ledger.deleteHistory(f.id), { deleted: true, removed: true, warning: 'File deleted, but its subtitle file could not be deleted.', removedCardIds: [] });
   assert.equal(fs.existsSync(f.media), false);
   assert.equal(fs.readFileSync(f.subtitle, 'utf8'), 'USER REPLACEMENT');
 });
@@ -242,7 +242,7 @@ test('bulk delete after a restart counts deleted and preserved entries correctly
   assert.ok(session.planBulkDelete());
   const outcome = await session.executeBulkDelete();
   assert.deepEqual({ deleted: outcome.deleted, removed: outcome.removed, failed: outcome.failed, warnings: outcome.warnings }, { deleted: 1, removed: 2, failed: 0, warnings: 2 });
-  assert.equal(outcome.message, '1 deleted, 2 removed from History (2 with a warning: Media changed or was replaced; preserved).');
+  assert.equal(outcome.message, '1 deleted, 2 removed from History (2 with a warning: The file changed or was replaced, so it was kept).');
   assert.deepEqual([f.media, second, third].map(file => fs.existsSync(file)), [false, true, true]);
 });
 

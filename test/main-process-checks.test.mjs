@@ -38,22 +38,22 @@ test('artifact completion preparation, fallback, cancellation and safety', async
     const request = (overrides = {}) => ({
       jobId: 'job-1',
       automation,
-      artifact: { filePath: originalPath, fileName: 'original-download.mp4', warning: 'Subtitles were unavailable; the media download is ready.' },
+      artifact: { filePath: originalPath, fileName: 'original-download.mp4', warning: 'No subtitles were available. The clip downloaded without them.' },
       prepare: { jobId: 'job-1', inputPath: originalPath, allowedRoot: rootDir, profile: 'fast', emit: () => undefined },
       history: { provider: 'youtube', source: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', filePath: originalPath, assetId: 'dQw4w9WgXcQ', title: 'Title', creator: 'Channel', profile: 'fast', quality: 'best', mediaMode: 'video', selection: null, automation },
       ...overrides,
     });
     const success = await service.completeDownload(request());
-    focusedExpect('completion service keeps successful prepared output and records/binds the prepared artifact truthfully', [success.fileName, calls.history[0].filePath, calls.history[0].profile, calls.cards[0].path, calls.events[0].fileName, success.warning, safeChecks], ['prepared.resolve.mp4', preparedPath, 'fast', preparedPath, 'prepared.resolve.mp4', 'Subtitles were unavailable; the media download is ready.', [preparedPath, preparedPath]]);
+    focusedExpect('completion service keeps successful prepared output and records/binds the prepared artifact truthfully', [success.fileName, calls.history[0].filePath, calls.history[0].profile, calls.cards[0].path, calls.events[0].fileName, success.warning, safeChecks], ['prepared.resolve.mp4', preparedPath, 'fast', preparedPath, 'prepared.resolve.mp4', 'No subtitles were available. The clip downloaded without them.', [preparedPath, preparedPath]]);
 
-    const prepareError = new Error('Media preparation failed: ffmpeg failed.');
+    const prepareError = new Error('Conversion failed: ffmpeg failed.');
     deps.prepareMedia = async () => { throw prepareError; };
     const refreshBeforeFallback = calls.refresh;
     calls.history.length = 0; calls.cards.length = 0; calls.events.length = 0; safeChecks.length = 0;
     let fallbackError = null; try { await service.completeDownload(request({ jobId: 'job-2' })); } catch (error) { fallbackError = error; }
     focusedExpect('completion service propagates preparation failure with no fallback or side effects', [fallbackError === prepareError, calls.refresh === refreshBeforeFallback, calls.history.length, calls.cards.length, calls.events.length, safeChecks], [true, true, 0, 0, 0, []]);
 
-    const cancellation = new Error('Media preparation cancelled.'); deps.prepareMedia = async () => { throw cancellation; };
+    const cancellation = new Error('Conversion stopped.'); deps.prepareMedia = async () => { throw cancellation; };
     const refreshBefore = calls.refresh; calls.history.length = 0; calls.cards.length = 0; calls.events.length = 0; safeChecks.length = 0;
     let cancelledError = null; try { await service.completeDownload(request({ jobId: 'job-3' })); } catch (error) { cancelledError = error; }
     focusedExpect('completion service propagates cancellation with no fallback or side effects', [cancelledError === cancellation, calls.refresh === refreshBefore, calls.history.length, calls.cards.length, calls.events.length, safeChecks], [true, true, 0, 0, 0, []]);
@@ -61,7 +61,7 @@ test('artifact completion preparation, fallback, cancellation and safety', async
     deps.prepareMedia = async () => { calls.prepare += 1; return { filePath: preparedPath, fileName: 'prepared.resolve.mp4' }; };
     calls.prepare = 0; calls.history.length = 0; calls.cards.length = 0; calls.events.length = 0; safeChecks.length = 0;
     const direct = await service.completeDownload(request({ jobId: 'job-4', prepare: undefined, artifact: { filePath: originalPath, fileName: 'original-download.mp4' }, history: { ...request().history, provider: 'pexels', source: 'https://www.pexels.com/photo/2', assetId: 'photo:2', mediaMode: 'photo' } }));
-    focusedExpect('completion service keeps the provider-declared profile when no preparation applies', [calls.prepare, direct.fileName, calls.history[0].profile, calls.history[0].filePath, direct.warning, calls.events[0].message, safeChecks], [0, 'original-download.mp4', 'fast', originalPath, undefined, 'Ready for Resolve.', [originalPath]]);
+    focusedExpect('completion service keeps the provider-declared profile when no preparation applies', [calls.prepare, direct.fileName, calls.history[0].profile, calls.history[0].filePath, direct.warning, calls.events[0].message, safeChecks], [0, 'original-download.mp4', 'fast', originalPath, undefined, 'Download complete.', [originalPath]]);
     rmSync(rootDir, { recursive: true, force: true });
   }
 });

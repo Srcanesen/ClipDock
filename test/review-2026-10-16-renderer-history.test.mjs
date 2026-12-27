@@ -24,7 +24,7 @@ test('History updates host handoffs and drag in both directions without replacin
   const pool = menu.children.find(el => el.textContent === 'Add to Media Pool');
   const timeline = menu.children.find(el => el.textContent === 'Add at playhead');
   more.click();
-  const focused = menu.children.find(el => el.textContent === 'Reveal in Finder'); focused.focus();
+  const focused = menu.children.find(el => el.textContent === 'Show in folder'); focused.focus();
   const drags = []; h.api.startNativeDrag = cardId => drags.push(cardId);
   const check = (disabled) => {
     assert.equal(quick.disabled, disabled); assert.equal(pool.disabled, disabled); assert.equal(timeline.disabled, disabled);

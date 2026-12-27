@@ -109,13 +109,13 @@ test('retry cancellation removes partial output and preserves source and record'
 
 test('retry rejects a second call for the same record as busy', async t => {
   const f = fixture(t, { mode: 'held' }); const api = f.controller(); const pending = api.retryPreparation(f.record.id); await f.wait();
-  await assert.rejects(api.retryPreparation(f.record.id), /Conversion is already running for this item\./);
+  await assert.rejects(api.retryPreparation(f.record.id), /A conversion is already running for this clip\./);
   f.release(); assert.deepEqual(await pending, { cancelled: false, profile: 'fast' });
 });
 
 test('retry rejects a missing file without changing its record', async t => {
   const f = fixture(t); rmSync(f.file); const before = readFileSync(f.store, 'utf8');
-  await assert.rejects(f.controller().retryPreparation(f.record.id), /existing managed file/);
+  await assert.rejects(f.controller().retryPreparation(f.record.id), /Convert again needs a saved file/);
   assert.equal(readFileSync(f.store, 'utf8'), before); assert.equal(f.calls.length, 0);
 });
 
@@ -130,10 +130,10 @@ test('single, bulk and card deletion use the existing safety check while retry r
   const f = fixture(t, { mode: 'held' }); const cardId = f.ledger.listHistory()[0].cardId;
   const api = f.controller(); const pending = api.retryPreparation(f.record.id); await f.wait();
   for (const id of [f.record.id, ...f.history.list().map(record => record.id)]) {
-    assert.throws(() => f.ledger.deleteHistory(id), { message: 'Conversion is running for this item. Cancel it first.' });
+    assert.throws(() => f.ledger.deleteHistory(id), { message: 'A conversion is running for this clip. Stop it first.' });
   }
-  assert.equal(f.ledger.deleteCard(cardId).message, 'Conversion is running for this item. Cancel it first.');
-  assert.throws(() => f.ledger.clearHistory(), /Conversion is running/);
+  assert.equal(f.ledger.deleteCard(cardId).message, 'A conversion is running for this clip. Stop it first.');
+  assert.throws(() => f.ledger.clearHistory(), /A conversion is running/);
   await api.cancelPreparation(f.record.id); assert.deepEqual(await pending, { cancelled: true });
   assert.equal(f.ledger.deleteHistory(f.record.id).deleted, true);
 });
@@ -158,9 +158,9 @@ for (const outcome of ['success', 'failure', 'cancel']) test(`renderer retry row
   const all = () => descend(h.elements.get('history-list'));
   const badge = () => all().find(el => el.classList?.contains('history-preparation-badge'));
   const control = () => all().find(el => el.classList?.contains('history-retry-preparation'));
-  assert.equal(badge()?.textContent, 'Not converted'); assert.ok(control());
+  assert.equal(badge()?.textContent, 'Conversion failed'); assert.ok(control());
   assert.equal(descend(control()).find(el => el.tagName === 'USE').getAttribute('href'), '#i-retry');
-  control().click(); await h.flush(); assert.equal(control().getAttribute('aria-label'), 'Cancel: retained.webm');
+  control().click(); await h.flush(); assert.equal(control().getAttribute('aria-label'), 'Stop: retained.webm');
   assert.equal(descend(control()).find(el => el.tagName === 'USE').getAttribute('href'), '#i-x');
   progress({ id: 'retry-row', percent: 42 }); assert.equal(badge().textContent, 'Converting… 42%');
   h.elements.get('history-refresh-btn').click(); await h.flush();
@@ -172,8 +172,8 @@ for (const outcome of ['success', 'failure', 'cancel']) test(`renderer retry row
   else if (outcome === 'failure') reject({ message: 'Fixture conversion failed.' });
   else control().click();
   await h.flush();
-  assert.equal(h.elements.get('message').textContent, outcome === 'success' ? 'Converted to Edit-ready.' : outcome === 'failure' ? 'Fixture conversion failed. The original is still in History.' : 'Conversion cancelled.');
-  assert.equal(badge()?.textContent, outcome === 'success' ? undefined : 'Not converted');
+  assert.equal(h.elements.get('message').textContent, outcome === 'success' ? 'Converted to Edit-ready.' : outcome === 'failure' ? 'Fixture conversion failed. The original is still in History.' : 'Conversion stopped.');
+  assert.equal(badge()?.textContent, outcome === 'success' ? undefined : 'Conversion failed');
   assert.equal(!!control(), outcome !== 'success');
   if (outcome !== 'success') assert.equal(descend(control()).find(el => el.tagName === 'USE').getAttribute('href'), '#i-retry');
 });
@@ -201,7 +201,7 @@ for (const profile of ['fast', 'editing']) test(`failed download records the req
 
 test('a competing History writer rejects replacement and retry cleans the output while retaining the source', async t => {
   const f = fixture(t, { mode: 'held' }); const api = f.controller(); const before = readFileSync(f.store, 'utf8');
-  const pending = api.retryPreparation(f.record.id); const rejected = assert.rejects(pending, /locked by another writer/); await f.wait();
+  const pending = api.retryPreparation(f.record.id); const rejected = assert.rejects(pending, /History is busy in another window/); await f.wait();
   const { tryAcquireFileLock } = require('../dist/file-lock.js');
   const lock = tryAcquireFileLock(`${f.store}.lock`); assert.ok(lock);
   try { f.release(); await rejected; } finally { lock.release(); }
@@ -212,7 +212,7 @@ test('a competing History writer rejects replacement and retry cleans the output
 test('external relinking cannot grant retry authority to a marked record', async t => {
   const f = fixture(t); const external = path.join(f.temp, 'external.mp4'); writeFileSync(external, 'external');
   f.history.relink(f.record.id, external);
-  await assert.rejects(f.controller().retryPreparation(f.record.id), /existing managed file/);
+  await assert.rejects(f.controller().retryPreparation(f.record.id), /Convert again needs a saved file/);
   assert.equal(readFileSync(external, 'utf8'), 'external'); assert.equal(f.calls.length, 0);
 });
 
@@ -253,11 +253,11 @@ for (const outcome of ['success', 'cancel', 'shutdown']) test(`registered main H
   const { ProviderJobCancelledError } = require('../dist/provider-job.js');
   let request, finish, fail, running = false, cancelledJob;
   const cancel = jobId => {
-    cancelledJob = jobId; running = false; fail(new ProviderJobCancelledError('Media preparation cancelled.')); return Promise.resolve();
+    cancelledJob = jobId; running = false; fail(new ProviderJobCancelledError('Conversion stopped.')); return Promise.resolve();
   };
   const f = await mainFixture(t, { modules: { './media-prep': { createMediaPrep: () => ({
     isActive: () => running,
-    prepare: value => { request = value; running = true; value.emit({ jobId: value.jobId, state: 'processing', percent: 42, message: 'Preparing for Resolve…' }); return new Promise((resolve, reject) => { finish = resolve; fail = reject; }); },
+    prepare: value => { request = value; running = true; value.emit({ jobId: value.jobId, state: 'processing', percent: 42, message: 'Converting for Resolve…' }); return new Promise((resolve, reject) => { finish = resolve; fail = reject; }); },
     cancel, dispose: () => running ? cancel(request.jobId) : undefined,
   }) } } });
   const file = path.join(f.root, 'retained.webm'); writeFileSync(file, 'original bytes');
@@ -378,10 +378,10 @@ async function queuedMain(t) {
     prepare: request => {
       if (active) throw new Error('Another media preparation job is already active.');
       active = request.jobId; starts.push(request);
-      request.emit({ jobId: request.jobId, state: 'processing', percent: 0, message: 'Preparing for Resolve…' });
+      request.emit({ jobId: request.jobId, state: 'processing', percent: 0, message: 'Converting for Resolve…' });
       return new Promise((resolve, reject) => pending.set(request.jobId, { request, resolve, reject }));
     },
-    cancel: id => { const run = pending.get(id); if (!run) return null; pending.delete(id); active = undefined; run.reject(new ProviderJobCancelledError('Media preparation cancelled.')); return Promise.resolve(); },
+    cancel: id => { const run = pending.get(id); if (!run) return null; pending.delete(id); active = undefined; run.reject(new ProviderJobCancelledError('Conversion stopped.')); return Promise.resolve(); },
     dispose: () => active ? worker.cancel(active) : undefined,
   };
   const f = await mainFixture(t, { discovery: Promise.resolve({ ffmpegPath: '/fake/ffmpeg', ffprobePath: '/fake/ffprobe', ytdlpPath: '/fake/ytdlp', galleryDlPath: null }), modules: { './media-prep': { createMediaPrep: () => worker } } });
@@ -454,10 +454,10 @@ test('a reloaded renderer restores a running retry from History and can cancel i
   h.api.historyCancelPreparation = async id => { cancelled.push(id); running = false; return true; };
   await h.fireReady(); h.test.setSurface('library'); await h.flush();
   const all = () => descend(h.elements.get('history-list')); const button = () => all().find(el => el.classList?.contains('history-retry-preparation'));
-  assert.equal(button().getAttribute('aria-label'), 'Cancel: retained.webm');
+  assert.equal(button().getAttribute('aria-label'), 'Stop: retained.webm');
   assert.equal(all().find(el => el.classList?.contains('history-preparation-badge')).textContent, 'Converting…');
   button().click(); await h.flush(); assert.deepEqual(cancelled, ['restored']);
-  assert.equal(button().getAttribute('aria-label'), 'Retry conversion: retained.webm'); assert.equal(h.elements.get('message').textContent, 'Conversion cancelled.');
+  assert.equal(button().getAttribute('aria-label'), 'Convert again: retained.webm'); assert.equal(h.elements.get('message').textContent, 'Conversion stopped.');
 });
 
 test('renderer reports that a protected original was kept after conversion', async () => {
@@ -495,7 +495,7 @@ test('a refused direct retry cannot mistake another record for its own successfu
   const lock = tryAcquireFileLock(`${f.store}.lock`); assert.ok(lock);
   const api = createHistoryPreparationHandlers({ history: f.history,
     prepareMedia: async () => ({ filePath: f.file, fileName: path.basename(f.file), action: 'direct' }), cancelMediaPreparation: f.worker.cancel, replaced() {} });
-  try { await assert.rejects(api.retryPreparation(f.record.id), /locked by another writer/); } finally { lock.release(); }
+  try { await assert.rejects(api.retryPreparation(f.record.id), /History is busy in another window/); } finally { lock.release(); }
   assert.equal(readFileSync(f.store, 'utf8'), before); assert.deepEqual(f.history.get(f.record.id).preparationFailed, { profile: 'fast' });
   assert.equal(readFileSync(f.file, 'utf8'), 'original bytes');
 });
@@ -531,14 +531,14 @@ test('periodic restored-retry refresh updates controls in place and preserves an
   const more = all.find(el => el.classList?.contains('history-actions')); const menu = all.find(el => el.getAttribute?.('role') === 'menu');
   const control = all.find(el => el.classList?.contains('history-retry-preparation')); const badge = all.find(el => el.classList?.contains('history-preparation-badge'));
   const checkbox = all.find(el => el.classList?.contains('history-selection')); checkbox.checked = true; checkbox.click(); list.scrollTop = 123;
-  more.click(); const focused = menu.children.find(el => el.textContent === 'Reveal in Finder'); focused.focus();
+  more.click(); const focused = menu.children.find(el => el.textContent === 'Show in folder'); focused.focus();
   progress({ id: record.id, percent: 42 }); const before = requests; poll(); await h.flush();
   assert.equal(requests, before + 1); assert.equal(list.children[0] === row, true, 'the existing History row is retained');
   assert.equal(menu.classList.contains('hidden'), false); assert.equal(more.getAttribute('aria-expanded'), 'true'); assert.equal(h.activeElement === focused, true, 'menu focus is retained');
   assert.equal(list.scrollTop, 123); assert.equal(checkbox.checked, true); assert.equal(badge.textContent, 'Converting… 42%');
   record = { ...record, preparing: false }; poll(); await h.flush();
   assert.equal(list.children[0] === row, true, 'the existing History row is retained'); assert.equal(menu.classList.contains('hidden'), false); assert.equal(h.activeElement === focused, true, 'menu focus is retained');
-  assert.equal(badge.textContent, 'Not converted'); assert.equal(control.getAttribute('aria-label'), 'Retry conversion: retained.webm');
+  assert.equal(badge.textContent, 'Conversion failed'); assert.equal(control.getAttribute('aria-label'), 'Convert again: retained.webm');
   assert.equal(descend(control).find(el => el.tagName === 'USE').getAttribute('href'), '#i-retry');
 });
 

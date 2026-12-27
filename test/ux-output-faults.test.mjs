@@ -181,15 +181,15 @@ test('M03: a multi-item Pin says Download only with a reason on the button, menu
     assert.equal(menuItem(intent).getAttribute('aria-disabled'), 'true', intent);
     assert.equal(menuItem(intent).getAttribute('aria-checked'), 'false', intent);
   }
-  assert.match(h.elements.get('multi-item-pin-note').textContent, /several items/);
+  assert.match(h.elements.get('multi-item-pin-note').textContent, /several clips/);
   assert.equal(h.elements.get('multi-item-pin-note').classList.contains('hidden'), false);
   const effective = h.elements.get('effective-output-summary');
   assert.equal(effective.hidden, false);
   assert.match(effective.textContent, /Download only/);
-  assert.doesNotMatch(effective.textContent, /several items|Add to Media Pool|timeline/i);
+  assert.doesNotMatch(effective.textContent, /several clips|Add to Media Pool|timeline/i);
   const common = h.elements.get('common-output-summary').textContent;
   assert.match(common, /Add to Media Pool/);
-  assert.doesNotMatch(common, /several items|Download only|timeline/i);
+  assert.doesNotMatch(common, /several clips|Download only|timeline/i);
 
   h.elements.get('download-youtube-btn').click();
   await h.flush();
@@ -251,7 +251,7 @@ test('M13: typing only In trims from there to the end; typing only Out trims fro
   for (const [start, end] of [['80', '20'], ['30', '101'], ['101', ''], ['', '0']]) {
     const result = resolveSourceSelection(transitionSourceSelection(initial, { type: 'manual', start, end }), 'a', 100);
     assert.equal(result.status, 'invalid', `${start}/${end}`);
-    assert.match(result.message, /In\/Out must be a valid range within the source duration/, `${start}/${end}`);
+    assert.match(result.message, /In and Out must be within the clip, with In before Out/, `${start}/${end}`);
   }
 });
 
@@ -267,7 +267,7 @@ test('M13: one-sided trim through the inspector queues the expected range and re
   };
   const onlyIn = await boot();
   change(onlyIn, 'range-in', '0:30');
-  assert.equal(onlyIn.elements.get('range-mode').textContent, 'Custom range');
+  assert.equal(onlyIn.elements.get('range-mode').textContent, 'Custom trim');
   assert.equal(onlyIn.elements.get('range-out').value, '');
   assert.equal(onlyIn.elements.get('range-length').textContent, '0:30');
   onlyIn.elements.get('download-youtube-btn').click();
@@ -276,7 +276,7 @@ test('M13: one-sided trim through the inspector queues the expected range and re
 
   const onlyOut = await boot();
   change(onlyOut, 'range-out', '0:20');
-  assert.equal(onlyOut.elements.get('range-mode').textContent, 'Custom range');
+  assert.equal(onlyOut.elements.get('range-mode').textContent, 'Custom trim');
   assert.equal(onlyOut.elements.get('range-in').value, '');
   assert.equal(onlyOut.elements.get('range-length').textContent, '0:20');
   onlyOut.elements.get('download-youtube-btn').click();
@@ -284,8 +284,8 @@ test('M13: one-sided trim through the inspector queues the expected range and re
   assert.deepEqual(plain(onlyOut.downloads[0].options.selection), { start: 0, end: 20, label: 'Custom range' });
 
   change(onlyOut, 'range-in', '0:40');
-  assert.equal(onlyOut.elements.get('range-mode').textContent, 'Check In and Out');
-  assert.equal(onlyOut.elements.get('range-hint').textContent, 'In/Out must be a valid range within the source duration.');
+  assert.equal(onlyOut.elements.get('range-mode').textContent, 'Trim not valid yet');
+  assert.equal(onlyOut.elements.get('range-hint').textContent, 'In and Out must be within the clip, with In before Out.');
   assert.equal(onlyOut.elements.get('range-length').textContent, '—');
   onlyOut.elements.get('download-youtube-btn').click();
   await onlyOut.flush();
@@ -317,7 +317,7 @@ test('M15: Downloads rows name their chapter or trim range', () => {
   assert.equal(typeof queueModule.selectionRowLabel, 'function');
   assert.equal(queueModule.selectionRowLabel({ start: 0, end: 53, label: 'Intro' }), 'Chapter: Intro · 0:00–0:53');
   assert.equal(queueModule.selectionRowLabel({ start: 10, end: 20, label: 'Custom range' }), 'Trim 0:10–0:20');
-  assert.equal(queueModule.selectionRowLabel({ start: 2, end: 4, label: 'Subtitle cue' }), 'Subtitle cue · 0:02–0:04');
+  assert.equal(queueModule.selectionRowLabel({ start: 2, end: 4, label: 'Subtitle cue' }), 'Subtitle line · 0:02–0:04');
   assert.equal(queueModule.selectionRowLabel(null), '');
 });
 

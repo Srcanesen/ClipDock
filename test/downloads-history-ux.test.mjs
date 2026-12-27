@@ -59,11 +59,11 @@ test('History has no duplicate This session block, and a history-write failure s
   const h = createHarness();
   await h.fireReady();
   queue(h, 'aaaaaaaaaaa');
-  h.downloads[0].resolve({ cardId: 'card-1', fileName: 'clip.mp4', warning: 'Download history could not be updated.' });
+  h.downloads[0].resolve({ cardId: 'card-1', fileName: 'clip.mp4', warning: 'History could not be updated.' });
   await h.flush(); await h.flush();
   const row = queueRows(h)[0];
   assert.equal(row.dataset.state, 'completed');
-  assert.ok(descend(row).some((el) => el.textContent?.includes('Download history could not be updated.')), 'warning stays on the Downloads row');
+  assert.ok(descend(row).some((el) => el.textContent?.includes('History could not be updated.')), 'warning stays on the Downloads row');
   h.elements.get('clear-finished-btn').click(); await h.flush();
   assert.equal(queueRows(h).length, 1, 'Clear finished keeps a row whose History record was not written');
   h.test.setSurface('library'); await h.flush();
@@ -143,16 +143,16 @@ test('Show in folder falls back to the download folder when no History entry exi
   h.api.openWorkspace = async () => { opened += 1; return true; };
   await h.fireReady();
   queue(h, 'aaaaaaaaaaa');
-  h.downloads[0].resolve({ cardId: 'card-1', fileName: 'clip.mp4', warning: 'Download history could not be updated.' }); await h.flush();
+  h.downloads[0].resolve({ cardId: 'card-1', fileName: 'clip.mp4', warning: 'History could not be updated.' }); await h.flush();
   const show = () => descend(queueRows(h)[0]).find((el) => el.tagName === 'BUTTON' && /show in folder/i.test(el.textContent || el.getAttribute('aria-label') || ''));
   show().click(); await h.flush(); await h.flush();
   assert.equal(opened, 1);
   const status = descend(queueRows(h)[0]).find((el) => el.dataset?.field === 'status');
-  assert.equal(status.textContent, 'No History entry for this file. Opened the download folder.');
+  assert.equal(status.textContent, 'No History entry for this file. Opened the ClipDock folder.');
   assert.equal(status.classList.contains('err'), false);
   h.api.openWorkspace = async () => false;
   show().click(); await h.flush(); await h.flush();
-  assert.equal(descend(queueRows(h)[0]).find((el) => el.dataset?.field === 'status').textContent, "No History entry for this file. Couldn't open the download folder.");
+  assert.equal(descend(queueRows(h)[0]).find((el) => el.dataset?.field === 'status').textContent, "No History entry for this file. Couldn't open the ClipDock folder.");
 });
 
 test('Stop then Retry before the cancelled download settles keeps the retry and isolates the old job', async () => {
@@ -162,15 +162,15 @@ test('Stop then Retry before the cancelled download settles keeps the retry and 
   const id = oldItem.queueId;
   const oldJob = oldItem.jobId;
   await f.queue.stop(id);
-  f.queue.event('youtube', { jobId: oldJob, state: 'cancelled', message: 'Download cancelled.', percent: null });
+  f.queue.event('youtube', { jobId: oldJob, state: 'cancelled', message: 'Download stopped.', percent: null });
   assert.equal(f.queue.repeat(id).added, 1);
-  f.downloads[0].reject(new Error('Download cancelled.')); await flush();
+  f.downloads[0].reject(new Error('Download stopped.')); await flush();
   assert.equal(f.queue.items.length, 1);
   assert.equal(f.downloads.length, 2);
   assert.equal(f.queue.items[0].status, 'downloading');
   assert.equal(f.queue.items[0], oldItem);
   assert.equal(oldItem.status, 'downloading');
-  assert.ok(!/failed|Download cancelled/i.test(f.queue.items[0].message));
+  assert.ok(!/failed|Download stopped/i.test(f.queue.items[0].message));
 });
 
 test('M27: queue Retry replaces the failed row and a refused retry shows its reason on that row', async () => {
@@ -220,7 +220,7 @@ test('M32: History row actions report success or failure at the row', async () =
   h.api.historyReuse = async () => ({ cardId: 'card-h1', fileName: 'clip.mp4' });
   h.api.historyCopy = async () => false;
   h.api.historySource = async () => true;
-  h.api.importToMediaPool = async () => ({ ok: false, kind: 'import-failed', message: 'Import failed: no project.' });
+  h.api.importToMediaPool = async () => ({ ok: false, kind: 'import-failed', message: "Couldn't add to Media Pool: no project." });
   await h.fireReady(); h.test.setSurface('library'); await h.flush();
   const row = () => h.elements.get('history-list').children[0];
   const feedback = () => find(row(), (el) => (el.className || '').includes('history-feedback'));
@@ -234,8 +234,8 @@ test('M32: History row actions report success or failure at the row', async () =
   buttonNamed(row(), 'More').click(); await h.flush();
   buttonNamed(find(row(), (el) => (el.className || '').includes('history-menu')), 'Open source').click(); await h.flush(); await h.flush();
   assert.equal(feedback().textContent, 'Opened source.');
-  buttonNamed(row(), 'Media Pool').click(); await h.flush(); await h.flush();
-  assert.equal(feedback().textContent, 'Import failed: no project.');
+  buttonNamed(row(), 'Add to Media Pool').click(); await h.flush(); await h.flush();
+  assert.equal(feedback().textContent, "Couldn't add to Media Pool: no project.");
   assert.equal(feedback().classList.contains('err'), true);
 });
 
@@ -250,7 +250,7 @@ test('M31: footer message stays readable at 560 px and missing-file removal does
   const row = h.elements.get('history-list').children[0];
   buttonNamed(row, 'More').click(); await h.flush();
   buttonNamed(find(row, (el) => (el.className || '').includes('history-menu')), 'Delete').click(); await h.flush(); await h.flush();
-  assert.equal(h.elements.get('message').textContent, 'Removed from history. The file was already missing.');
+  assert.equal(h.elements.get('message').textContent, 'Removed from History. The file was already missing.');
   assert.ok(!h.elements.get('message').textContent.includes('The file was kept'));
 });
 
@@ -332,7 +332,7 @@ test('M44: ticking finished Downloads rows shows the count and that they drag to
   assert.match(summary.textContent, /drag them together/i);
 });
 
-test('M47: Clear history is disabled while History is empty and enabled with records', async () => {
+test('M47: Clear History… is disabled while History is empty and enabled with records', async () => {
   const h = createHarness();
   await h.fireReady(); h.test.setSurface('library'); await h.flush();
   const clear = h.elements.get('history-clear-btn');

@@ -46,5 +46,5 @@ test('reopening a staged negative trim keeps it invalid and prevents a full down
   assert.equal(h.run('queue.length'), 0);
   assert.equal(h.el('range-in').value, '-2');
   assert.equal(h.el('range-out').value, '-1');
-  assert.equal(h.el('youtube-status').textContent, 'In/Out must be a valid range within the source duration.');
+  assert.equal(h.el('youtube-status').textContent, 'In and Out must be within the clip, with In before Out.');
 });

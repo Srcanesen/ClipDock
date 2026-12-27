@@ -88,8 +88,8 @@ test('a passing message with live queue counts goes away when the waiting clip i
   assert.equal(initial.text, 'Added 1 clip to Downloads. 1 downloading, 1 waiting. It waits behind the active download.');
   h.elements.get('surface-nav-queue').click();
   await h.flush();
-  const remove = find(h.elements.get('youtube-download-queue'), (el) => el.tagName === 'BUTTON' && el.textContent === 'Remove from queue');
-  assert.ok(remove, 'waiting clip has Remove from queue');
+  const remove = find(h.elements.get('youtube-download-queue'), (el) => el.tagName === 'BUTTON' && el.textContent === 'Remove from list');
+  assert.ok(remove, 'waiting clip has Remove from list');
   remove.click();
   await h.flush();
   assert.equal(h.test.queue().length, 1);
@@ -371,13 +371,13 @@ test('a queue count change does not dismiss the loading message while clip detai
   await settle(h);
   const loading = messageState(h);
   assert.equal(loading.visible, true);
-  assert.equal(loading.text, 'Loading clip details… Search and other cards wait until it finishes.');
+  assert.equal(loading.text, 'Loading the clip… Search and other cards wait until it finishes.');
   assert.equal(h.elements.get('youtube-search-input').disabled, true);
   h.downloads[0].resolve({ cardId: 'c0', fileName: 'clip0.mp4' });
   await settle(h);
   const after = messageState(h);
   assert.equal(after.visible, true, 'loading message stays while clip details still load');
-  assert.equal(after.text, 'Loading clip details… Search and other cards wait until it finishes.');
+  assert.equal(after.text, 'Loading the clip… Search and other cards wait until it finishes.');
   assert.equal(h.elements.get('youtube-search-input').disabled, true);
   resolveMetadata({ id: 'ccccccccccc', title: 'C', duration: 30, channel: 'Three', thumbnailUrl: null, heights: [1080], formatSummary: ['1080p'], chapters: [] });
   await settle(h);

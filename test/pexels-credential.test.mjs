@@ -26,7 +26,7 @@ const TEST_KEY = 'test_key_12345678901234567890';
 const OLD_KEY = 'old_key_12345678901234567890';
 const WRONG_KEY = 'wrong_key_12345678901234567890';
 const INVALID_KEY = 'not-valid';
-const SAVE_ERROR = 'Could not save the Pexels credential securely.';
+const SAVE_ERROR = 'Could not save the Pexels API key securely.';
 
 function tempRoot(prefix) {
   return mkdtempSync(path.join(tmpdir(), prefix));
@@ -138,7 +138,7 @@ test('file store discards corrupt and unreadable blobs with fixed messages', asy
     for (const {encoded, storage} of cases) {
       writeFileSync(file, encoded, {encoding: 'utf8', mode: 0o600});
       const result = await new PexelsCredentialStore(file, storage).load();
-      assert.deepEqual(result, {key: null, message: 'Disconnected. Saved credential was unreadable and removed.'});
+      assert.deepEqual(result, {key: null, message: 'Disconnected. Saved API key was unreadable and removed.'});
       assert.equal(existsSync(file), false);
       assertNoFileTemp(file);
     }
@@ -151,7 +151,7 @@ test('file store discards an invalid decrypted key and removes its blob', async 
     const store = new PexelsCredentialStore(file, fakeSafeStorage());
 
     assert.equal(await store.save(INVALID_KEY), true);
-    assert.deepEqual(await store.load(), {key: null, message: 'Disconnected. Saved credential was invalid and removed.'});
+    assert.deepEqual(await store.load(), {key: null, message: 'Disconnected. Saved API key was invalid and removed.'});
     assert.equal(existsSync(file), false);
     assertNoFileTemp(file);
   });
@@ -222,7 +222,7 @@ test('Keychain timeout kills the child and returns a sanitized load result', { s
       globalThis.setTimeout = realSetTimeout;
     }
 
-    assert.deepEqual(result, {key: null, message: 'Disconnected. Saved credential could not be read.'});
+    assert.deepEqual(result, {key: null, message: 'Disconnected. Saved API key could not be read.'});
     assert.deepEqual(calls[0].process.kills, ['SIGKILL']);
     assert.equal(JSON.stringify(result).includes(TEST_KEY), false);
     assert.equal(JSON.stringify(result).includes('/private/'), false);

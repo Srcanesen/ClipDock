@@ -9,13 +9,13 @@ const {ProviderJobRunner, ProviderJobCancelledError, ProviderSession, abortableF
 const deferred = () => { let resolve; const promise = new Promise(r => {resolve = r;}); return {promise, resolve}; };
 // A hostile body: cancel is counted and never acknowledged.
 const hostileResponse = () => { const response = {status: 200, cancels: 0, body: {cancel: () => { response.cancels++; return new Promise(() => {}); }}}; return response; };
-const fetchContext = (controller, headers, terminations) => ({fetch: () => headers.promise, signal: controller.signal, cancelledMessage: 'Provider request cancelled.', terminations});
+const fetchContext = (controller, headers, terminations) => ({fetch: () => headers.promise, signal: controller.signal, cancelledMessage: 'Provider request stopped.', terminations});
 
 test('abortableFetch: user cancel before headers rejects at once and disposal owns the late body', async () => {
   const controller = new AbortController(), headers = deferred(), terminations = new Set();
   const pending = abortableFetch('https://example.test/a', {}, fetchContext(controller, headers, terminations));
-  controller.abort(new ProviderJobCancelledError('Download cancelled.'));
-  await assert.rejects(pending, {message: 'Provider request cancelled.'});
+  controller.abort(new ProviderJobCancelledError('Download stopped.'));
+  await assert.rejects(pending, {message: 'Provider request stopped.'});
   assert.equal(terminations.size, 1);
   const late = hostileResponse();
   headers.resolve(late);
@@ -28,7 +28,7 @@ test('abortableFetch: a timeout abort cancels a late body in the background with
   const controller = new AbortController(), headers = deferred(), terminations = new Set();
   const pending = abortableFetch('https://example.test/b', {}, fetchContext(controller, headers, terminations));
   controller.abort(new Error('Provider request timed out.'));
-  await assert.rejects(pending, {message: 'Provider request cancelled.'});
+  await assert.rejects(pending, {message: 'Provider request stopped.'});
   const late = hostileResponse();
   headers.resolve(late);
   await new Promise(resolve => setImmediate(resolve));
@@ -41,7 +41,7 @@ test('abortableFetch: headers before cancel hand the live body to the caller', a
   const response = hostileResponse();
   headers.resolve(response);
   const result = await abortableFetch('https://example.test/c', {redirect: 'manual'}, {...fetchContext(controller, headers, terminations), fetch: (url, init) => { seen.push([url, init.redirect]); return headers.promise; }});
-  controller.abort(new ProviderJobCancelledError('Download cancelled.'));
+  controller.abort(new ProviderJobCancelledError('Download stopped.'));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(result, response);
   assert.deepEqual(seen, [['https://example.test/c', 'manual']]);
@@ -55,7 +55,7 @@ const sessionFixture = name => {
   mkdirSync(path, {mode: 0o700});
   return {parent, path};
 };
-const jobs = () => new ProviderJobRunner({cancelledMessage: 'Download cancelled.', disposedMessage: 'Worker shut down.'});
+const jobs = () => new ProviderJobRunner({cancelledMessage: 'Download stopped.', disposedMessage: 'Worker shut down.'});
 
 test('ProviderSession recreates a pruned provider directory through its parent before the job directory', async () => {
   const {parent, path} = sessionFixture('pinterest');

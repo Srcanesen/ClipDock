@@ -419,7 +419,7 @@ test('SearchSession: provider 429/network failures set error state rather than e
 
   await session.disconnectStock('pexels');
   assert.equal(session.view.stockConnections.pexels.connected, true);
-  assert.equal(session.view.stockConnections.pexels.error, 'Could not disconnect Pexels. The saved credential was not removed.');
+  assert.equal(session.view.stockConnections.pexels.error, "Couldn't disconnect Pexels. The saved key was not removed.");
   assert.equal(session.view.stockPage !== null, true);
 
   const session2 = new SearchSession(makeAdapter({

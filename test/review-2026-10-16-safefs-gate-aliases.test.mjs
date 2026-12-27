@@ -14,7 +14,7 @@ function fixture(t) {
   // the same ownership identity on case-sensitive filesystems without a skip.
   if (!fs.existsSync(upper)) fs.linkSync(lower, upper);
   assert.equal(fs.lstatSync(lower, {bigint: true}).ino, fs.lstatSync(upper, {bigint: true}).ino);
-  return {base, lower, upper, jobs: new ProviderJobRunner({cancelledMessage: 'Cancelled.', disposedMessage: 'Disposed.'})};
+  return {base, lower, upper, jobs: new ProviderJobRunner({cancelledMessage: 'Stopped.', disposedMessage: 'Disposed.'})};
 }
 
 for (const spelling of ['lower', 'upper']) {

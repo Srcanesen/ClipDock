@@ -180,7 +180,7 @@ test('main wires timeout initialization into status and sends ResolveQuit before
   callback(); callback();
   const disconnected = await quitStatus;
   assert.equal(disconnected.bridge.connected, false);
-  assert.equal(disconnected.bridge.error, 'Resolve is shutting down; the bridge is no longer available.');
+  assert.equal(disconnected.bridge.error, 'Resolve is shutting down; ClipDock is no longer connected.');
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(order, ['initialize', 'timeout:10', IPC_CHANNELS.resolveQuit]);
   assert.equal(f.lifecycle.cleanups, 1);
@@ -216,12 +216,12 @@ test('main transfer uses timeout-aware initialization before native handoffs and
     GetMediaStorage: async () => ({AddItemListToMediaPool: async paths => { calls.push(paths); return [{}]; }}),
   };
   assert.deepEqual(await f.invoke('importToMediaPool', cardId, 'active'), {
-    ok: false, kind: 'bridge-error', message: 'Resolve bridge call failed: WorkflowIntegration initialized, but SetAPITimeout(10) returned false..',
+    ok: false, kind: 'bridge-error', message: 'Resolve connection failed: WorkflowIntegration initialized, but SetAPITimeout(10) returned false..',
   });
   assert.deepEqual(calls, ['initialize', 'timeout:10:failed']);
   f.controls.nativeTimeout = seconds => { calls.push(`timeout:${seconds}:ok`); return true; };
   assert.deepEqual(await f.invoke('importToMediaPool', cardId, 'active'), {
-    ok: true, kind: 'imported', importedCount: 1, message: 'Imported 1 clip to the Media Pool.',
+    ok: true, kind: 'imported', importedCount: 1, message: 'Added 1 clip to the Media Pool.',
   });
   assert.deepEqual(calls, ['initialize', 'timeout:10:failed', 'timeout:10:ok', [clip]]);
 });

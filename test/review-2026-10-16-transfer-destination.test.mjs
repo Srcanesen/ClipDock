@@ -57,7 +57,7 @@ for (const [action, changeAt, change] of [
   const { transfer, calls } = host({ changeAt, change });
   const result = action === 'import' ? await transfer.importToMediaPool('/clip.mp4', 'active') : await transfer.addToTimeline('/clip.mp4', 'active', action, automation);
   assert.deepEqual([result.ok, result.kind], [false, 'destination-changed']);
-  assert.match(result.message, /destination changed.*retry/i);
+  assert.match(result.message, /Resolve changed the active.*try again/i);
   assert.deepEqual(calls.appends, []);
   assert.deepEqual(calls.markers, []);
   assert.deepEqual(calls.imports, changeAt === 'import' || ['timecode', 'page', 'frames'].includes(changeAt) ? ['A'] : []);
@@ -68,7 +68,7 @@ for (const placement of ['end', 'playhead']) {
     const { transfer, calls } = host({ changeAt, change: 'timeline' });
     const result = await transfer.addToTimeline('/clip.mp4', 'active', placement, automation);
     assert.deepEqual([result.ok, result.kind], [true, placement === 'end' ? 'timeline-appended' : 'timeline-inserted']);
-    assert.match(result.message, /destination changed.*updates may be incomplete/i);
+    assert.match(result.message, /Resolve changed the active timeline.*Markers may be incomplete/i);
     assert.doesNotMatch(result.message, /retry/i);
     assert.equal(calls.appends.length, 1);
     assert.equal(calls.colors.length, ['color', 'marker'].includes(changeAt) ? 1 : 0);
@@ -110,7 +110,7 @@ for (const changeAt of ['lookup', 'import', null]) test(`destination: ClipDock f
   const result = await transfer.importToMediaPool('/clip.mp4', 'clipdock');
   assert.deepEqual([result.ok, result.kind], changeAt === 'lookup' ? [false, 'destination-changed'] : [true, 'imported']);
   if (changeAt === 'import') {
-    assert.match(result.message, /destination changed after the import/i);
+    assert.match(result.message, /Resolve changed the active bin during the transfer/i);
     assert.doesNotMatch(result.message, /retry/i);
   }
   assert.equal(current, changeAt ? selected : previous);

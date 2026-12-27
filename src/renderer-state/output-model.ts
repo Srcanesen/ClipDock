@@ -90,7 +90,7 @@ export function outputOverridesFrom(value: OutputDefaults, snapshot: OutputDefau
 }
 
 export function profileLabel(profile: MediaProfile): string {
-  return profile === 'editing' ? 'Edit-ready' : profile === 'fast' ? 'Fast' : 'Best quality';
+  return profile === 'editing' ? 'Edit-ready' : profile === 'fast' ? 'Fast' : 'Original';
 }
 
 export function intentLabel(intent: DownloadIntent): string {
@@ -99,7 +99,7 @@ export function intentLabel(intent: DownloadIntent): string {
     : intent === 'playhead'
       ? 'Add at playhead'
       : intent === 'end'
-        ? 'Add to timeline end'
+        ? 'Add at end of timeline'
         : 'Download only';
 }
 
@@ -210,7 +210,7 @@ export function resolveSourceSelection(state: SourceSelection, source: string, d
     ranges = [{ start, end, label: 'Custom range' }];
   }
   if (!ranges.length || ranges.some(({ start, end }) => !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || (duration !== null && end > duration))) {
-    return { status: 'invalid', message: 'In/Out must be a valid range within the source duration.' };
+    return { status: 'invalid', message: 'In and Out must be within the clip, with In before Out.' };
   }
   return { status: 'valid', selections: state.mode === 'cues' ? [selectionEnvelope(ranges, ranges.length === 1 ? 'Subtitle cue' : `${ranges.length} subtitle cues`)] : ranges.map((range) => ({ ...range })) };
 }

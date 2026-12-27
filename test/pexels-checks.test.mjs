@@ -82,7 +82,7 @@ test('Pexels API and download boundaries', async (t) => {
     if (JSON.stringify(asset).includes(TEST_KEY)) throw new Error('key leaked into API result');
   });
   await pexelsTest('API auth/rate errors and thrown fetch errors are safe', async () => {
-    for (const [status, pattern] of [[401, /rejected the API key/], [403, /rejected the API key/], [429, /quota reached/]]) {
+    for (const [status, pattern] of [[401, /rejected the API key/], [403, /rejected the API key/], [429, /rate limit reached/]]) {
       const client = createPexelsClient(mkdtempSync(path.join(fixtureDir(), 'clipdock-pexels-error-'))); client.setKey(TEST_KEY); globalThis.fetch = async () => jsonResponse({}, status); await expectReject(client.load('photo', 1), pattern); client.dispose();
     }
     const client = createPexelsClient(mkdtempSync(path.join(fixtureDir(), 'clipdock-pexels-leak-'))); client.setKey(TEST_KEY); globalThis.fetch = async () => { throw new Error(TEST_KEY); }; const message = await expectReject(client.load('photo', 1), /Pexels request failed/); client.dispose(); if (message.includes(TEST_KEY)) throw new Error('key leaked into error');
@@ -123,14 +123,14 @@ test('Pexels API and download boundaries', async (t) => {
   });
   await pexelsTest('media MIME, content-length, and streamed-byte caps are enforced', async () => {
     const client = createPexelsClient(mkdtempSync(path.join(fixtureDir(), 'clipdock-pexels-media-cap-'))); const file = { id: '1', url: 'https://images.pexels.com/a.jpg', width: 1, height: 1, label: 'Original', mime: 'image/jpeg', size: null }; const emit = () => undefined;
-    globalThis.fetch = async () => bodyResponse([encoder.encode('x')], 'text/html'); await expectReject(client.download('mime', file, emit), /unexpected media type/);
+    globalThis.fetch = async () => bodyResponse([encoder.encode('x')], 'text/html'); await expectReject(client.download('mime', file, emit), /unexpected file type/);
     globalThis.fetch = async () => bodyResponse([encoder.encode('x')], 'image/jpeg', { 'content-length': String(20 * 1024 * 1024 + 1) }); await expectReject(client.download('length', file, emit), /size limit/);
     globalThis.fetch = async () => bodyResponse([new Uint8Array(20 * 1024 * 1024), new Uint8Array([1])], 'image/jpeg'); await expectReject(client.download('stream', file, emit), /size limit/); client.dispose();
   });
   await pexelsTest('cancel closes output and removes .part files', async () => {
     const rootDir = mkdtempSync(path.join(fixtureDir(), 'clipdock-pexels-cancel-')); const client = createPexelsClient(rootDir); const file = { id: '1', url: 'https://videos.pexels.com/a.mp4', width: 1, height: 1, label: '1×1', mime: 'video/mp4', size: null };
     globalThis.fetch = async () => new Response(new ReadableStream({ async pull(controller) { await new Promise((resolve) => setTimeout(resolve, 5)); controller.enqueue(new Uint8Array(64 * 1024)); } }), { headers: { 'content-type': 'video/mp4' } });
-    const pending = client.download('cancel-job', file, () => undefined); await new Promise((resolve) => setTimeout(resolve, 20)); if (!client.cancel('cancel-job')) throw new Error('job was not abortable'); await expectReject(pending, /cancelled/); if (readdirSync(rootDir).some((name) => name.endsWith('.part'))) throw new Error('part file survived cancellation'); client.dispose();
+    const pending = client.download('cancel-job', file, () => undefined); await new Promise((resolve) => setTimeout(resolve, 20)); if (!client.cancel('cancel-job')) throw new Error('job was not abortable'); await expectReject(pending, /stopped/); if (readdirSync(rootDir).some((name) => name.endsWith('.part'))) throw new Error('part file survived cancellation'); client.dispose();
   });
   await pexelsTest('write failures clean temp output', async () => {
     const rootDir = mkdtempSync(path.join(fixtureDir(), 'clipdock-pexels-write-')); const client = createPexelsClient(rootDir); rmSync(rootDir, { recursive: true, force: true }); writeFileSync(rootDir, 'block'); const file = { id: '1', url: 'https://images.pexels.com/a.jpg', width: 1, height: 1, label: 'Original', mime: 'image/jpeg', size: null };
@@ -159,6 +159,6 @@ test('Pexels API and download boundaries', async (t) => {
   });
   await pexelsTest('clear/dispose remove the session key and abort in-flight work', async () => {
     const rootDir = mkdtempSync(path.join(fixtureDir(), 'clipdock-pexels-dispose-')); const client = createPexelsClient(rootDir); client.setKey(TEST_KEY);
-    globalThis.fetch = async (_input, init) => new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true })); const pending = client.load('photo', 11); client.clearKey(); await expectReject(pending, /cancelled/); if (client.status().connected) throw new Error('clear retained key'); client.setKey(TEST_KEY); client.dispose(); if (client.status().connected) throw new Error('dispose retained key'); rmSync(rootDir, { recursive: true, force: true });
+    globalThis.fetch = async (_input, init) => new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true })); const pending = client.load('photo', 11); client.clearKey(); await expectReject(pending, /stopped/); if (client.status().connected) throw new Error('clear retained key'); client.setKey(TEST_KEY); client.dispose(); if (client.status().connected) throw new Error('dispose retained key'); rmSync(rootDir, { recursive: true, force: true });
   });
 });

@@ -40,7 +40,7 @@ test('ENG-10/SHL-9: job cancellation owns metadata preflight and cleans it befor
   let pending;
   try {
     pending = worker.metadata('https://youtu.be/dQw4w9WgXcQ', {jobId: 'queued', emit: () => {}});
-    const rejected = assert.rejects(pending, /cancelled/i);
+    const rejected = assert.rejects(pending, /stopped/i);
     void rejected.catch(() => {});
     worker.cancel('queued');
     await worker.dispose();
@@ -95,7 +95,7 @@ test('ENG-1/ENG-2: cancellation reaps a TERM-resistant descendant with inherited
   }, undefined, {sessionDir: root, killGraceMs: 30, ffmpegPath: '/fixture/ffmpeg'});
   try {
     const pending = worker.download(url, 'best', 'tree', () => {});
-    const rejection = assert.rejects(pending, /cancelled/i);
+    const rejection = assert.rejects(pending, /stopped/i);
     void rejection.catch(() => {});
     let text = '';
     await new Promise(resolve => parent.stdout.on('data', bytes => { text += bytes; if (text.includes('ready')) { descendant = Number(text.split('\n')[0]); resolve(); } }));
@@ -135,7 +135,7 @@ test('ENG-6: public download preserves a split UTF-8 filename', async () => {
 for (const [label, fixture] of [['empty', {name: 'empty.mp4', size: 0}], ['oversize', {name: 'large.mp4', size: 2147483649}], ['non-video', {name: 'image.jpg', size: 3, probe: '{"streams":[]}'}], ['invalid media', {name: 'invalid.mp4', probe: '{"streams":[]}'}], ['disguised still image', {name: 'image.mp4', probe: JSON.stringify({streams: [{codec_type: 'video', width: 160, height: 96}], format: {format_name: 'jpeg_pipe', duration: '1'}})}]]) {
   test(`ENG-12: final ${label} artifact is rejected and removed`, async () => {
     const root = mkdtempSync(join(tmpdir(), 'engines-output-'));
-    try { const {worker} = downloader(root, fixture); await assert.rejects(worker.download(url, 'best', 'invalid', () => {}), /Downloaded media/); assert.deepEqual(readdirSync(root).filter(name => name.startsWith('download-')), []); }
+    try { const {worker} = downloader(root, fixture); await assert.rejects(worker.download(url, 'best', 'invalid', () => {}), /downloaded file/); assert.deepEqual(readdirSync(root).filter(name => name.startsWith('download-')), []); }
     finally { rmSync(root, {recursive: true, force: true}); }
   });
 }
@@ -150,7 +150,7 @@ test('ENG-8: metadata and media probes time out, become idle, and clean output',
   try {
     worker = new YtdlpWorker('/fixture', () => new Child(), undefined, {sessionDir: root, metadataTimeoutMs: 10, killGraceMs: 5});
     pending = worker.metadata(url);
-    await assert.rejects(within(pending), /Could not load|timed out/);
+    await assert.rejects(within(pending), /Couldn't load|timed out/);
     assert.equal(worker.isActive(), false);
     assert.deepEqual(readdirSync(root).filter(name => name.startsWith('metadata-')), []);
     const input = join(root, 'input.mp4'); writeFileSync(input, 'source');
@@ -182,7 +182,7 @@ test('ENG-11: short-link resolution is tracked, aborted, and never spawns after 
   }});
   try {
     pending = worker.metadata('https://pin.it/abc', {jobId: 'short'});
-    const rejection = assert.rejects(pending, /cancelled/i); void rejection.catch(() => {});
+    const rejection = assert.rejects(pending, /stopped/i); void rejection.catch(() => {});
     assert.equal(worker.isActive(), true); worker.cancel('short');
     await worker.dispose(); await rejection;
     assert.equal(signal.aborted, true); assert.equal(spawned, 0); assert.deepEqual(readdirSync(root), []);
@@ -201,7 +201,7 @@ test('ENG-11: cached listing retains worker cancellation ownership without image
   worker.searchCache.set('ocean', {query: 'ocean', createdAt: Date.now(), results: [{id: '123', title: 'Ocean', kind: 'image', url: 'https://www.pinterest.com/pin/123/'}], thumbnailUrls: new Map([['123', 'https://i.pinimg.com/236x/ocean.jpg']]), snapshots: []});
   try {
     pending = worker.search('ocean', 1);
-    const rejection = assert.rejects(pending, /cancelled/i); void rejection.catch(() => {});
+    const rejection = assert.rejects(pending, /stopped/i); void rejection.catch(() => {});
     assert.equal(worker.isActive(), true); worker.cancel();
     await worker.dispose(); await rejection; assert.equal(signal, undefined); assert.equal(worker.isActive(), false);
   } finally { await worker.dispose(); await pending?.catch(() => {}); rmSync(root, {recursive: true, force: true}); }
@@ -229,7 +229,7 @@ test('ENG-17/ENG-18/ENG-23: accurate segments carry clipped rebased subtitles an
 });
 test('ENG-18: an inexact section is rejected instead of registered', async () => {
   const root = mkdtempSync(join(tmpdir(), 'engines-bad-range-'));
-  try { const {worker} = downloader(root, {name: 'clip.mp4', probe: videoProbe(1.15)}); await assert.rejects(worker.download(url, 'best', 'range', () => {}, {...options, selection: {start: 2.25, end: 3.25, label: 'Cut'}}), /In\/Out range/); }
+  try { const {worker} = downloader(root, {name: 'clip.mp4', probe: videoProbe(1.15)}); await assert.rejects(worker.download(url, 'best', 'range', () => {}, {...options, selection: {start: 2.25, end: 3.25, label: 'Cut'}}), /In and Out times/); }
   finally { rmSync(root, {recursive: true, force: true}); }
 });
 test('ENG-22: log errors preserve the IPC failure event and cleanup', async t => {

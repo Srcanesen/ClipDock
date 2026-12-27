@@ -59,7 +59,7 @@ for (const placement of ['end', 'playhead']) {
         const args = ['/clip.mp4', 'active', placement, changeAt === 'append-without-automation' ? undefined : automation];
         const result = await h.transfer.addToTimeline(...args);
         assert.deepEqual([result.ok, result.kind], [true, placement === 'end' ? 'timeline-appended' : 'timeline-inserted']);
-        assert.match(result.message, /destination changed/i);
+        assert.match(result.message, /Resolve changed the active/i);
         assert.doesNotMatch(result.message, /retry/i);
         assert.deepEqual(h.calls.appends, [{ project: 'A', timeline: 'A' }]);
         assert.equal(h.calls.colors.length, ['color', 'marker'].includes(changeAt) ? 1 : 0);
@@ -106,7 +106,7 @@ for (const placement of ['end', 'playhead']) {
     await settled;
     const item = queue.items[0];
     assert.equal(item.status, 'completed');
-    assert.match(item.message, /destination changed/i);
+    assert.match(item.message, /Resolve changed the active/i);
     h.restore();
     // Exercise the same failed-handoff retry decision as the review reproduction.
     if (item.transferError) await queue.transfer(item.queueId, placement);

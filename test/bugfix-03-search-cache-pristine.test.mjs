@@ -167,12 +167,12 @@ test('typing keeps background YouTube collection; a new search replaces it and s
   assert.equal(h.elements.get('youtube-search-results').children[0], row);
   assert.equal(row.dataset.resultTitle, 'Current result');
   assert.equal(h.elements.get('youtube-search-status').textContent, 'Page 1 · 10 results so far · Collecting more…');
-  second.reject(new Error('Could not search YouTube.')); await h.flush();
+  second.reject(new Error("Couldn't search YouTube.")); await h.flush();
   assert.equal(h.elements.get('youtube-search-results').children[0], row);
   assert.equal(h.elements.get('youtube-search-next').disabled, true);
-  assert.equal(h.elements.get('youtube-search-status').textContent, 'Could not search YouTube. · Showing 10 results; retry to load more.');
+  assert.equal(h.elements.get('youtube-search-status').textContent, "Couldn't search YouTube. · Showing 10 results; retry to load more.");
   h.test.renderSearchResults();
-  assert.equal(h.elements.get('youtube-search-status').textContent, 'Could not search YouTube. · Showing 10 results; retry to load more.');
+  assert.equal(h.elements.get('youtube-search-status').textContent, "Couldn't search YouTube. · Showing 10 results; retry to load more.");
 });
 
 test('leaving YouTube cancels collection and restored first page reports the interrupted search', async () => {

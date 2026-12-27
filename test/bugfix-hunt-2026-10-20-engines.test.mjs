@@ -140,7 +140,7 @@ test('bug 4: words inside the extractor ID prefix do not classify yt-dlp failure
     const binary = writeNodeFixture(root, `yt-dlp-${postId}`, `process.stderr.write(${JSON.stringify(`ERROR: [Instagram] ${postId}: Unable to extract shared data; please report this issue\n`)});process.exit(1);`);
     const worker = new YtdlpWorker(binary, spawnNodeFixture, noFetch, {sessionDir: path.join(root, postId), ffmpegPath: null, ffprobePath: null, jsRuntime: null});
     t.after(() => worker.dispose());
-    await assert.rejects(worker.metadataSocial(`https://www.instagram.com/reel/${postId}/`), {message: 'Could not load public social video metadata. Only permitted public video posts are supported.'});
+    await assert.rejects(worker.metadataSocial(`https://www.instagram.com/reel/${postId}/`), {message: "Couldn't load this social video. Only public video posts are supported."});
     assert.equal(downloadFailureMessage(`ERROR: [youtube] ${postId}: Unable to download video data\n`), 'Download failed.');
   }
   assert.equal(downloadFailureMessage('ERROR: [youtube] dQw4w9WgXcQ: Private video. Sign in if you have been granted access\n'), 'This video is private or requires login. Only public videos are supported.');

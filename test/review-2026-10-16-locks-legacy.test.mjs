@@ -33,7 +33,7 @@ for (const [kind, encoded] of owners) {
             assert.deepEqual(new DownloadHistory(path.join(root, 'history.json'), root).list().map(x => x.title), ['Clip']);
             assert.equal(fs.existsSync(lock), false);
           } else {
-            assert.throws(() => history.add(historyInput(media)), /locked by another writer/);
+            assert.throws(() => history.add(historyInput(media)), /History is busy in another window/);
             assert.equal(fs.readFileSync(lock, 'utf8'), encoded);
             assert.equal(fs.existsSync(path.join(root, 'history.json')), false);
           }
@@ -86,7 +86,7 @@ test('History preserves a legacy lock refreshed immediately before recovery unli
     }
     return read(target, ...args);
   });
-  assert.throws(() => history.add(historyInput(media)), /locked by another writer/);
+  assert.throws(() => history.add(historyInput(media)), /History is busy in another window/);
   assert.equal(fs.readFileSync(lock, 'utf8'), '');
   assert.equal(fs.existsSync(file), false);
 });

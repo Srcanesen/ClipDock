@@ -13,14 +13,25 @@ export function bundleBrowserRenderer(dist) {
   const rendererJsPath = path.join(dist, 'renderer.js');
   if (!existsSync(rendererJsPath)) throw new Error('Missing renderer.js');
   const stateFiles = ['output-model', 'queue-model', 'search-session', 'item-output-session', 'preview-session', 'status-session', 'history-session'];
+  const sharedFiles = ['messages'];
   const resolveBindings = (source, fromRenderer) => source.replace(/require\(\s*(['"])([^'"]+)\1\s*\)/g, (_, quote, dependency) => {
-    const name = dependency.replace(fromRenderer ? './renderer-state/' : './', '');
-    if (!stateFiles.includes(name) || dependency !== `${fromRenderer ? './renderer-state/' : './'}${name}`) throw new Error(`Renderer has unresolved CommonJS dependency: ${dependency}`);
+    let name;
+    if (fromRenderer) {
+      if (dependency.startsWith('./renderer-state/')) name = dependency.slice('./renderer-state/'.length);
+      else if (dependency.startsWith('./')) name = dependency.slice(2);
+      if (!stateFiles.includes(name) && !sharedFiles.includes(name)) throw new Error(`Renderer has unresolved CommonJS dependency: ${dependency}`);
+      if (dependency.startsWith('./renderer-state/') && !dependency.endsWith(`/${name}`)) throw new Error(`Renderer has unresolved CommonJS dependency: ${dependency}`);
+    } else {
+      if (dependency.startsWith('./')) name = dependency.slice(2);
+      else if (dependency.startsWith('../')) name = dependency.slice(3);
+      if (!stateFiles.includes(name) && !sharedFiles.includes(name)) throw new Error(`Renderer has unresolved CommonJS dependency: ${dependency}`);
+      if (dependency.startsWith('./') && !stateFiles.includes(name)) throw new Error(`Renderer has unresolved CommonJS dependency: ${dependency}`);
+      if (dependency.startsWith('../') && !sharedFiles.includes(name)) throw new Error(`Renderer has unresolved CommonJS dependency: ${dependency}`);
+    }
     return `rendererStateModules["${name}"]`;
   });
   let prefix = 'const rendererStateModules = {};\n';
-  for (const name of stateFiles) {
-    const filePath = path.join(dist, 'renderer-state', `${name}.js`);
+  for (const [name, filePath] of [...sharedFiles.map(name => [name, path.join(dist, `${name}.js`)]), ...stateFiles.map(name => [name, path.join(dist, 'renderer-state', `${name}.js`)])]) {
     if (!existsSync(filePath)) throw new Error(`Missing renderer module: ${filePath}`);
     const source = resolveBindings(readFileSync(filePath, 'utf8'), false).replace(/\bexports\b/g, 'stateExports');
     assertBrowserScript(source);

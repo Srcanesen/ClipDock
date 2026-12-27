@@ -59,7 +59,7 @@ test('a Pexels or Pixabay API key never appears in a rejected message or an even
     await expectRejection(client.load(spec.kind, 8), `${spec.label} request failed.`, spec.key, `${spec.label} load`);
     await expectRejection(client.validateKey(spec.key), `${spec.label} request failed.`, spec.key, `${spec.label} validate`);
     const directEvents = [];
-    await expectRejection(client.download('direct-failure', file, event => directEvents.push(event)), `${spec.label} media request failed.`, spec.key, `${spec.label} direct download`);
+    await expectRejection(client.download('direct-failure', file, event => directEvents.push(event)), `${spec.label} download failed.`, spec.key, `${spec.label} direct download`);
     assert.ok(directEvents.length > 0, `${spec.label} direct download emitted progress`);
     assertNoKey(directEvents, spec.key, `${spec.label} direct download events`);
 
@@ -85,7 +85,7 @@ test('a Pexels or Pixabay API key never appears in a rejected message or an even
       [spec.provider]: { worker: providerClient, emit: (_event, update) => providerEvents.push(update) },
     });
     t.after(() => handlers.shutdown());
-    const timeoutMessage = `${spec.label} media download timed out.`;
+    const timeoutMessage = `${spec.label} download timed out.`;
     await expectRejection(handlers[spec.provider]({ sender: {} }, { kind: spec.kind, id: 7 }, spec.fileId, 'original', 'key-job'), timeoutMessage, spec.key, `${spec.label} provider download`);
     assert.ok(providerEvents.length >= 2, `${spec.label} provider emitted progress and failure`);
     assert.deepEqual(providerEvents.at(-1).state, 'failed');

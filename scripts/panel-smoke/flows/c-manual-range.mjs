@@ -14,21 +14,21 @@ export default {
     await ctx.step('typing In 2 and Out 6 shows a 4 second custom range', async () => {
       await searchAndOpen(ctx, 'dock test', 'ytdock00001', 'Dock Test Clip 01');
       await typeRange(ctx, '2', '6');
-      await driver.waitFor(`document.querySelector('#range-mode')?.textContent === 'Custom range'`, { equals: true, timeoutMs: 5000, label: 'custom range committed' });
+      await driver.waitFor(`document.querySelector('#range-mode')?.textContent === 'Custom trim'`, { equals: true, timeoutMs: 5000, label: 'custom range committed' });
       const mode = await driver.text('#range-mode');
       const rangeIn = await driver.value('#range-in');
       const rangeOut = await driver.value('#range-out');
       const length = await driver.text('#range-length');
       const note = await driver.text('#detail-range-note');
       const hint = await driver.text('#range-hint');
-      expectEqual('range mode', 'Custom range', mode);
+      expectEqual('range mode', 'Custom trim', mode);
       expectEqual('In field', '0:02', rangeIn);
       expectEqual('Out field', '0:06', rangeOut);
       expectEqual('length', '0:04', length);
       expectEqual('detail note', '0:02–0:06', note);
-      expectEqual('hint', 'Type an In or Out to trim before download.', hint);
+      expectEqual('hint', 'Type In, Out, or both to trim.', hint);
       return {
-        expected: { mode: 'Custom range', rangeIn: '0:02', rangeOut: '0:06', length: '0:04', note: '0:02–0:06' },
+        expected: { mode: 'Custom trim', rangeIn: '0:02', rangeOut: '0:06', length: '0:04', note: '0:02–0:06' },
         actual: { mode, rangeIn, rangeOut, length, note, hint },
         screenshot: await ctx.screenshot('02-custom-range.png'),
       };
@@ -42,7 +42,7 @@ export default {
       const card = await driver.eval(`(() => { const card = document.querySelector('#youtube-download-queue .download-card'); return { state: card.dataset.state, status: card.querySelector('[data-field="status"]')?.textContent ?? '', meta: card.querySelector('[data-field="operation"]')?.textContent ?? '' }; })()`);
       expectEqual('card state', 'completed', card.state);
       expectEqual('card status', 'Download complete.', card.status);
-      expectEqual('card meta', 'Trim 0:02–0:06 · Best quality · 1080p · Download only · Source: YouTube · Creator: ClipDock Fixtures', card.meta);
+      expectEqual('card meta', 'Trim 0:02–0:06 · Original · 1080p · Download only · Source: YouTube · Creator: ClipDock Fixtures', card.meta);
       return { expected: { state: 'completed', status: 'Download complete.' }, actual: card, screenshot: await ctx.screenshot('03-custom-range-downloaded.png') };
     });
 
@@ -64,17 +64,17 @@ export default {
       await driver.click('#surface-nav-search');
       await driver.fill('#range-out', '1');
       await driver.pressKey('Enter');
-      await driver.waitFor(`document.querySelector('#range-mode')?.textContent === 'Check In and Out'`, { equals: true, timeoutMs: 5000, label: 'invalid range shown' });
+      await driver.waitFor(`document.querySelector('#range-mode')?.textContent === 'Trim not valid yet'`, { equals: true, timeoutMs: 5000, label: 'invalid range shown' });
       const mode = await driver.text('#range-mode');
       const hint = await driver.text('#range-hint');
       const length = await driver.text('#range-length');
       const note = await driver.text('#detail-range-note');
-      expectEqual('invalid mode', 'Check In and Out', mode);
-      expectEqual('invalid hint', 'In/Out must be a valid range within the source duration.', hint);
+      expectEqual('invalid mode', 'Trim not valid yet', mode);
+      expectEqual('invalid hint', 'In and Out must be within the clip, with In before Out.', hint);
       expectEqual('invalid length', '—', length);
-      expectEqual('invalid note', 'Range needs fixing', note);
+      expectEqual('invalid note', 'Trim not valid yet', note);
       await driver.click('#download-youtube-btn');
-      await driver.waitFor(`document.querySelector('#youtube-status')?.textContent === 'In/Out must be a valid range within the source duration.'`, { equals: true, timeoutMs: 5000, label: 'invalid range error status' });
+      await driver.waitFor(`document.querySelector('#youtube-status')?.textContent === 'In and Out must be within the clip, with In before Out.'`, { equals: true, timeoutMs: 5000, label: 'invalid range error status' });
       const status = await driver.text('#youtube-status');
       const invalidShot = await ctx.screenshot('04-invalid-range.png');
       await driver.click('#surface-nav-queue');
@@ -83,7 +83,7 @@ export default {
       expectEqual('queue card count unchanged', 1, cards);
       expectEqual('downloaded files unchanged', beforeFiles, afterFiles);
       return {
-        expected: { mode: 'Check In and Out', hint: 'In/Out must be a valid range within the source duration.', status: 'In/Out must be a valid range within the source duration.', cards: 1 },
+        expected: { mode: 'Trim not valid yet', hint: 'In and Out must be within the clip, with In before Out.', status: 'In and Out must be within the clip, with In before Out.', cards: 1 },
         actual: { mode, hint, length, note, status, cards, files: afterFiles.map((file) => path.basename(file)) },
         screenshot: invalidShot,
       };

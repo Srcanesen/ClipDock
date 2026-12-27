@@ -3,7 +3,7 @@ import { assertMedia, expectEqual, expectTrue, mediaFiles, searchAndOpen, setInt
 
 export default {
   id: 'D',
-  title: 'Download only goes queued -> progress -> ready, lands in the temp folder and appears in History',
+  title: 'Download only goes waiting -> progress -> downloaded, lands in the temp folder and appears in History',
   async run(ctx) {
     const { driver } = ctx;
 
@@ -20,7 +20,7 @@ export default {
           const status = row.querySelector('[data-field="status"]')?.textContent ?? '';
           const chip = row.querySelector('.st')?.textContent ?? '';
           const progress = row.querySelector('progress');
-          return { state: row.dataset.state ?? '', status, chip, percent: progress ? Number(progress.value) : null, text: (row.textContent ?? '').replace(/\\s+/g, ' ').trim() };
+          return { state: row.dataset.state ?? '', status, chip, aria: row.getAttribute('aria-label') ?? '', percent: progress ? Number(progress.value) : null, text: (row.textContent ?? '').replace(/\\s+/g, ' ').trim() };
         };
         const push = (snapshot) => {
           const prev = window.__flowSamples.at(-1);
@@ -51,17 +51,22 @@ export default {
       const samples = await driver.eval(`(() => { window.__flowStopSampling?.(); return window.__flowSamples; })()`);
       const states = samples.map((sample) => sample.state);
       const statuses = samples.map((sample) => sample.status).filter(Boolean);
-      const sawQueued = samples.some((sample) => sample.status === 'Queued.' || sample.text.includes('Queued.'));
-      const progressSamples = samples.filter((sample) => /\d+(?:\.\d+)?%/.test(sample.status));
+      const queued = samples.filter((sample) => sample.chip === 'Waiting');
+      const sawQueued = queued.length > 0;
+      const queuedTextTrue = queued.every((sample) => sample.aria.includes('Status: Waiting.') && (sample.status === '' || sample.status === 'Starts after the current download.'));
+      const progressSamples = samples.filter((sample) => sample.chip === 'Downloading' && /\d+(?:\.\d+)?%/.test(sample.status));
+      const progressWithoutStateWord = samples.filter((sample) => sample.chip === 'Downloading').every((sample) => !/Downloading|Waiting/.test(sample.status) && sample.aria.includes('Status: Downloading…'));
       const final = samples.at(-1);
-      expectTrue(`card observed in queued state (saw ${JSON.stringify(samples.map((sample) => [sample.state, sample.status]))})`, sawQueued);
+      expectTrue(`card observed in waiting state (saw ${JSON.stringify(samples.map((sample) => [sample.state, sample.chip, sample.status]))})`, sawQueued);
+      expectTrue('waiting row keeps its state for screen readers and adds no doubled word', queuedTextTrue);
       expectTrue(`card observed with progress (saw ${JSON.stringify(statuses)})`, progressSamples.length > 0);
-      expectTrue('progress percentage rises', progressSamples.some((sample) => /Downloading/.test(sample.status) && Number((sample.status.match(/(\d+(?:\.\d+)?)%/) || [])[1]) > 0));
+      expectTrue('downloading row shows only numbers while its label carries the state', progressWithoutStateWord);
+      expectTrue('progress percentage rises', progressSamples.some((sample) => Number((sample.status.match(/(\d+(?:\.\d+)?)%/) || [])[1]) > 0));
       expectEqual('final card state', 'completed', final.state);
       expectEqual('final card status', 'Download complete.', final.status);
-      expectEqual('final chip', 'Ready', final.chip);
+      expectEqual('final chip', 'Downloaded', final.chip);
       return {
-        expected: { queued: true, progress: true, finalState: 'completed', finalStatus: 'Download complete.', finalChip: 'Ready' },
+        expected: { queued: true, progress: true, finalState: 'completed', finalStatus: 'Download complete.', finalChip: 'Downloaded' },
         actual: { supportStates: [...new Set(states)], statuses: [...new Set(statuses)], final },
         screenshot: await ctx.screenshot('02-download-ready.png'),
       };
@@ -116,9 +121,9 @@ export default {
       expectTrue('History row has file', rowTextAfterRefresh.includes(fileName));
       expectTrue('History row has source', rowTextAfterRefresh.includes('Source: YouTube'));
       expectTrue('History row has available status', rowTextAfterRefresh.includes('Status: Available'));
-      expectEqual('History status', 'Showing 1 of 1 download.', status);
+      expectEqual('History status', '1 clip in History.', status);
       return {
-        expected: { atOnce: true, afterRefresh: true, rows: 1, status: 'Showing 1 of 1 download.' },
+        expected: { atOnce: true, afterRefresh: true, rows: 1, status: '1 clip in History.' },
         actual: { atOnce, rowsAtOnce, afterRefresh, rowsAfterRefresh, status, rowText: rowTextAfterRefresh.slice(0, 300) },
         screenshot,
       };

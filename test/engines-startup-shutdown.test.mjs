@@ -32,7 +32,7 @@ test('merged shutdown waits for discovery without creating services after quit b
   const discovery = deferred();
   const f = await mainFixture(t, {discovery: discovery.promise});
   const pending = download(f);
-  const rejected = assert.rejects(pending, /shutting down/);
+  const rejected = assert.rejects(pending, /ClipDock is closing/);
   f.quit(); await tick();
   assert.deepEqual(f.order, ['window', 'discovery']);
   assert.equal(f.lifecycle.completedQuits, 0);
@@ -47,7 +47,7 @@ for (const action of ['cancel', 'shutdown']) {
   test(`merged ${action} forwards YouTube ownership through the deferred dispatch wrapper`, async t => {
     const f = await mainFixture(t), entered = deferred(), release = deferred();
     f.controls.status = () => {entered.resolve(); return release.promise;};
-    const pending = download(f), rejected = assert.rejects(pending, /cancelled/i);
+    const pending = download(f), rejected = assert.rejects(pending, /stopped/i);
     await entered.promise;
     const file = path.join(f.root, 'youtube', 'job.mp4');
     assert.equal(fs.readFileSync(file, 'utf8'), 'media');

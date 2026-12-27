@@ -12,6 +12,7 @@ import { HistoryThumbnails, type HistoryThumbnailOptions } from './history-thumb
 import type { HistoryDeleteResult } from './shared';
 import type { MediaProfile } from './media-prep';
 import { admitDownloadRoot } from './settings';
+import { HISTORY_FILE_CHANGED_WARNING, HISTORY_NOT_UPDATED_WARNING, HISTORY_SUBTITLE_DELETE_WARNING } from './messages';
 
 export type HistoryProvider = 'youtube' | 'pexels' | 'pixabay' | 'social' | 'pinterest';
 export type HistorySelection = { start: number; end: number; label: string } | null;
@@ -60,11 +61,11 @@ function storedHistorySource(provider: HistoryProvider, source: unknown): string
 }
 
 export function historySourceUrl(provider: HistoryProvider, source: unknown): string | null {
-  if (provider === 'pinterest' && validatePinterestUrl(source)?.pinId.startsWith('e1_')) throw new Error('This Pinterest item came from a temporary search selection. Search again to find its source.');
+  if (provider === 'pinterest' && validatePinterestUrl(source)?.pinId.startsWith('e1_')) throw new Error('This Pinterest Pin came from temporary search results. Search again to find it.');
   return safeHistorySource(provider, source);
 }
 
-export function recordHistory(history: Pick<DownloadHistory, 'add'>, input: HistoryInput): { record: HistoryRecord | null; warning?: string } { try { return { record: history.add(input) }; } catch { return { record: null, warning: 'Download history could not be updated.' }; } }
+export function recordHistory(history: Pick<DownloadHistory, 'add'>, input: HistoryInput): { record: HistoryRecord | null; warning?: string } { try { return { record: history.add(input) }; } catch { return { record: null, warning: HISTORY_NOT_UPDATED_WARNING }; } }
 
 export class DownloadHistory {
   private records: StoredRecord[] = [];
@@ -72,7 +73,7 @@ export class DownloadHistory {
   private revision = 0;
   private readonly preparations = new Set<string>();
   private assertNotPreparing(id: unknown): void {
-    if (typeof id === 'string' && this.preparations.has(id)) throw new Error('Conversion is running for this item. Cancel it first.');
+    if (typeof id === 'string' && this.preparations.has(id)) throw new Error('A conversion is running for this clip. Stop it first.');
   }
   holdPreparation(id: string): () => void {
     this.assertNotPreparing(id);
@@ -120,7 +121,7 @@ export class DownloadHistory {
   clear(busy = false): number {
     return this.transaction(() => {
       for (const id of this.preparations) this.assertNotPreparing(id);
-      if (busy) throw new Error('Wait for active downloads or media preparation to finish.');
+      if (busy) throw new Error('Wait for active downloads or conversions to finish.');
       const count = this.records.length;
       this.records = []; this.save(); this.cleanupThumbnails();
       return count;
@@ -130,7 +131,7 @@ export class DownloadHistory {
   /** Point the managed-root boundary at a new download folder; old records keep their absolute paths. */
   setManagedRoot(root: ManagedRoot | string): void {
     const captured = this.captureRoot(root);
-    if (!captured) throw new Error('Managed root failed the safety check.');
+    if (!captured) throw new Error("ClipDock can't safely use its download folder. Choose the folder again.");
     const path = captured.verify();
     if (!this.root()) for (const record of this.records) if (record.trustedRoot === path || this.externalProvenance.get(record.id) === path) this.identities.delete(record.id);
     this.managedRoot = () => captured;
@@ -165,7 +166,7 @@ export class DownloadHistory {
   private load(initial = false): void {
     try {
       const raw = JSON.parse(readFileSync(this.file, 'utf8')) as Store;
-      if (raw?.schemaVersion !== 1 || !Array.isArray(raw.records)) throw new Error('Unsupported history store.');
+      if (raw?.schemaVersion !== 1 || !Array.isArray(raw.records)) throw new Error("ClipDock couldn't read its History file.");
       this.records = raw.records.flatMap((value) => {
         const r = value as Partial<StoredRecord>;
         if (!r || typeof r.id !== 'string' || (r.provider !== 'youtube' && r.provider !== 'pexels' && r.provider !== 'pixabay' && r.provider !== 'social' && r.provider !== 'pinterest') || typeof r.filePath !== 'string' || typeof r.fileName !== 'string' || typeof r.source !== 'string') return [];
@@ -200,7 +201,7 @@ export class DownloadHistory {
     }
   }
   private save(): void {
-    if (this.saveBlocked) throw new Error('Download history is corrupt and could not be quarantined.');
+    if (this.saveBlocked) throw new Error("ClipDock couldn't read or repair its History file.");
     const records = this.records.map(record => this.externalProvenance.has(record.id) ? { ...record, managed: true, trustedRoot: this.externalProvenance.get(record.id) } : record);
     const temp = writeExclusive(this.storeDirectory, `${basename(this.file)}.${randomUUID()}.tmp`, JSON.stringify({ schemaVersion: 1, records }, null, 2));
     try { replaceOwned(temp, this.storeDirectory, basename(this.file)); this.revision++; }
@@ -211,7 +212,7 @@ export class DownloadHistory {
   private transaction<T>(operation: () => T): T {
     this.storeDirectory.verify();
     const lock = tryAcquireFileLock(`${this.file}.lock`);
-    if (!lock) throw new Error('Download history is locked by another writer. Retry after it finishes.');
+    if (!lock) throw new Error('History is busy in another window. Try again in a moment.');
     let before = this.records;
     const revision = this.revision;
     let identities = new Map(this.identities);
@@ -219,7 +220,7 @@ export class DownloadHistory {
       if (existsSync(this.file) && statSync(this.file).isFile()) {
         this.load();
       }
-      if (this.saveBlocked) throw new Error('Download history is corrupt and could not be quarantined.');
+      if (this.saveBlocked) throw new Error("ClipDock couldn't read or repair its History file.");
       const prefix = `${basename(this.file)}.`;
       const temps = readdirSync(this.storeDirectory.verify()).filter(name => name.startsWith(prefix) && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i.test(name.slice(prefix.length))).map(name => captureEntry(this.storeDirectory, name));
       for (const temp of temps) removeEntry(temp);
@@ -270,7 +271,7 @@ export class DownloadHistory {
   private assertPathsNotInUse(paths: Array<string | null | undefined>, inUse: boolean | Iterable<string>): void {
     // Retain the legacy boolean adapter for callers outside the scoped ledger.
     if (typeof inUse === 'boolean') {
-      if (inUse) throw new Error('Wait for active downloads or media preparation to finish.');
+      if (inUse) throw new Error('Wait for active downloads or conversions to finish.');
       return;
     }
     const used = new Set([...inUse].flatMap(path => regular(path) ?? []));
@@ -294,17 +295,17 @@ export class DownloadHistory {
   }
   addRecovered(input: HistoryInput, root: ManagedRoot, journalled: StoredIdentities): void {
     this.transaction(() => {
-      if (this.admitRoot(root.verify()) !== root) throw new Error('Recovery root failed admission.');
+      if (this.admitRoot(root.verify()) !== root) throw new Error("ClipDock couldn't reopen its download folder.");
       if (!this.hasPath(input.filePath)) this.addRecord(input, root, journalled);
     });
   }
   private addRecord(input: HistoryInput, root = this.root(), known?: StoredIdentities): HistoryRecord {
-    const filePath = regular(input.filePath); if (!filePath || !supportedHistoryMediaPath(filePath)) throw new Error('Downloaded file is no longer available.');
+    const filePath = regular(input.filePath); if (!filePath || !supportedHistoryMediaPath(filePath)) throw new Error('The downloaded file is no longer available.');
     const source = storedHistorySource(input.provider, input.source); if (!source) throw new Error('Invalid download source.');
     const selection = input.provider === 'social' ? null : finiteRange(input.selection);
     const chapters = input.provider === 'youtube' ? input.automation.chapters.slice(0, 100) : [];
     const now = Date.now();
-    if (!root) throw new Error('Managed root failed the safety check.');
+    if (!root) throw new Error("ClipDock can't safely use its download folder. Choose the folder again.");
     const trustedRoot = inside(root, filePath) ? root : undefined;
     if (trustedRoot) this.recordRoot({trustedRoot: trustedRoot.verify()} as StoredRecord);
     const record: StoredRecord = { id: randomUUID(), provider: input.provider, source, project: this.projectName(), filePath, managed: !!trustedRoot, trustedRoot: trustedRoot?.verify(), fileName: basename(filePath), bytes: statSync(filePath).size, assetId: input.assetId?.slice(0, 100) ?? null, title: input.title.slice(0, 300), creator: input.creator?.slice(0, 200) ?? null, profile: input.profile.slice(0, 40), ...(preparationFailure(input.preparationFailed) ? { preparationFailed: preparationFailure(input.preparationFailed) } : {}), quality: input.quality?.slice(0, 80) ?? null, mediaMode: input.mediaMode.slice(0, 20), selection, automation: { provider: input.provider, source, selection, chapters }, createdAt: now, lastUsedAt: now, subtitlePath: regularSubtitle(input.subtitle?.filePath) };
@@ -395,12 +396,12 @@ export class DownloadHistory {
       const { media, subtitle } = files;
       const protectedSet = new Set([...protectedPaths].flatMap((p) => { const resolved = regular(p); return resolved ? [resolved] : []; }));
       if (!trustedRoot || !trustedRoot.resolve(filePath) || !safe || !inside(trustedRoot, safe) || protectedSet.has(safe) || this.records.some((r) => regular(r.filePath) === safe)) return { deleted: false, removed: false };
-      if (!media || media.path !== safe || removeOwned(media) !== 'removed') return {deleted: false, removed: false, warning: 'Media changed or was replaced; preserved.'};
+      if (!media || media.path !== safe || removeOwned(media) !== 'removed') return {deleted: false, removed: false, warning: HISTORY_FILE_CHANGED_WARNING};
       let warning: string | undefined;
       const companion = subtitlePath ? regularSubtitle(subtitlePath) : null;
-      if (subtitle && !companion) warning = 'Media deleted, but its subtitle could not be deleted.';
+      if (subtitle && !companion) warning = HISTORY_SUBTITLE_DELETE_WARNING;
       if (companion && inside(trustedRoot, companion) && !protectedSet.has(companion) && !this.records.some((r) => r.subtitlePath && regular(r.subtitlePath) === companion)) {
-        try { if (!subtitle || subtitle.path !== companion || removeOwned(subtitle) !== 'removed') throw new Error('Subtitle replaced.'); } catch { warning = 'Media deleted, but its subtitle could not be deleted.'; }
+        try { if (!subtitle || subtitle.path !== companion || removeOwned(subtitle) !== 'removed') throw new Error('Subtitle replaced.'); } catch { warning = HISTORY_SUBTITLE_DELETE_WARNING; }
       }
       return warning ? { deleted: true, removed: false, warning } : { deleted: true, removed: false };
     });
@@ -420,15 +421,15 @@ export class DownloadHistory {
     if (this.canRemoveMedia(r, safe, protectedSet)) {
       const owned = this.identities.get(r.id)?.media;
       if (owned && owned.path === safe && removeOwned(owned) === 'removed') deleted = true;
-      else warning = 'Media changed or was replaced; preserved.';
+      else warning = HISTORY_FILE_CHANGED_WARNING;
     }
     if (deleted && r.subtitlePath) {
       const companion = regular(r.subtitlePath);
-      if (!companion && this.identities.get(r.id)?.subtitle) warning = 'Media deleted, but its subtitle could not be deleted.';
+      if (!companion && this.identities.get(r.id)?.subtitle) warning = HISTORY_SUBTITLE_DELETE_WARNING;
       const companionInside = companion && (trustedRoot && inside(trustedRoot, companion));
-      if (companion && companionInside && !protectedSet.has(companion) && this.records.filter((x) => x.subtitlePath === r.subtitlePath).length === 1) { try { const owned = this.identities.get(r.id)?.subtitle; if (!owned || owned.path !== companion || removeOwned(owned) !== 'removed') throw new Error('Subtitle replaced.'); } catch { warning = 'Media deleted, but its subtitle could not be deleted.'; } }
+      if (companion && companionInside && !protectedSet.has(companion) && this.records.filter((x) => x.subtitlePath === r.subtitlePath).length === 1) { try { const owned = this.identities.get(r.id)?.subtitle; if (!owned || owned.path !== companion || removeOwned(owned) !== 'removed') throw new Error('Subtitle replaced.'); } catch { warning = HISTORY_SUBTITLE_DELETE_WARNING; } }
     }
-    if (r.managed && !safe && this.identities.get(r.id)?.media) warning = 'Media changed or was replaced; preserved.';
+    if (r.managed && !safe && this.identities.get(r.id)?.media) warning = HISTORY_FILE_CHANGED_WARNING;
     if (preserveOnFailure && !deleted) return warning ? { deleted: false, removed: false, warning } : { deleted: false, removed: false };
     this.records.splice(index, 1);
     this.thumbnails.remove(r.id);

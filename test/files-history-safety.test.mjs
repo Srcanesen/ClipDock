@@ -52,7 +52,7 @@ test('SHL-4: overlapping writers fail closed at the lock and a retry preserves b
   const locked=new Promise((resolve,reject)=>{worker.once('error',reject);worker.on('message',message=>{messages.push(message);if(message==='locked')resolve();});});
   const exited=new Promise((resolve,reject)=>{worker.once('error',reject);worker.once('exit',code=>code===0?resolve():reject(new Error(`writer exited ${code}`)));});
   const other=new DownloadHistory(store,root);
-  try {await locked;assert.throws(()=>other.add(input(file)),/locked by another writer/);assert.equal(other.list().length,0);}
+  try {await locked;assert.throws(()=>other.add(input(file)),/History is busy in another window/);assert.equal(other.list().length,0);}
   finally {Atomics.store(state,0,1);Atomics.notify(state,0);await exited;}
   assert.deepEqual(messages,['locked','saved']);other.add(input(file));assert.equal(new DownloadHistory(store,root).list().length,2);
 });

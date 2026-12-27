@@ -21,13 +21,13 @@ for (const boundary of ['final progress', 'publication']) {
     try {
       pending = f.start().then(() => 'completed', error => error.message);
       if (boundary === 'publication') {await reachedRename; cancellation = f.cancel('job'); release();}
-      assert.equal(await pending, 'Download cancelled.');
+      assert.equal(await pending, 'Download stopped.');
       assert.equal(await cancellation, true, 'preload returns true for the accepted cancellation');
       assert.deepEqual(f.events(), [
         {state: 'downloading', message: 'Downloading from Pexels…', percent: 0},
         {state: 'downloading', message: 'Downloading from Pexels…', percent: 99.9},
         {state: 'downloading', message: 'Downloading from Pexels…', percent: 100},
-        {state: 'cancelled', message: 'Download cancelled.', percent: null},
+        {state: 'cancelled', message: 'Download stopped.', percent: null},
       ]);
       assert.deepEqual(readdirSync(join(f.root, 'pexels')), []);
       assert.equal(await f.cancel('job'), false);

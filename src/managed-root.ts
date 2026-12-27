@@ -4,16 +4,17 @@ import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { canonicalRoot, regularFile } from './path-boundary';
 import { AnchoredDir, ensureDirectory, openExclusive, prepareDirectory, removeOwned, writeOwned } from './safe-fs';
+import { MANAGED_ROOT_FAILURE_MESSAGE } from './messages';
 
 export type RootIdentity = Readonly<{ path: string; directories: ReadonlyArray<Readonly<{ path: string; dev: number | string; ino: number | string }>> }>;
 const serial = (value: bigint): number | string => Number.isSafeInteger(Number(value)) ? Number(value) : value.toString();
 const validIdentity = (value: unknown): boolean => typeof value === 'number'
   ? Number.isSafeInteger(value) && (value >= 0 || process.platform === 'win32')
   : typeof value === 'string' && (process.platform === 'win32' ? /^-?\d+$/ : /^\d+$/).test(value);
-const failure = () => new Error('Managed root failed the safety check.');
+const failure = () => new Error(MANAGED_ROOT_FAILURE_MESSAGE);
 
 export class ManagedRootVerificationError extends Error {
-  constructor(readonly directoryMissing: boolean) { super('Managed root failed the safety check.'); }
+  constructor(readonly directoryMissing: boolean) { super(MANAGED_ROOT_FAILURE_MESSAGE); }
 }
 
 export class ManagedRoot {

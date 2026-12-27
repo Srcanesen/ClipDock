@@ -164,7 +164,7 @@ test('opaque carousel item 2 downloads its literal cached URL with range 1', asy
   assert.equal(calls.length, 2);
   assert.equal(calls[1].at(-1), secondUrl);
   assert.equal(calls[1][calls[1].indexOf('--range') + 1], '1');
-  await assert.rejects(worker.download(opaqueSource, 3, 'image', 'absent-item', () => {}), /Pinterest download failed/);
+  await assert.rejects(worker.download(opaqueSource, 3, 'image', 'absent-item', () => {}), /downloaded Pinterest file did not match this Pin/);
   assert.equal(calls.length, 2);
 });
 
@@ -222,8 +222,8 @@ test('unusable media returns an uncached compatibility error; Story, promo and g
   for (const [query, mutate] of scenarios) {
     const values = fixture(); mutate(values); output = values.map(JSON.stringify).join('\n');
     const before = calls;
-    await assert.rejects(worker.search(query, 1), /provider response may have changed/);
-    await assert.rejects(worker.search(query, 1), /provider response may have changed/);
+    await assert.rejects(worker.search(query, 1), /returned clips ClipDock could not use/);
+    await assert.rejects(worker.search(query, 1), /returned clips ClipDock could not use/);
     assert.equal(calls, before + 2, 'compatibility errors must not be cached');
     await assert.rejects(worker.metadata(opaqueSource), /Search again/);
   }
@@ -307,10 +307,10 @@ test('Pinterest search Slice A validates bounded queries and normalizes safe res
   assert.equal(JSON.stringify(items).includes('i.pinimg.com'), false);
   assert.equal(JSON.stringify(items).includes('/tmp/private.jpg'), false);
   assert.throws(() => parsePinterestSearchJsonl('[-1, {"message":"login required"}]'), /login required/);
-  assert.throws(() => parsePinterestSearchJsonl('[6, "queued"]'), /Queue/);
-  assert.throws(() => parsePinterestSearchJsonl('[3]'), /malformed/);
+  assert.throws(() => parsePinterestSearchJsonl('[6, "queued"]'), /scheduled/);
+  assert.throws(() => parsePinterestSearchJsonl('[3]'), /unexpected data/);
   assert.throws(() => parsePinterestSearchJsonl('[2, {"id":"1"}'), /Could not load|Pinterest/);
-  assert.throws(() => parsePinterestSearchJsonl('x'.repeat(4 * 1024 * 1024 + 1)), /too large/);
+  assert.throws(() => parsePinterestSearchJsonl('x'.repeat(4 * 1024 * 1024 + 1)), /too much data/);
 });
 
 test('Pinterest search silently excludes Story and Idea Pins while retaining supported media', () => {
@@ -405,7 +405,7 @@ test('GalleryDlWorker.search uses the fixed encoded argv and bounded cache pagin
     now = 5 * 60 * 1000;
     await worker.search('ocean & waves', 1);
     assert.equal(calls.length, 2, 'cache expires at five minutes');
-    await assert.rejects(worker.search('x', 1), /2–100/);
+    await assert.rejects(worker.search('x', 1), /2 to 100/);
     assert.equal(calls.length, 2, 'invalid query is rejected before spawn');
     assert.deepEqual(readdirSync(root), []);
   } finally { rmSync(root, {recursive: true, force: true}); }
@@ -496,7 +496,7 @@ test('GalleryDlWorker.search timeout, cancellation, dispose, and broken-tool pat
     const pending = fixture.worker.search('dispose search', 1);
     await new Promise((resolve) => setImmediate(resolve));
     fixture.worker.dispose();
-    await assert.rejects(pending, /cancelled/i);
+    await assert.rejects(pending, /stopped/i);
     assert.equal(fixture.worker.isActive(), false);
     assert.deepEqual(readdirSync(disposeRoot), []);
   } finally { rmSync(disposeRoot, {recursive: true, force: true}); }
@@ -654,9 +654,9 @@ test('JSONL parser rejects [-1] even when gallery-dl exits successfully and norm
   assert.deepEqual(metadata.items.map((item) => [item.index, item.kind]), [[1, 'image'], [2, 'video']]);
   assert.equal(metadata.thumbnailUrl, null);
   assert.throws(() => parsePinterestMetadataJsonl(`${source.replace('count":2', 'count":3')}\n${JSON.stringify([3, 'https://example.invalid/bad.zip', {pin_id: '123456789', extension: 'zip'}])}`, {url: 'https://www.pinterest.com/pin/123456789/', pinId: '123456789'}), /unsupported|malformed/);
-  assert.throws(() => parsePinterestMetadataJsonl(source.replaceAll('123456789', '999'), {url: 'https://www.pinterest.com/pin/123456789/', pinId: '123456789'}), /did not match/);
-  assert.throws(() => parsePinterestMetadataJsonl(`${source}\n${JSON.stringify([6, 'https://www.pinterest.com/pin/999/', {id: '999'}])}`, {url: 'https://www.pinterest.com/pin/123456789/', pinId: '123456789'}), /Queue/);
-  assert.throws(() => parsePinterestMetadataJsonl(source.replace('count":2', 'count":51'), {url: 'https://www.pinterest.com/pin/123456789/', pinId: '123456789'}), /50-item limit/);
+  assert.throws(() => parsePinterestMetadataJsonl(source.replaceAll('123456789', '999'), {url: 'https://www.pinterest.com/pin/123456789/', pinId: '123456789'}), /different Pin/);
+  assert.throws(() => parsePinterestMetadataJsonl(`${source}\n${JSON.stringify([6, 'https://www.pinterest.com/pin/999/', {id: '999'}])}`, {url: 'https://www.pinterest.com/pin/123456789/', pinId: '123456789'}), /scheduled/);
+  assert.throws(() => parsePinterestMetadataJsonl(source.replace('count":2', 'count":51'), {url: 'https://www.pinterest.com/pin/123456789/', pinId: '123456789'}), /more than 50 clips/);
   assert.equal(JSON.stringify(metadata).includes('pinimg'), false, 'CDN URLs stay in main-process parsing only');
 });
 
@@ -837,7 +837,7 @@ test('GalleryDlWorker uses taskkill /T /F immediately for Windows process-tree c
     const pending = worker.download('https://www.pinterest.com/pin/123456789/', 1, 'image', 'windows-cancel', () => undefined);
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(worker.cancel('windows-cancel') instanceof Promise, true);
-    await assert.rejects(pending, /cancelled/i);
+    await assert.rejects(pending, /stopped/i);
     assert.deepEqual(taskkills[0], ['taskkill', ['/PID', '2468', '/T', '/F'], {shell: false}]);
     assert.deepEqual(child.killed, []);
     assert.deepEqual(readdirSync(root), []);
@@ -859,7 +859,7 @@ test('GalleryDlWorker cancels the process tree and removes partial job residue',
     const pending = worker.download('https://www.pinterest.com/pin/123456789/', 1, 'image', 'cancel-1', () => undefined);
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(worker.cancel('cancel-1') instanceof Promise, true);
-    await assert.rejects(pending, /cancelled/i);
+    await assert.rejects(pending, /stopped/i);
     assert.deepEqual(child.killed, ['SIGTERM']);
     assert.equal(worker.isActive(), false);
     assert.deepEqual(readdirSync(root), []);
@@ -867,7 +867,7 @@ test('GalleryDlWorker cancels the process tree and removes partial job residue',
     const disposing = worker.download('https://www.pinterest.com/pin/123456789/', 1, 'image', 'dispose-1', () => undefined);
     await new Promise((resolve) => setImmediate(resolve));
     worker.dispose();
-    await assert.rejects(disposing, /cancelled/i);
+    await assert.rejects(disposing, /stopped/i);
     assert.equal(worker.isActive(), false);
     assert.deepEqual(readdirSync(root), []);
   } finally { rmSync(root, {recursive: true, force: true}); }
@@ -901,7 +901,7 @@ test('gallery-dl cancellation preserves a replacement of its private job directo
     assert.notEqual(lstatSync(directory).ino, owned.ino);
     writeFileSync(path.join(directory, 'user-media.mov'), 'irreplaceable user media');
     cancellation = worker.cancel('job');
-  }}), {message: 'Download cancelled.'});
+  }}), {message: 'Download stopped.'});
   assert.notEqual(cancellation, null); await cancellation;
   assert.equal(spawns, 0);
   assert.equal(readFileSync(path.join(directory, 'user-media.mov'), 'utf8'), 'irreplaceable user media');
@@ -919,7 +919,7 @@ test('GalleryDlWorker uncached search explicitly cancels its child and cleans th
   }, {sessionDir: root, metadataTimeoutMs: 5000, killGraceMs: 5});
   t.after(async () => {await worker.dispose(); rmSync(root, {recursive: true, force: true});});
   const pending = worker.search('uncached ocean', 1);
-  const rejection = assert.rejects(pending, {message: 'Pinterest search cancelled.'});
+  const rejection = assert.rejects(pending, {message: 'Pinterest search stopped.'});
   assert.equal(calls, 1);
   assert.equal(worker.isActive(), true);
   await worker.cancel(); await rejection;

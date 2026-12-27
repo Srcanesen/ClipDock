@@ -145,7 +145,7 @@ test('bin import, duplicates, restoration, timeline and playhead frames', async 
     const wi = makeTransferWI({});
     const r = await createTransfer(wi, 'com.clipdock.app').importToMediaPool('/tmp/sample.mp4', 'active');
     expect('transfer: import success result', r,
-      { ok: true, kind: 'imported', importedCount: 1, message: 'Imported 1 clip to the Media Pool.' });
+      { ok: true, kind: 'imported', importedCount: 1, message: 'Added 1 clip to the Media Pool.' });
     expect('transfer: import calls the docs chain (with current-folder scan)',
       wi.calls.join('|'),
       'Initialize()|GetResolve()|GetProjectManager()|GetCurrentProject()|GetMediaPool()|GetCurrentFolder()|GetClipList()|GetProjectManager()|GetCurrentProject()|GetCurrentFolder()|GetProjectManager()|GetCurrentProject()|AddItemListToMediaPool(["/tmp/sample.mp4"])|GetProjectManager()|GetCurrentProject()|GetCurrentFolder()|GetProjectManager()|GetCurrentProject()');
@@ -158,7 +158,7 @@ test('bin import, duplicates, restoration, timeline and playhead frames', async 
     const wi = makeTransferWI({ clips: ['/tmp/sample.mp4'] });
     const r = await createTransfer(wi, 'com.clipdock.app').importToMediaPool('/tmp/sample.mp4', 'active');
     expect('transfer: active duplicate -> already-imported', r,
-      { ok: true, kind: 'already-imported', message: 'Already imported to the Active bin — using the existing clip.' });
+      { ok: true, kind: 'already-imported', message: 'Already in the Active bin; using the existing clip.' });
     expect('transfer: duplicate skips AddItemListToMediaPool',
       wi.calls.join('|'),
       'Initialize()|GetResolve()|GetProjectManager()|GetCurrentProject()|GetMediaPool()|GetCurrentFolder()|GetClipList()|GetClipProperty(File Path)|GetProjectManager()|GetCurrentProject()|GetCurrentFolder()|GetProjectManager()|GetCurrentProject()|GetProjectManager()|GetCurrentProject()|GetCurrentFolder()|GetProjectManager()|GetCurrentProject()');
@@ -182,7 +182,7 @@ test('bin import, duplicates, restoration, timeline and playhead frames', async 
     const wi = makeTransferWI({ existingFolders: ['ClipDock'] });
     const r = await createTransfer(wi, 'com.clipdock.app').importToMediaPool('/tmp/sample.mp4', 'clipdock');
     expect('transfer: clipdock reuse import success result', r,
-      { ok: true, kind: 'imported', importedCount: 1, message: 'Imported 1 clip to the Media Pool.' });
+      { ok: true, kind: 'imported', importedCount: 1, message: 'Added 1 clip to the Media Pool.' });
     expect('transfer: clipdock reuse chain (SetCurrentFolder then import, then restore)',
       wi.calls.join('|'),
       'Initialize()|GetResolve()|GetProjectManager()|GetCurrentProject()|GetMediaPool()|GetCurrentFolder()|GetRootFolder()|GetSubFolderList()|GetName(ClipDock)|GetProjectManager()|GetCurrentProject()|GetCurrentFolder()|GetProjectManager()|GetCurrentProject()|SetCurrentFolder(ClipDock)|GetClipList()|GetProjectManager()|GetCurrentProject()|GetCurrentFolder()|GetProjectManager()|GetCurrentProject()|AddItemListToMediaPool(["/tmp/sample.mp4"])|GetProjectManager()|GetCurrentProject()|GetCurrentFolder()|GetProjectManager()|GetCurrentProject()|GetProjectManager()|GetCurrentProject()|GetCurrentFolder()|GetProjectManager()|GetCurrentProject()|SetCurrentFolder(Current Folder)');
@@ -204,7 +204,7 @@ test('bin import, duplicates, restoration, timeline and playhead frames', async 
     const wi = makeTransferWI({ existingFolders: [{ name: 'ClipDock', clips: ['C:\\Videos\\sample.mp4'] }] });
     const r = await createTransfer(wi, 'com.clipdock.app', 'win32').importToMediaPool('C:/Videos/sample.mp4', 'clipdock');
     expect('transfer: clipdock duplicate -> already-imported', r,
-      { ok: true, kind: 'already-imported', message: 'Already imported to the ClipDock bin — using the existing clip.' });
+      { ok: true, kind: 'already-imported', message: 'Already in the ClipDock bin; using the existing clip.' });
     expect('transfer: clipdock duplicate scans only the target bin and skips import',
       wi.calls.join('|'),
       'Initialize()|GetResolve()|GetProjectManager()|GetCurrentProject()|GetMediaPool()|GetCurrentFolder()|GetRootFolder()|GetSubFolderList()|GetName(ClipDock)|GetProjectManager()|GetCurrentProject()|GetCurrentFolder()|GetProjectManager()|GetCurrentProject()|SetCurrentFolder(ClipDock)|GetClipList()|GetClipProperty(File Path)|GetProjectManager()|GetCurrentProject()|GetCurrentFolder()|GetProjectManager()|GetCurrentProject()|GetProjectManager()|GetCurrentProject()|GetCurrentFolder()|GetProjectManager()|GetCurrentProject()|GetProjectManager()|GetCurrentProject()|GetCurrentFolder()|GetProjectManager()|GetCurrentProject()|SetCurrentFolder(Current Folder)');
@@ -243,7 +243,7 @@ test('bin import, duplicates, restoration, timeline and playhead frames', async 
     const wi = makeTransferWI({});
     const r = await createTransfer(wi, 'com.clipdock.app').addToTimeline('/tmp/clip.mov', 'active');
     expect('transfer: timeline success result', r,
-      { ok: true, kind: 'timeline-appended', message: 'Added to the active timeline.' });
+      { ok: true, kind: 'timeline-appended', message: 'Added to the end of the timeline.' });
     expect('transfer: timeline does its own import then appends',
       wi.calls.join('|'),
       'Initialize()|GetResolve()|GetProjectManager()|GetCurrentProject()|GetCurrentTimeline()|GetMediaPool()|GetCurrentFolder()|GetClipList()|GetProjectManager()|GetCurrentProject()|GetCurrentTimeline()|GetCurrentFolder()|GetProjectManager()|GetCurrentProject()|GetCurrentTimeline()|AddItemListToMediaPool(["/tmp/clip.mov"])|GetProjectManager()|GetCurrentProject()|GetCurrentTimeline()|GetCurrentFolder()|GetProjectManager()|GetCurrentProject()|GetCurrentTimeline()|AppendToTimeline(1)|GetProjectManager()|GetCurrentProject()|GetCurrentTimeline()|GetCurrentFolder()|GetProjectManager()|GetCurrentProject()|GetCurrentTimeline()');
@@ -267,15 +267,15 @@ test('bin import, duplicates, restoration, timeline and playhead frames', async 
   {
     const noProj = await createTransfer(makeTransferWI({ noProject: true }), 'x').addToTimeline('/tmp/a.mp4', 'active');
     expect('transfer: timeline no-project result', noProj,
-      { ok: false, kind: 'no-project', message: 'No project is open in Resolve. Open a project, then retry.' });
+      { ok: false, kind: 'no-project', message: 'Open a project in Resolve, then try again.' });
 
     const noTl = await createTransfer(makeTransferWI({ noTimeline: true }), 'x').addToTimeline('/tmp/a.mp4', 'active');
     expect('transfer: timeline no-timeline result', noTl,
-      { ok: false, kind: 'no-timeline', message: 'The current project has no active timeline. Open a timeline, then retry.' });
+      { ok: false, kind: 'no-timeline', message: 'No timeline is open. Open a timeline, then try again.' });
 
     const noResolve = await createTransfer(makeTransferWI({ resolve: false }), 'x').importToMediaPool('/tmp/a.mp4', 'active');
     expect('transfer: GetResolve null -> bridge-error', noResolve,
-      { ok: false, kind: 'bridge-error', message: 'GetResolve returned no Resolve object.' });
+      { ok: false, kind: 'bridge-error', message: 'Resolve did not respond. Keep Resolve open, then click Retry.' });
 
     const initFail = await createTransfer(makeTransferWI({ initResult: false }), 'x').importToMediaPool('/tmp/a.mp4', 'active');
     expect('transfer: Initialize false -> bridge-error', initFail.kind, 'bridge-error');
@@ -368,7 +368,7 @@ test('bin import, duplicates, restoration, timeline and playhead frames', async 
       provider: 'youtube', source: 'source', selection: null, chapters: [{ start: 0, end: 1, title: 'Chapter' }],
     });
     assert.deepEqual(result, {
-      ok: true, kind: 'timeline-appended', message: 'Added to the active timeline. ClipDock color/markers unavailable.',
+      ok: true, kind: 'timeline-appended', message: 'Added to the end of the timeline. Markers could not be added.',
     });
   });
   {

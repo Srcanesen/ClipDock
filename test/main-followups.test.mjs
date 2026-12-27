@@ -174,19 +174,19 @@ test('completion runs provider-validated preparation and binds the prepared arti
   });
   const result = await service.completeDownload({
     jobId: 'job-1', automation,
-    artifact: {filePath: '/tmp/clipdock/clip.mp4', fileName: 'clip.mp4', warning: 'Subtitles were unavailable; the media download is ready.', subtitle},
+    artifact: {filePath: '/tmp/clipdock/clip.mp4', fileName: 'clip.mp4', warning: 'No subtitles were available. The clip downloaded without them.', subtitle},
     prepare: {jobId: 'job-1', inputPath: '/tmp/clipdock/clip.mp4', allowedRoot: '/tmp/clipdock', profile: 'fast', emit: () => undefined},
     history: {provider: 'youtube', source: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', filePath: '/tmp/clipdock/clip.mp4', assetId: 'dQw4w9WgXcQ', title: 'Title', creator: 'Channel', profile: 'fast', quality: 'best', mediaMode: 'video', selection: null, automation, subtitle: {filePath: '/tmp/clipdock/subtitles/en.srt'}},
   });
   assert.deepEqual(calls.prepare, ['fast']);
-  assert.deepEqual(result, {cardId: 'card-1', fileName: 'prepared.mp4', subtitle, warning: 'Subtitles were unavailable; the media download is ready.'});
+  assert.deepEqual(result, {cardId: 'card-1', fileName: 'prepared.mp4', subtitle, warning: 'No subtitles were available. The clip downloaded without them.'});
   assert.deepEqual(calls.history[0], {provider: 'youtube', source: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', filePath: '/tmp/clipdock/prepared.mp4', assetId: 'dQw4w9WgXcQ', title: 'Title', creator: 'Channel', profile: 'fast', quality: 'best', mediaMode: 'video', selection: null, automation, subtitle: {filePath: '/tmp/clipdock/subtitles/en.srt'}});
   assert.deepEqual(calls.cards, [{path: '/tmp/clipdock/prepared.mp4', automation, historyId: 'history-1'}]);
-  assert.deepEqual(calls.events[0], {jobId: 'job-1', state: 'completed', percent: 100, message: 'Ready for Resolve with a warning.', cardId: 'card-1', fileName: 'prepared.mp4', subtitle, warning: 'Subtitles were unavailable; the media download is ready.'});
+  assert.deepEqual(calls.events[0], {jobId: 'job-1', state: 'completed', percent: 100, message: 'Download complete with a warning.', cardId: 'card-1', fileName: 'prepared.mp4', subtitle, warning: 'No subtitles were available. The clip downloaded without them.'});
 });
 
 test('completion propagates preparation failure for editing without fallback or side effects (Social variant)', async () => {
-  const prepareError = new Error('Media preparation failed: ffmpeg failed.');
+  const prepareError = new Error('Conversion failed: ffmpeg failed.');
   const automation = {provider: 'social', source: 'https://www.instagram.com/reel/x', selection: null, chapters: []};
   const calls = {refresh: 0, history: [], cards: [], events: []};
   const service = createArtifactCompletionService({
@@ -216,7 +216,7 @@ test('completion propagates preparation failure for editing without fallback or 
 
 test('completion propagates preparation cancellation without fallback or side effects (Pexels variant)', async () => {
   const automation = {provider: 'pexels', source: 'https://www.pexels.com/video/1', selection: null, chapters: []};
-  const cancelled = new Error('Media preparation cancelled.');
+  const cancelled = new Error('Conversion stopped.');
   const calls = {refresh: 0, history: [], cards: [], events: []};
   const service = createArtifactCompletionService({
     isSafeMediaFile: () => true,
@@ -258,7 +258,7 @@ test('completion keeps the provider-declared profile and payload when no prepara
   assert.equal(calls.prepare, 0);
   assert.equal(calls.history[0].profile, 'fast');
   assert.equal(calls.history[0].filePath, '/tmp/clipdock/photo.jpg');
-  assert.deepEqual(calls.events[0], {jobId: 'job-4', state: 'completed', percent: 100, message: 'Ready for Resolve.', cardId: 'card-4', fileName: 'photo.jpg', subtitle: undefined, warning: undefined});
+  assert.deepEqual(calls.events[0], {jobId: 'job-4', state: 'completed', percent: 100, message: 'Download complete.', cardId: 'card-4', fileName: 'photo.jpg', subtitle: undefined, warning: undefined});
 });
 
 test('completion orders optional preparation before refresh, history, card, and event side effects', async () => {
@@ -301,7 +301,7 @@ test('completion propagates unsafe prepared output for fast without fallback or 
       prepare: {jobId: 'job-6', inputPath: '/tmp/clipdock/clip.mp4', allowedRoot: '/tmp/clipdock', profile: 'fast', emit: () => undefined},
       history: {provider: 'youtube', source: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', filePath: '/tmp/clipdock/clip.mp4', assetId: 'dQw4w9WgXcQ', title: 'Title', creator: 'Channel', profile: 'fast', quality: 'best', mediaMode: 'video', selection: null, automation},
     }); },
-    (error) => error instanceof Error && error.message === 'Prepared file is no longer available.',
+    (error) => error instanceof Error && error.message === 'The converted file is no longer available.',
   );
   assert.equal(result, undefined);
   assert.deepEqual(calls, {refresh: 0, history: [], cards: [], events: []});

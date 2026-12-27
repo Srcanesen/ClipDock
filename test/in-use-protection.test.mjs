@@ -15,7 +15,7 @@ import { createHarness } from './helpers/renderer-harness.mjs';
 import { mainFixture, download, historyInput } from './helpers/files-main.mjs';
 
 const waitMessage = 'This file is being used by a transfer or conversion. Wait for it to finish.';
-const offline = ' This file was sent to DaVinci Resolve. Deleting it takes the clip offline there.';
+const offline = ' It was sent to Resolve; that clip will go offline there.';
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function fixture(t) {
@@ -270,7 +270,7 @@ test('single History and queue confirmations append the exact offline warning; b
   const h = await historyHarness([rowRecord('sent', { sentToResolve: true }), rowRecord('plain')]);
   const confirms = []; h.window.confirm = text => { confirms.push(text); return false; };
   find(h.elements.get('history-list').children[0], 'Delete').click(); await h.flush();
-  assert.equal(confirms[0], 'Remove sent.mp4 from history? A ClipDock-managed file is deleted only when it is safe and no other record uses it.' + offline);
+  assert.equal(confirms[0], 'Remove “sent.mp4” from History? A file saved by ClipDock is deleted only when it is safe and no other record uses it.' + offline);
   h.test.deleteQueueFile({ queueId: 'finished', status: 'completed', cardId: 'card-sent', fileName: 'sent.mp4', sentToResolve: true }); await h.flush();
   assert.equal(confirms[1], 'Delete “sent.mp4” from your computer? This can\'t be undone. It was sent to Resolve; that clip will go offline there.');
   const all = h.elements.get('history-select-all'); all.checked = true; all.listeners.change();

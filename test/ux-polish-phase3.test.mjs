@@ -141,11 +141,11 @@ function createHarness() {
 test('Finding 3: effective summary hidden while overrides empty, shown when any override exists, reverts on clear', async () => {
   const h = createHarness();
   const summary = h.elements.get('effective-output-summary');
-  // Initially no selection => hidden with Using common defaults
+  // Initially no selection => hidden with Using New clip defaults
   h.p3.renderEffectiveOutputSummary();
   assert.equal(summary.hidden, true, 'hidden when no selected detail');
   assert.equal(summary.getAttribute('aria-hidden'), 'true');
-  assert.match(summary.textContent, /Using common defaults/);
+  assert.match(summary.textContent, /Using New clip defaults/);
   assert.ok(summary.classList.contains('hidden'), 'has hidden class when no selection');
 
   // Select a detail with no overrides => still hidden (duplicate gate)
@@ -154,7 +154,7 @@ test('Finding 3: effective summary hidden while overrides empty, shown when any 
   // Ensure overrides empty: cardStateFor defaults to empty overrides
   h.p3.renderEffectiveOutputSummary();
   assert.equal(summary.hidden, true, 'hidden when overrides empty');
-  assert.match(summary.textContent, /Using common defaults/);
+  assert.match(summary.textContent, /Using New clip defaults/);
 
   // Add an override => should become visible with override count and effective values
   h.p3.commitCardOutput(key, { profile: 'editing', quality: 'best', mediaMode: 'video', audioFormat: 'mp3', intent: 'download', targetBin: 'active', subtitles: false, subtitleLanguage: 'en', selection: null });
@@ -162,7 +162,7 @@ test('Finding 3: effective summary hidden while overrides empty, shown when any 
   assert.equal(summary.hidden, false, 'visible when overrides exist');
   assert.equal(summary.getAttribute('aria-hidden'), 'false');
   assert.ok(!summary.classList.contains('hidden'));
-  assert.match(summary.textContent, /1 item override/);
+  assert.match(summary.textContent, /Changed for this clip/);
   // should contain effective summary (profile label Fast/Edit-ready etc)
   assert.match(summary.textContent, /Edit-ready|Original|Best/);
 
@@ -171,7 +171,7 @@ test('Finding 3: effective summary hidden while overrides empty, shown when any 
   h.p3.commitCardOutput(key, { profile: 'original', quality: 'best', mediaMode: 'video', audioFormat: 'mp3', intent: 'download', targetBin: 'active', subtitles: false, subtitleLanguage: 'en', selection: null });
   h.p3.renderEffectiveOutputSummary();
   assert.equal(summary.hidden, true, 'reverts to hidden after overrides cleared');
-  assert.match(summary.textContent, /Using common defaults/);
+  assert.match(summary.textContent, /Using New clip defaults/);
 
   // Instant swap on override change: set again and check immediately
   h.p3.commitCardOutput(key, { profile: 'fast', quality: 'best', mediaMode: 'video', audioFormat: 'mp3', intent: 'import', targetBin: 'clipdock', subtitles: false, subtitleLanguage: 'en', selection: null });
@@ -190,7 +190,7 @@ test('Finding 3: effective summary instant swap via selection toolbar integratio
   h.p3.commitCardOutput(key, { profile: 'editing', quality: 'best', mediaMode: 'video', audioFormat: 'mp3', intent: 'download', targetBin: 'active', subtitles: false, subtitleLanguage: 'en', selection: null });
   h.p3.renderSelectionToolbar();
   assert.equal(summary.hidden, false);
-  assert.match(summary.textContent, /1 item override/);
+  assert.match(summary.textContent, /Changed for this clip/);
 });
 
 // ---- Finding 7: selection toolbar collapses at zero ----

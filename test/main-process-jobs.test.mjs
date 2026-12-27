@@ -13,11 +13,11 @@ import {mainFixture, download as startMainDownload} from './helpers/files-main.m
 const providers = ['youtube', 'social', 'pinterest', 'pexels'];
 const cancelled = error => {
   assert.ok(error instanceof ProviderJobCancelledError);
-  assert.equal(error.message, 'Download cancelled.');
+  assert.equal(error.message, 'Download stopped.');
   return true;
 };
 const deferred = () => { let resolve; const promise = new Promise(r => {resolve = r;}); return {promise, resolve}; };
-const runner = () => new ProviderJobRunner({cancelledMessage: 'Download cancelled.', disposedMessage: 'Shut down.'});
+const runner = () => new ProviderJobRunner({cancelledMessage: 'Download stopped.', disposedMessage: 'Shut down.'});
 function fixture(t, provider, boundary) {
   const directory = mkdtempSync(join(tmpdir(), 'clipdock-main-jobs-'));
   const root = ManagedRoot.prepare(join(directory, 'managed'));
@@ -71,7 +71,7 @@ function fixture(t, provider, boundary) {
         if (boundary === 'direct') return {filePath: original, fileName: 'original.mp4'};
         context.register(prepared); writeFileSync(prepared, 'prepared');
         await pause(context, 'preparation');
-        if (boundary === 'failure' || boundary === 'preparation-failure') throw new Error('Media preparation failed: fixture failure.');
+        if (boundary === 'failure' || boundary === 'preparation-failure') throw new Error('Conversion failed: fixture failure.');
         context.publish(prepared, () => rmSync(original, {force: true}));
         return {filePath: prepared, fileName: 'prepared.mp4'};
       }).then(value => onReturn('preparation', value)),
@@ -106,7 +106,7 @@ for (const provider of providers) {
     assert.equal(f.handlers.cancel('job'), true);
     await rejected;
     assertUnpublished(f);
-    assert.deepEqual(f.events, [{jobId: 'job', state: 'cancelled', percent: null, message: 'Download cancelled.'}]);
+    assert.deepEqual(f.events, [{jobId: 'job', state: 'cancelled', percent: null, message: 'Download stopped.'}]);
   });
 }
 
@@ -129,12 +129,12 @@ for (const provider of providers) {
     assert.equal(f.handlers.cancel('job'), false, 'only one cancellation is admitted');
     await rejected;
     assertUnpublished(f);
-    assert.deepEqual(f.events, [{jobId: 'job', state: 'cancelled', percent: null, message: 'Download cancelled.'}]);
+    assert.deepEqual(f.events, [{jobId: 'job', state: 'cancelled', percent: null, message: 'Download stopped.'}]);
   });
 
   test(`${provider}: preparation failure keeps the original in History and removes partial output and subtitles`, async t => {
     const f = fixture(t, provider, 'failure');
-    await assert.rejects(f.start(), {message: 'Media preparation failed: fixture failure. The original download was kept in History.'});
+    await assert.rejects(f.start(), {message: 'Conversion failed: fixture failure. The original download was kept in History.'});
     assert.deepEqual(f.files(), [join(provider, 'original.mp4')]);
     assert.deepEqual(f.ledger.protectedPaths(), []);
     const records = f.history.list();
@@ -154,7 +154,7 @@ for (const provider of providers) {
       await Promise.all([f.handlers.shutdown(), f.handlers.shutdown()]);
       await rejected;
       assertUnpublished(f);
-      await assert.rejects(f.start(), {message: 'Download services are shutting down.'});
+      await assert.rejects(f.start(), {message: 'ClipDock is closing.'});
       assertUnpublished(f);
     });
   }
@@ -180,7 +180,7 @@ for (const provider of providers) {
       const completed = f.events.filter(event => event.state === 'completed');
       assert.equal(completed.length, 1);
       assert.equal(completed[0].cardId, result.cardId);
-      assert.equal(completed[0].message, 'Ready for Resolve.');
+      assert.equal(completed[0].message, 'Download complete.');
       if (provider === 'youtube') {
         assert.equal(f.ledger.resolve(result.subtitle.cardId)?.path, f.subtitle);
         assert.equal(f.ledger.resolve(result.cardId)?.subtitlePath, f.subtitle);
@@ -262,7 +262,7 @@ for (const provider of providers) {
       const f = fixture(t, provider, outcome === 'cancel' ? 'completion' : 'preparation-failure');
       const saved = join(f.directory, 'saved-original.mp4');
       const pending = f.start(outcome === 'cancel' ? 'original' : 'fast');
-      const rejection = assert.rejects(pending, outcome === 'cancel' ? cancelled : {message: 'Media preparation failed: fixture failure.'});
+      const rejection = assert.rejects(pending, outcome === 'cancel' ? cancelled : {message: 'Conversion failed: fixture failure.'});
       await f.entered.promise;
       renameSync(f.original, saved);
       mkdirSync(f.original);

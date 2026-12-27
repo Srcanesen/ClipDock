@@ -1,4 +1,5 @@
 import { formatTimecode, isStock, normalizeSourceOutput, resolvePexelsRendition, renditionHeight, resolveSourceSelection, transitionSourceSelection, type OutputDefaults } from './output-model';
+import { DOWNLOADING_MESSAGE, DOWNLOAD_COMPLETE_MESSAGE, WAITING_MESSAGE, MISSING_FILE_MESSAGE, HISTORY_FILE_DELETED_MESSAGE, deleteResultMeansFileMissing } from '../messages';
 
 export type TargetBin = 'active' | 'clipdock';
 export type TimelinePlacement = 'end' | 'playhead';
@@ -73,8 +74,8 @@ export function resultKeyFor(providerValue: Provider, id: string, kind: PexelsKi
 export function selectionRowLabel(selection: YoutubeSelection | null | undefined): string {
   if (!selection) return '';
   const range = `${formatTimecode(selection.start)}–${formatTimecode(selection.end)}`;
-  if (selection.label === 'Custom range') return `Trim ${range}`;
-  if (/subtitle/i.test(selection.label)) return `${selection.label} · ${range}`;
+  if (selection.label === 'Custom range' || selection.label === 'Custom trim' || selection.label === 'Range') return `Trim ${range}`;
+  if (/subtitle/i.test(selection.label)) return `${selection.label.replace(/\bcue(s?)\b/gi, (_, plural) => `line${plural}`)} · ${range}`;
   return `Chapter: ${selection.label} · ${range}`;
 }
 
@@ -175,27 +176,27 @@ export class DownloadQueue {
       if (result.status === 'invalid') throw new Error(result.message);
       for (const selection of result.selections) {
         const options: DownloadOptions = { mediaMode: settings.mediaMode, audioFormat: settings.audioFormat, subtitles: settings.subtitles, subtitleLanguage: settings.subtitleLanguage, selection };
-        const item: QueueItem = { queueId: this.adapter.newId(), jobId: this.adapter.newId(), provider: 'youtube', url: metadata.id ? `https://www.youtube.com/watch?v=${metadata.id}` : source, videoId: metadata.id, title: metadata.title, channel: metadata.channel, thumbnailDataUrl: metadata.thumbnailUrl ?? thumbnailDataUrl, quality: settings.quality as YoutubeQuality, profile: settings.mediaMode === 'audio' ? 'original' : settings.profile, options, targetBin: settings.targetBin, placement: placementForIntent(settings.intent), intent: settings.intent, status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: 'Queued.' };
+        const item: QueueItem = { queueId: this.adapter.newId(), jobId: this.adapter.newId(), provider: 'youtube', url: metadata.id ? `https://www.youtube.com/watch?v=${metadata.id}` : source, videoId: metadata.id, title: metadata.title, channel: metadata.channel, thumbnailDataUrl: metadata.thumbnailUrl ?? thumbnailDataUrl, quality: settings.quality as YoutubeQuality, profile: settings.mediaMode === 'audio' ? 'original' : settings.profile, options, targetBin: settings.targetBin, placement: placementForIntent(settings.intent), intent: settings.intent, status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: WAITING_MESSAGE };
         insert(item);
       }
       return;
     }
     if (provider === 'social' && 'platform' in metadata) {
-      const item: QueueItem = { queueId: this.adapter.newId(), jobId: this.adapter.newId(), provider: 'social', platform: metadata.platform, url: metadata.source, videoId: metadata.id, title: metadata.title, channel: metadata.channel, thumbnailDataUrl: metadata.thumbnailDataUrl ?? thumbnailDataUrl, quality: settings.quality as YoutubeQuality, profile: settings.profile, options: { mediaMode: 'video', audioFormat: 'm4a', subtitles: false, subtitleLanguage: 'en' }, targetBin: settings.targetBin, placement: placementForIntent(settings.intent), intent: settings.intent, status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: 'Queued.' };
+      const item: QueueItem = { queueId: this.adapter.newId(), jobId: this.adapter.newId(), provider: 'social', platform: metadata.platform, url: metadata.source, videoId: metadata.id, title: metadata.title, channel: metadata.channel, thumbnailDataUrl: metadata.thumbnailDataUrl ?? thumbnailDataUrl, quality: settings.quality as YoutubeQuality, profile: settings.profile, options: { mediaMode: 'video', audioFormat: 'm4a', subtitles: false, subtitleLanguage: 'en' }, targetBin: settings.targetBin, placement: placementForIntent(settings.intent), intent: settings.intent, status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: WAITING_MESSAGE };
       insert(item); return;
     }
     if (isStock(provider) && 'files' in metadata) {
       const file = resolvePexelsRendition(metadata.kind, metadata.files, settings.quality);
-      if (!file) throw new Error(`${provider === 'pixabay' ? 'Pixabay' : 'Pexels'} returned no supported source rendition.`);
+      if (!file) throw new Error(`${provider === 'pixabay' ? 'Pixabay' : 'Pexels'} returned no downloadable file for this clip.`);
       const height = renditionHeight(file);
-      const item: QueueItem = { queueId: this.adapter.newId(), jobId: this.adapter.newId(), provider, pexelsAsset: metadata, pexelsFileId: file.id, url: metadata.sourceUrl, videoId: String(metadata.id), title: metadata.title, channel: metadata.creator, thumbnailDataUrl: metadata.thumbnailUrl ?? thumbnailDataUrl, quality: (metadata.kind === 'photo' ? 'original' : height ? `${height}p` : 'best') as QueueItem['quality'], profile: metadata.kind === 'photo' ? 'original' : settings.profile, options: { mediaMode: 'video', audioFormat: 'm4a', subtitles: false, subtitleLanguage: 'en' }, targetBin: settings.targetBin, placement: placementForIntent(settings.intent), intent: settings.intent, status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: 'Queued.' };
+      const item: QueueItem = { queueId: this.adapter.newId(), jobId: this.adapter.newId(), provider, pexelsAsset: metadata, pexelsFileId: file.id, url: metadata.sourceUrl, videoId: String(metadata.id), title: metadata.title, channel: metadata.creator, thumbnailDataUrl: metadata.thumbnailUrl ?? thumbnailDataUrl, quality: (metadata.kind === 'photo' ? 'original' : height ? `${height}p` : 'best') as QueueItem['quality'], profile: metadata.kind === 'photo' ? 'original' : settings.profile, options: { mediaMode: 'video', audioFormat: 'm4a', subtitles: false, subtitleLanguage: 'en' }, targetBin: settings.targetBin, placement: placementForIntent(settings.intent), intent: settings.intent, status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: WAITING_MESSAGE };
       insert(item); return;
     }
     if (provider === 'pinterest' && 'items' in metadata) {
-      if (!metadata.items.length) throw new Error('Pinterest returned no downloadable Pin items.');
+      if (!metadata.items.length) throw new Error('This Pin has no downloadable clips.');
       const intent = metadata.items.length > 1 ? 'download' : settings.intent;
       for (const pinterestItem of metadata.items) {
-        const item: QueueItem = { queueId: this.adapter.newId(), jobId: this.adapter.newId(), provider: 'pinterest', pinterestItem, pinterestItemIndex: pinterestItem.index, url: metadata.source, videoId: `${metadata.pinId}:${pinterestItem.index}`, title: pinterestItem.title, channel: pinterestItem.creator ?? metadata.creator, thumbnailDataUrl: thumbnailDataUrl ?? metadata.thumbnailUrl, quality: 'original', profile: pinterestItem.kind === 'image' ? 'original' : settings.profile, options: { mediaMode: 'video', audioFormat: 'm4a', subtitles: false, subtitleLanguage: 'en' }, targetBin: settings.targetBin, placement: placementForIntent(intent), intent, status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: 'Queued.' };
+        const item: QueueItem = { queueId: this.adapter.newId(), jobId: this.adapter.newId(), provider: 'pinterest', pinterestItem, pinterestItemIndex: pinterestItem.index, url: metadata.source, videoId: `${metadata.pinId}:${pinterestItem.index}`, title: pinterestItem.title, channel: pinterestItem.creator ?? metadata.creator, thumbnailDataUrl: thumbnailDataUrl ?? metadata.thumbnailUrl, quality: 'original', profile: pinterestItem.kind === 'image' ? 'original' : settings.profile, options: { mediaMode: 'video', audioFormat: 'm4a', subtitles: false, subtitleLanguage: 'en' }, targetBin: settings.targetBin, placement: placementForIntent(intent), intent, status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: WAITING_MESSAGE };
         insert(item);
       }
       return;
@@ -225,12 +226,12 @@ export class DownloadQueue {
     if (!again) {
       // Retry replaces the failed row in place; the new jobId fences off every
       // write from the attempt it replaces.
-      Object.assign(item, { jobId: this.adapter.newId(), status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: 'Queued.', cardId: undefined, fileName: undefined, fileDeleted: undefined, fileMissing: undefined, finishedOrder: undefined, sentToResolve: undefined, subtitle: undefined, warning: undefined, deliveredQuality: undefined, transferError: undefined, actionError: undefined, stopping: false, deleting: false, handingOff: false });
+      Object.assign(item, { jobId: this.adapter.newId(), status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: WAITING_MESSAGE, cardId: undefined, fileName: undefined, fileDeleted: undefined, fileMissing: undefined, finishedOrder: undefined, sentToResolve: undefined, subtitle: undefined, warning: undefined, deliveredQuality: undefined, transferError: undefined, actionError: undefined, stopping: false, deleting: false, handingOff: false });
       if (this.active === item.queueId) this.active = null;
       this.changed(); this.pump();
       return { added: 1 };
     }
-    const repeated: QueueItem = { ...item, queueId: this.adapter.newId(), jobId: this.adapter.newId(), status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: 'Queued.', cardId: undefined, fileName: undefined, fileDeleted: undefined, fileMissing: undefined, finishedOrder: undefined, sentToResolve: undefined, subtitle: undefined, warning: undefined, deliveredQuality: undefined, transferError: undefined, actionError: undefined, stopping: false, deleting: false, handingOff: false };
+    const repeated: QueueItem = { ...item, queueId: this.adapter.newId(), jobId: this.adapter.newId(), status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: WAITING_MESSAGE, cardId: undefined, fileName: undefined, fileDeleted: undefined, fileMissing: undefined, finishedOrder: undefined, sentToResolve: undefined, subtitle: undefined, warning: undefined, deliveredQuality: undefined, transferError: undefined, actionError: undefined, stopping: false, deleting: false, handingOff: false };
     this.queue.push(repeated); this.sessionItems.push(repeated);
     this.changed(); this.pump();
     return { added: 1 };
@@ -243,7 +244,7 @@ export class DownloadQueue {
     // A Stop failure describes the running download only; once it has settled the outcome stands.
     const running = (): boolean => item.jobId === jobId && ['downloading', 'preparing'].includes(item.status);
     try {
-      if (!await this.adapter.cancel(item) && running()) item.actionError = item.message = 'Could not stop this download. Try again.';
+      if (!await this.adapter.cancel(item) && running()) item.actionError = item.message = "Couldn't stop the download. Try again.";
     } catch (error) { if (running()) item.actionError = item.message = (error as Error).message; }
     finally { if (item.jobId === jobId) item.stopping = false; this.changed(); }
   }
@@ -277,15 +278,15 @@ export class DownloadQueue {
     try {
       const result = await this.adapter.deleteFile(item.cardId);
       if (result?.deleted === true) {
-        item.message = result.message || 'File deleted.';
+        item.message = result.message || HISTORY_FILE_DELETED_MESSAGE;
         item.actionError = undefined;
         this.remove(id);
-      } else if (result && /no longer available|missing from disk|media changed or was replaced/i.test(result.message)) {
+      } else if (result && deleteResultMeansFileMissing(result.message)) {
         item.fileMissing = true;
-        item.message = 'This file is missing from disk. Remove from list, or download it again.';
+        item.message = MISSING_FILE_MESSAGE;
         item.actionError = undefined;
       } else {
-        item.message = result?.message || 'File was not deleted safely. It remains in the queue.';
+        item.message = result?.message || "File wasn't deleted safely. It is still in Downloads.";
         item.actionError = item.message;
       }
     } catch (error) { item.actionError = item.message = (error as Error).message; }
@@ -333,7 +334,7 @@ export class DownloadQueue {
     if (this.active) return;
     const item = this.queue.find((item) => item.status === 'queued');
     if (!item) return;
-    this.active = item.queueId; item.status = 'downloading'; item.message = 'Downloading…';
+    this.active = item.queueId; item.status = 'downloading'; item.message = DOWNLOADING_MESSAGE;
     this.changed({ item });
     void this.run(item);
   }
@@ -344,10 +345,10 @@ export class DownloadQueue {
       const result = await this.adapter.download(item);
       if (!current() || item.status === 'cancelled') return;
       Object.assign(item, { cardId: result.cardId, fileName: result.fileName, subtitle: result.subtitle, warning: result.warning, deliveredQuality: result.quality, percent: 100 });
-      if (item.intent === 'download') { item.status = 'completed'; item.message = 'Download complete.'; this.markFinished(item); }
+      if (item.intent === 'download') { item.status = 'completed'; item.message = DOWNLOAD_COMPLETE_MESSAGE; this.markFinished(item); }
       else {
         item.status = 'transferring'; item.speedBytesPerSecond = null; item.etaSeconds = null;
-        item.message = item.intent === 'import' ? 'Adding to Media Pool…' : item.intent === 'playhead' ? 'Adding at playhead…' : 'Adding to timeline end…';
+        item.message = item.intent === 'import' ? 'Adding to Media Pool…' : item.intent === 'playhead' ? 'Adding at playhead…' : 'Adding to the end of the timeline…';
         this.changed({ item });
         this.active = null; this.pump();
         await this.handoff(item, item.intent, true);

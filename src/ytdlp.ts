@@ -12,6 +12,7 @@ import { VIDEO_EXTENSIONS } from './media-extensions';
 import { AnchoredDir, SafeFsError, appendOwned, captureFile, openExclusive, verifyFile, writeExclusive, writeOwned, type OwnedFile } from './safe-fs';
 import { randomUUID } from 'node:crypto';
 import { validateSocialUrl, validateYoutubeUrl, type SocialPlatform, type ValidSocialUrl, type ValidYoutubeUrl } from './ytdlp-url';
+import { CONVERTING_MESSAGE, UNSPELLABLE_PATH_MESSAGE, YOUTUBE_PRIVATE_MESSAGE, YOUTUBE_REMOVED_MESSAGE, YOUTUBE_SIZE_LIMIT_MESSAGE, DOWNLOAD_DISK_FULL_MESSAGE, DOWNLOAD_WRITE_BLOCKED_MESSAGE, YOUTUBE_QUALITY_UNAVAILABLE_MESSAGE, DOWNLOADED_FILE_UNSAFE_MESSAGE, DOWNLOADED_FILE_SIZE_MESSAGE, DOWNLOAD_CHECK_TIMEOUT_MESSAGE, TRIMMED_CLIP_MISMATCH_MESSAGE, DOWNLOAD_FAILED_MESSAGE, YOUTUBE_SEARCH_FAILED_MESSAGE, SEARCH_RESULTS_TOO_LARGE_MESSAGE, YOUTUBE_METADATA_FAILED_MESSAGE, YOUTUBE_METADATA_FORMAT_MESSAGE, YOUTUBE_METADATA_MISMATCH_MESSAGE, SOCIAL_LIVE_MESSAGE, SOCIAL_PROCESSING_MESSAGE, SOCIAL_PRIVATE_MESSAGE, SOCIAL_IMAGE_ONLY_MESSAGE, SOCIAL_PUBLIC_ONLY_MESSAGE, SOCIAL_LOAD_FAILED_MESSAGE, isYoutubeSearchErrorMessage, isYoutubeMetadataErrorMessage, isSocialMetadataErrorMessage, isKnownYoutubeDownloadMessage } from './messages';
 
 export type Quality = 'best' | `${number}p`;
 export type MediaMode = 'video' | 'audio';
@@ -72,12 +73,6 @@ const SEARCH_CACHE_TTL = 5 * 60 * 1000;
 const SEARCH_CACHE_MAX = 10;
 const THUMBNAIL_HOSTS = new Set(['i.ytimg.com', 'img.youtube.com']);
 const THUMBNAIL_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const SOCIAL_ERRORS = new Set([
-  'Live streams are not supported. Use a public video post.',
-  'This video is still processing after the live stream. Try again later.',
-  'This video is private or requires login. Only public videos are supported.',
-  'This post does not contain a supported video. Image-only posts are not supported.',
-]);
 
 export function discoverYtdlp(env = process.env, platform = process.platform, pathEntries = (env.PATH ?? '').split(platform === 'win32' ? ';' : ':')): string | null {
   const windows = platform === 'win32';
@@ -249,10 +244,10 @@ function socialHasVideo(raw: Record<string, unknown>): boolean {
 function socialVideoEntry(raw: Record<string, unknown>): Record<string, unknown> {
   const entries = socialEntries(raw);
   for (const entry of entries) if (!socialAvailability(entry) && socialHasVideo(entry)) return entry;
-  if (entries.some((entry) => socialAvailability(entry) === 'live')) throw new Error('Live streams are not supported. Use a public video post.');
-  if (entries.some((entry) => socialAvailability(entry) === 'processing')) throw new Error('This video is still processing after the live stream. Try again later.');
-  if (entries.some((entry) => socialAvailability(entry) === 'private')) throw new Error('This video is private or requires login. Only public videos are supported.');
-  throw new Error('This post does not contain a supported video. Image-only posts are not supported.');
+  if (entries.some((entry) => socialAvailability(entry) === 'live')) throw new Error(SOCIAL_LIVE_MESSAGE);
+  if (entries.some((entry) => socialAvailability(entry) === 'processing')) throw new Error(SOCIAL_PROCESSING_MESSAGE);
+  if (entries.some((entry) => socialAvailability(entry) === 'private')) throw new Error(SOCIAL_PRIVATE_MESSAGE);
+  throw new Error(SOCIAL_IMAGE_ONLY_MESSAGE);
 }
 function narrowSocialMetadata(raw: Record<string, unknown>, entry: Record<string, unknown>, valid: ValidSocialUrl, thumbnailDataUrl: string | null): SocialMetadata {
   const formats = Array.isArray(entry.formats) ? entry.formats : [];
@@ -272,7 +267,7 @@ function socialThumbnailHost(platform: SocialPlatform, host: string): boolean {
 // On Windows, `%%` spells `%` outside yt-dlp templates (which already double it),
 // and single quotes suspend expansion, so a quoted `$` or `%` cannot be spelled.
 const LITERAL_DOLLAR = 'CLIPDOCK_LITERAL_DOLLAR';
-const UNSPELLABLE_PATH = 'The download folder path cannot combine an apostrophe with $ or %. Choose another download folder.';
+const UNSPELLABLE_PATH = UNSPELLABLE_PATH_MESSAGE;
 export function literalPath(path: string, platform: NodeJS.Platform, template = false): string {
   if (platform === 'win32' && path.includes('\'') && /[$%]/.test(path)) throw new Error(UNSPELLABLE_PATH);
   const literal = path.replace(/\$/g, `\${${LITERAL_DOLLAR}}`);
@@ -292,16 +287,6 @@ function sanitized(value: string): string {
   return value.replace(/https?:\/\/\S+/gi, '[url]').replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x7e]/g, '?').trim();
 }
 
-const DOWNLOAD_FAILURE_MESSAGES = new Set([
-  'This video is private or requires login. Only public videos are supported.',
-  'This video was removed or is no longer available.',
-  'This video exceeds ClipDock’s 2 GB download limit.',
-  'There is not enough disk space to finish the download.',
-  'Could not write the downloaded media. Check the download folder permissions and try again.',
-  UNSPELLABLE_PATH,
-  'The requested format is not available. Choose another quality or media mode.',
-  'Download failed.',
-]);
 function youtubeMediaRefusal(result: {code: number | null; stderr: string}, selection: RangeSelection): boolean {
   if (result.code === 0) return false;
   if (selection) return /^\s*ERROR:\s*ffmpeg exited with code 8\s*$/im.test(result.stderr);
@@ -318,13 +303,13 @@ export function downloadFailureMessage(detail: unknown): string {
     .replace(/(?:[a-z]:)?[\\/][^\s'"]+/gi, '[path]').toLowerCase();
   // Size skips and OS write diagnostics can also be emitted without ERROR.
   const diagnostic = errors.length ? text : raw.toLowerCase();
-  if (/enospc|no space left|not enough (?:free )?(?:disk )?space|disk (?:is )?full/.test(diagnostic)) return 'There is not enough disk space to finish the download.';
-  if (/unable to (?:write|open for writing)|cannot write|could not write|write (?:failed|error)|read-only file system|permission denied/.test(diagnostic)) return 'Could not write the downloaded media. Check the download folder permissions and try again.';
-  if (/max[- ]filesize|larger than.*(?:max|2\s*(?:gb|gib))|exceeds.*2\s*(?:gb|gib)|file size.*2\s*(?:gb|gib)/.test(diagnostic)) return 'This video exceeds ClipDock’s 2 GB download limit.';
-  if (/requested formats? (?:is |are )?(?:not available|unavailable)|no video formats found/.test(text)) return 'The requested format is not available. Choose another quality or media mode.';
-  if (/\bprivate\b|login|log in|sign in|authentication|authenticate|cookies?/.test(text)) return 'This video is private or requires login. Only public videos are supported.';
-  if (/removed|deleted|no longer available|video unavailable|not available|copyright/.test(text)) return 'This video was removed or is no longer available.';
-  return 'Download failed.';
+  if (/enospc|no space left|not enough (?:free )?(?:disk )?space|disk (?:is )?full/.test(diagnostic)) return DOWNLOAD_DISK_FULL_MESSAGE;
+  if (/unable to (?:write|open for writing)|cannot write|could not write|write (?:failed|error)|read-only file system|permission denied/.test(diagnostic)) return DOWNLOAD_WRITE_BLOCKED_MESSAGE;
+  if (/max[- ]filesize|larger than.*(?:max|2\s*(?:gb|gib))|exceeds.*2\s*(?:gb|gib)|file size.*2\s*(?:gb|gib)/.test(diagnostic)) return YOUTUBE_SIZE_LIMIT_MESSAGE;
+  if (/requested formats? (?:is |are )?(?:not available|unavailable)|no video formats found/.test(text)) return YOUTUBE_QUALITY_UNAVAILABLE_MESSAGE;
+  if (/\bprivate\b|login|log in|sign in|authentication|authenticate|cookies?/.test(text)) return YOUTUBE_PRIVATE_MESSAGE;
+  if (/removed|deleted|no longer available|video unavailable|not available|copyright/.test(text)) return YOUTUBE_REMOVED_MESSAGE;
+  return DOWNLOAD_FAILED_MESSAGE;
 }
 
 // yt-dlp matches --sub-langs whole, so `en` misses `en-US`. Pick one available tag:
@@ -346,7 +331,7 @@ function srtTime(seconds: number): string {
 }
 
 export class YtdlpWorker {
-  private readonly jobs = new ProviderJobRunner({cancelledMessage: 'Download cancelled.', disposedMessage: 'yt-dlp worker is shut down.'});
+  private readonly jobs = new ProviderJobRunner({cancelledMessage: 'Download stopped.', disposedMessage: 'yt-dlp worker is shut down.'});
   private current: (JobDetails & {context: ProviderJobContext}) | null = null;
   private readonly activeJobs = new Map<string, JobDetails>();
   private readonly metadataTimeoutMs: number;
@@ -435,7 +420,7 @@ export class YtdlpWorker {
       appendOwned(this.logFile, line, MAX_LOG);
     } catch { /* diagnostics must never prevent reporting or cleanup */ }
   }
-  private async runJob<T>(details: JobDetails, body: (context: ProviderJobContext) => Promise<T>, cancelledMessage = 'Download cancelled.', mapError?: (error: Error) => Error): Promise<T> {
+  private async runJob<T>(details: JobDetails, body: (context: ProviderJobContext) => Promise<T>, cancelledMessage = 'Download stopped.', mapError?: (error: Error) => Error): Promise<T> {
     const jobId = details.jobId ?? randomUUID();
     return this.session.run(this.jobs, jobId, details.jobDir, body, {cancelledMessage, mapError, notifyFailure: details.kind === 'download', busyMessage: 'Another ClipDock URL job is already active.', invalidMessage: details.kind === 'metadata' ? 'Invalid social download request.' : 'Invalid download request.', prerequisites: () => {
         if (!details.sharedMetadata && this.current) throw new ProviderJobRejectedError('busy', 'Another ClipDock URL job is already active.');
@@ -477,7 +462,7 @@ export class YtdlpWorker {
     });
     return context.wait(bounded).then(result => {
       if (result.timedOut) throw new Error('yt-dlp request timed out.');
-      if (result.sizeExceeded) throw new Error('This video exceeds ClipDock’s 2 GB download limit.');
+      if (result.sizeExceeded) throw new Error(YOUTUBE_SIZE_LIMIT_MESSAGE);
       return result;
     });
   }
@@ -511,7 +496,7 @@ export class YtdlpWorker {
     // Horizontal keeps those known non-Shorts; unknown hints stay excluded.
     const filtered = (items: YoutubeSearchItem[]) => items.filter(item => matchesYoutubeOrientation(item, orientation));
     const query = validateYoutubeSearch(input);
-    if (!query) throw new Error('Enter 2–100 characters to search YouTube.');
+    if (!query) throw new Error('Enter 2 to 100 characters to search YouTube.');
     if (typeof page !== 'number' || !Number.isInteger(page) || page < 1 || page > 3) throw new Error('Invalid search request.');
     const mode = orientation === 'vertical' ? 'shorts' : 'videos';
     const key = JSON.stringify([query.toLocaleLowerCase('en-US'), mode]);
@@ -545,21 +530,21 @@ export class YtdlpWorker {
           }
         });
         context.check();
-        if (result.stdoutTruncated) { this.log('search results exceeded stdout limit'); throw new Error('Search results were too large.'); }
+        if (result.stdoutTruncated) { this.log('search results exceeded stdout limit'); throw new Error(SEARCH_RESULTS_TOO_LARGE_MESSAGE); }
         if (result.code !== 0) {
           if (skipWebpage && !firstPagePublished && searchExtractionFailure(result.stderr)) continue;
-          this.log(`search failed code=${result.code}`); throw new Error('Could not search YouTube.');
+          this.log(`search failed code=${result.code}`); throw new Error(YOUTUBE_SEARCH_FAILED_MESSAGE);
         }
-        if (invalid) { this.log('search returned invalid JSON'); throw new Error('Could not search YouTube.'); }
+        if (invalid) { this.log('search returned invalid JSON'); throw new Error(YOUTUBE_SEARCH_FAILED_MESSAGE); }
         collected = results;
         return this.searchPage(query, page, filtered(results));
       }
-      throw new Error('Could not search YouTube.');
-    }, 'Could not search YouTube.', error => {
+      throw new Error(YOUTUBE_SEARCH_FAILED_MESSAGE);
+    }, YOUTUBE_SEARCH_FAILED_MESSAGE, error => {
       const message = (error as Error).message;
-      if (['Could not search YouTube.', 'Search results were too large.'].includes(message)) return error;
+      if (isYoutubeSearchErrorMessage(message)) return error;
       this.log('search error');
-      return new Error('Could not search YouTube.');
+      return new Error(YOUTUBE_SEARCH_FAILED_MESSAGE);
     });
     this.searchCache.set(key, {query, createdAt: this.now(), results: collected});
     return response;
@@ -574,13 +559,13 @@ export class YtdlpWorker {
     finally { this.prefetchPending = false; }
   }
   async metadata(input: unknown, context?: {jobId: string; emit: (event: DownloadEvent) => void}): Promise<NarrowMetadata> {
-    const valid = validateYoutubeUrl(input); if (!valid) throw new Error('Enter a valid single YouTube video URL.');
+    const valid = validateYoutubeUrl(input); if (!valid) throw new Error('Enter one valid YouTube video link.');
     if (this.disposed) throw new ProviderJobRejectedError('disposed', 'yt-dlp worker is shut down.');
     const sharedMetadata = !this.metadataStore.youtube.has(valid.videoId) && this.metadataStore.pending.has(valid.videoId);
     return this.runJob({jobDir: '', kind: 'metadata', sharedMetadata, jobId: context?.jobId, emit: context?.emit}, async job => {
       const cached = this.metadataStore.youtube.get(valid.videoId); if (cached) return structuredClone(cached);
       return this.extractMetadata(valid, job.signal);
-    }, context ? 'Download cancelled.' : 'Could not load video metadata.');
+    }, context ? 'Download stopped.' : YOUTUBE_METADATA_FAILED_MESSAGE);
   }
   private extractMetadata(valid: ValidYoutubeUrl, signal: AbortSignal): Promise<NarrowMetadata> {
     return this.subscribeMetadata(this.metadataStore.pending, valid.videoId, signal, worker => worker.loadMetadata(valid.url).then(value => {
@@ -610,15 +595,15 @@ export class YtdlpWorker {
     return structuredClone(await shared.subscribe(signal));
   }
   private async loadMetadata(input: unknown, context?: {jobId: string; emit: (event: DownloadEvent) => void}): Promise<NarrowMetadata> {
-    const valid = validateYoutubeUrl(input); if (!valid) throw new Error('Enter a valid single YouTube video URL.');
+    const valid = validateYoutubeUrl(input); if (!valid) throw new Error('Enter one valid YouTube video link.');
     const jobDir = join(this.sessionDir, `metadata-${randomUUID()}`);
     return await this.runJob({jobDir, kind: 'metadata', jobId: context?.jobId, emit: context?.emit}, async job => {
       const pending = this.begin([...BASE, '--dump-single-json', valid.url], { jobDir, kind: 'metadata', jobId: context?.jobId, emit: context?.emit });
       const result = await pending;
       job.check();
-      if (result.code !== 0) { this.log(`metadata failed code=${result.code}: ${result.stderr || 'no stderr'}`); throw new Error('Could not load video metadata.'); }
-      let raw: Record<string, unknown>; try { raw = JSON.parse(result.stdout.trim()) as Record<string, unknown>; } catch { this.log('metadata returned invalid JSON'); throw new Error('yt-dlp returned invalid metadata.'); }
-      if (safeText(raw.id, 64) !== valid.videoId) { this.log('metadata video ID mismatch'); throw new Error('Metadata did not match the requested video.'); }
+      if (result.code !== 0) { this.log(`metadata failed code=${result.code}: ${result.stderr || 'no stderr'}`); throw new Error(YOUTUBE_METADATA_FAILED_MESSAGE); }
+      let raw: Record<string, unknown>; try { raw = JSON.parse(result.stdout.trim()) as Record<string, unknown>; } catch { this.log('metadata returned invalid JSON'); throw new Error(YOUTUBE_METADATA_FORMAT_MESSAGE); }
+      if (safeText(raw.id, 64) !== valid.videoId) { this.log('metadata video ID mismatch'); throw new Error(YOUTUBE_METADATA_MISMATCH_MESSAGE); }
       // yt-dlp's load-info entry point otherwise retries webpage_url internally.
       // ClipDock owns the single URL retry, including cancellation and cleanup.
       const reusable = {...raw}; delete reusable.webpage_url;
@@ -626,21 +611,21 @@ export class YtdlpWorker {
       const thumbnail = youtubeThumbnail(raw, valid.videoId);
       job.check();
       return narrowMetadata(raw, thumbnail);
-    }, context ? 'Download cancelled.' : 'Could not load video metadata.', error => {
+    }, context ? 'Download stopped.' : YOUTUBE_METADATA_FAILED_MESSAGE, error => {
       const message = (error as Error).message;
-      if (['Could not load video metadata.', 'yt-dlp returned invalid metadata.', 'Metadata did not match the requested video.'].includes(message)) return error;
+      if (isYoutubeMetadataErrorMessage(message)) return error;
       this.log(`metadata error: ${message}`);
-      return new Error('Could not load video metadata.');
+      return new Error(YOUTUBE_METADATA_FAILED_MESSAGE);
     });
   }
   async metadataSocial(input: unknown, context?: { jobId: string; emit: (event: DownloadEvent) => void }): Promise<SocialMetadata> {
-    const valid = validateSocialUrl(input); if (!valid) throw new Error('Enter a valid public Instagram, X, or Facebook video URL.');
+    const valid = validateSocialUrl(input); if (!valid) throw new Error('Enter a valid public Instagram, X, or Facebook video link.');
     if (this.disposed) throw new ProviderJobRejectedError('disposed', 'yt-dlp worker is shut down.');
     const sharedMetadata = !this.metadataStore.social.has(valid.url) && this.metadataStore.socialPending.has(valid.url);
     return this.runJob({jobDir: '', kind: 'metadata', sharedMetadata, jobId: context?.jobId, emit: context?.emit, cancelledLog: context ? 'social metadata cancelled' : undefined}, async job => {
       const cached = this.metadataStore.social.get(valid.url); if (cached) return structuredClone(cached.metadata);
       return this.subscribeMetadata(this.metadataStore.socialPending, valid.url, job.signal, worker => worker.loadSocialMetadata(valid.url));
-    }, context ? 'Download cancelled.' : 'Could not load public social video metadata.');
+    }, context ? 'Download stopped.' : SOCIAL_LOAD_FAILED_MESSAGE);
   }
   // Thumbnail I/O is requested separately after the renderer has painted metadata.
   async thumbnailSocial(input: unknown): Promise<string | null> {
@@ -658,22 +643,22 @@ export class YtdlpWorker {
       if (result.code !== 0) {
         this.log(`social metadata failed code=${result.code}: ${result.stderr || 'no stderr'}`);
         const detail = withoutExtractorPrefix(result.stderr).toLowerCase();
-        if (/\blive\b|upcoming/.test(detail)) throw new Error('Live streams are not supported. Use a public video post.');
-        if (/private|login|log in|sign in|authentication|authenticate/.test(detail)) throw new Error('This video is private or requires login. Only public videos are supported.');
-        throw new Error('Could not load public social video metadata. Only permitted public video posts are supported.');
+        if (/\blive\b|upcoming/.test(detail)) throw new Error(SOCIAL_LIVE_MESSAGE);
+        if (/private|login|log in|sign in|authentication|authenticate/.test(detail)) throw new Error(SOCIAL_PRIVATE_MESSAGE);
+        throw new Error(SOCIAL_PUBLIC_ONLY_MESSAGE);
       }
-      let raw: Record<string, unknown>; try { raw = JSON.parse(result.stdout.trim()) as Record<string, unknown>; } catch { this.log('social metadata returned invalid JSON'); throw new Error('Could not load public social video metadata.'); }
+      let raw: Record<string, unknown>; try { raw = JSON.parse(result.stdout.trim()) as Record<string, unknown>; } catch { this.log('social metadata returned invalid JSON'); throw new Error(SOCIAL_LOAD_FAILED_MESSAGE); }
       const entry = socialVideoEntry(raw);
       const metadata = narrowSocialMetadata(raw, entry, valid, null);
       const reusable = {...raw}; delete reusable.webpage_url;
       this.metadataStore.raw.set(valid.url, JSON.stringify(reusable));
       this.metadataStore.social.set(valid.url, {metadata, thumbnail: typeof entry.thumbnail === 'string' ? entry.thumbnail : null});
       return metadata;
-    }, context ? 'Download cancelled.' : 'Could not load public social video metadata.', error => {
+    }, context ? 'Download stopped.' : SOCIAL_LOAD_FAILED_MESSAGE, error => {
       const message = (error as Error).message;
-      if (SOCIAL_ERRORS.has(message) || message === 'Could not load public social video metadata. Only permitted public video posts are supported.' || message === 'Could not load public social video metadata.') return error;
+      if (isSocialMetadataErrorMessage(message)) return error;
       this.log(`social metadata error: ${message}`);
-      return new Error('Could not load public social video metadata.');
+      return new Error(SOCIAL_LOAD_FAILED_MESSAGE);
     });
   }
   private selectedVideoHeight(formatId: string | null, infoKey: string, valid: ValidYoutubeUrl | ValidSocialUrl, quality: Quality): number | null {
@@ -760,7 +745,7 @@ export class YtdlpWorker {
         postprocessing = false;
         const sort = m3u8 ? m3u8Sort : formatSort;
         return this.begin([...BASE, '--quiet', '--progress', '--progress-delta', '0.25', '--newline', '--progress-template', 'download:C|%(progress.status)s|%(progress._percent).1f|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.speed)s|%(progress.eta)s|%(info.format_id)s', '--progress-template', 'postprocess:Q|%(progress.status)s', '--print', 'before_dl:S|%(format_id)s|%(requested_formats.:.filesize)l|%(filesize,filesize_approx)s|%(duration)s', '--print', 'after_move:P|%(filepath)s', ...(m3u8 && options.mediaMode === 'video' ? ['--print', 'before_dl:H|%(height)s'] : []), '--no-overwrites', '--windows-filenames', '--ffmpeg-location', literalPath(ffmpegPath, this.platform), ...(selection ? ['--download-sections', `*${selection.start.toFixed(3)}-${selection.end.toFixed(3)}`, '--force-keyframes-at-cuts'] : []), ...(combinedSubtitles ? ['--write-subs', '--write-auto-subs', '--sub-langs', subtitleLanguage, '--sub-format', 'srt/vtt', '--ignore-errors'] : []), ...conversion, '-f', selectedFormat, ...sort, '-o', literalPath(join(jobDir.replace(/%/g, '%%'), selection ? `%(title).120B [%(id)s] [${selection.label.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 50)}].%(ext)s` : '%(title).150B [%(id)s].%(ext)s'), this.platform, true), ...(loaded ? ['--load-info-json', literalPath(infoPath, this.platform)] : [valid.url])], { jobDir, kind: 'download', emit, jobId, stallMs, maxBytes: () => postprocessing ? null : MAX_MEDIA_BYTES }, (line) => {
-          if (line.startsWith('Q|')) { postprocessing = true; emitAttempt(attempt, {jobId, state: 'processing', percent: null, message: 'Processing media…'}); return; }
+          if (line.startsWith('Q|')) { postprocessing = true; emitAttempt(attempt, {jobId, state: 'processing', percent: null, message: CONVERTING_MESSAGE}); return; }
           if (line.startsWith('P|')) { output = line.slice(2); return; }
           if (line.startsWith('H|')) {
             if (m3u8) { const height = Number(line.slice(2).trim()); if (Number.isFinite(height) && height > 0) m3u8Height = height; }
@@ -791,7 +776,7 @@ export class YtdlpWorker {
         }, line => {
           // yt-dlp emits postprocessor templates on stderr; keep stdout path
           // handling separate and retain stderr in the bounded diagnostic log.
-          if (line.startsWith('Q|')) { postprocessing = true; emitAttempt(attempt, {jobId, state: 'processing', percent: null, message: 'Processing media…'}); }
+          if (line.startsWith('Q|')) { postprocessing = true; emitAttempt(attempt, {jobId, state: 'processing', percent: null, message: CONVERTING_MESSAGE}); }
         });
       };
       let result = await runDownload(!!cachedInfo);
@@ -822,34 +807,34 @@ export class YtdlpWorker {
       // With --quiet, yt-dlp's max-filesize skip exits successfully without a final
       // path or any diagnostic (before_dl and the other stream's progress still print).
       // Nonzero exits remain ordinary failures.
-      if (result.code === 0 && !output) throw new Error('This video exceeds ClipDock’s 2 GB download limit.');
+      if (result.code === 0 && !output) throw new Error(YOUTUBE_SIZE_LIMIT_MESSAGE);
       if (result.code !== 0 || !output) { failureDetail = result.stderr || 'missing final path'; this.log(`download failed code=${result.code}: ${failureDetail}`); throw new Error(downloadFailureMessage(failureDetail)); }
-      if (!isAbsolute(output) || !existsSync(output) || !statSync(output).isFile()) throw new Error('Downloaded file failed the safety check.');
+      if (!isAbsolute(output) || !existsSync(output) || !statSync(output).isFile()) throw new Error(DOWNLOADED_FILE_UNSAFE_MESSAGE);
       const filePath = realpathSync(output);
-      if (!pathContains(realpathSync(jobDir), filePath)) throw new Error('Downloaded file failed the safety check.');
-      if (options.mediaMode === 'video' && !VIDEO_EXTENSIONS.has(extname(filePath).toLowerCase())) throw new Error('Downloaded media failed validation.');
-      if (options.mediaMode === 'audio' && !filePath.toLowerCase().endsWith(`.${options.audioFormat}`)) throw new Error('Downloaded file failed the safety check.');
+      if (!pathContains(realpathSync(jobDir), filePath)) throw new Error(DOWNLOADED_FILE_UNSAFE_MESSAGE);
+      if (options.mediaMode === 'video' && !VIDEO_EXTENSIONS.has(extname(filePath).toLowerCase())) throw new Error(DOWNLOADED_FILE_UNSAFE_MESSAGE);
+      if (options.mediaMode === 'audio' && !filePath.toLowerCase().endsWith(`.${options.audioFormat}`)) throw new Error(DOWNLOADED_FILE_UNSAFE_MESSAGE);
       const size = statSync(filePath).size;
-      if (size === 0 || size > 2147483648) throw new Error('Downloaded media exceeded the size limit or was empty.');
-      requireFfprobe(this.ffprobePath, this.platform === 'win32' ? missingFfmpegMessage('ffprobe', this.platform) : 'ffprobe was not found. Install ffprobe to validate downloaded media.');
+      if (size === 0 || size > 2147483648) throw new Error(DOWNLOADED_FILE_SIZE_MESSAGE);
+      requireFfprobe(this.ffprobePath, this.platform === 'win32' ? missingFfmpegMessage('ffprobe', this.platform) : 'ffprobe was not found. Install ffprobe to check the downloaded file.');
       const checked = spawnBounded(this.ffprobePath!, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', filePath], this.spawn, {maxStdout: MAX_STDOUT, timeoutMs: this.metadataTimeoutMs, killGraceMs: this.killGraceMs, platform: this.platform, processSpawn: this.processSpawn});
       const probe = await context.wait(checked);
       context.check();
-      if (probe.timedOut) throw new Error('Downloaded media validation timed out.');
+      if (probe.timedOut) throw new Error(DOWNLOAD_CHECK_TIMEOUT_MESSAGE);
       let media: {streams?: {codec_type?: string; avg_frame_rate?: string; start_time?: string; width?: number; height?: number}[]; format?: {duration?: string; format_name?: string}};
-      try { media = JSON.parse(probe.stdout); } catch { throw new Error('Downloaded media failed validation.'); }
-      if (probe.code !== 0 || probe.stdoutTruncated || !media.streams?.some(stream => stream.codec_type === options.mediaMode)) throw new Error('Downloaded media failed validation.');
+      try { media = JSON.parse(probe.stdout); } catch { throw new Error(DOWNLOADED_FILE_UNSAFE_MESSAGE); }
+      if (probe.code !== 0 || probe.stdoutTruncated || !media.streams?.some(stream => stream.codec_type === options.mediaMode)) throw new Error(DOWNLOADED_FILE_UNSAFE_MESSAGE);
       const mediaDuration = Number(media.format?.duration);
       const videoFormats = new Set(['mov', 'mp4', 'matroska', 'webm', 'avi', 'mpeg', 'mpegts', 'flv', 'ogg', 'asf', 'nut']);
       const videoStream = media.streams.find(stream => stream.codec_type === 'video');
-      if (!Number.isFinite(mediaDuration) || !(mediaDuration > 0) || (options.mediaMode === 'video' && (!videoStream || !(Number(videoStream.width) > 0) || !(Number(videoStream.height) > 0) || !media.format?.format_name?.split(',').some(name => videoFormats.has(name))))) throw new Error('Downloaded media failed validation.');
+      if (!Number.isFinite(mediaDuration) || !(mediaDuration > 0) || (options.mediaMode === 'video' && (!videoStream || !(Number(videoStream.width) > 0) || !(Number(videoStream.height) > 0) || !media.format?.format_name?.split(',').some(name => videoFormats.has(name))))) throw new Error(DOWNLOADED_FILE_UNSAFE_MESSAGE);
       if (selection) {
         const video = media.streams.find(stream => stream.codec_type === 'video');
         const [numerator, denominator] = (video?.avg_frame_rate ?? '').split('/').map(Number);
         const fps = numerator / denominator;
         const tolerance = Number.isFinite(fps) && fps > 0 ? Math.max(0.02, 2 / fps) : 0.05;
         const duration = Number(media.format?.duration);
-        if (!Number.isFinite(duration) || Math.abs(duration - (selection.end - selection.start)) > tolerance || (video?.start_time !== undefined && Math.abs(Number(video.start_time)) > tolerance)) throw new Error('Downloaded media did not match the requested In/Out range.');
+        if (!Number.isFinite(duration) || Math.abs(duration - (selection.end - selection.start)) > tolerance || (video?.start_time !== undefined && Math.abs(Number(video.start_time)) > tolerance)) throw new Error(TRIMMED_CLIP_MISMATCH_MESSAGE);
       }
       let subtitlePath: string | undefined;
       const subtitlePreserved: string[] = [];
@@ -881,16 +866,16 @@ export class YtdlpWorker {
                 else writeExclusive(directory, basename(target), content);
                 subtitlePath = target;
                 subtitlePreserved.length = 0;
-              } else warning = 'Subtitles were unavailable; the media download is ready.';
+              } else warning = 'No subtitles were available. The clip downloaded without them.';
             }
-            else warning = 'Subtitle file failed the safety check.';
-          } else warning = 'Subtitles were unavailable; the media download is ready.';
+            else warning = 'The subtitle file failed the safety check.';
+          } else warning = 'No subtitles were available. The clip downloaded without them.';
         } catch (subtitleError) {
           context.check();
           if (subtitleError instanceof ProviderJobCancelledError) {
             throw subtitleError;
           } else {
-            warning = 'Subtitles were unavailable; the media download is ready.';
+            warning = 'No subtitles were available. The clip downloaded without them.';
           }
         }
       }
@@ -903,19 +888,19 @@ export class YtdlpWorker {
       cleanJobDirectory(this.session.jobDirectories.get(jobDir)!, [filePath, ...(subtitlePath ? [subtitlePath] : []), ...subtitlePreserved]);
       context.publish(jobDir);
       return { filePath, fileName: basename(filePath), subtitlePath, subtitleFileName: subtitlePath ? basename(subtitlePath) : undefined, warning, ...(deliveredQuality ? {quality: deliveredQuality} : {}) };
-    }, 'Download cancelled.', error => {
+    }, 'Download stopped.', error => {
       const message = (error as Error).message;
-      const userMessage = downloadFileSystemMessage(error) ?? (message.startsWith('Downloaded ') || message.startsWith('ffprobe ') || message.includes('timed out') ? message : DOWNLOAD_FAILURE_MESSAGES.has(message) ? message : downloadFailureMessage(failureDetail || message));
+      const userMessage = downloadFileSystemMessage(error) ?? (isKnownYoutubeDownloadMessage(message) ? message : downloadFailureMessage(failureDetail || message));
       this.log(`download error: ${message}`);
       return new Error(userMessage);
     });
   }
   async download(input: unknown, quality: Quality, jobId: string, emit: (event: DownloadEvent) => void, options: DownloadOptions = { mediaMode: 'video', audioFormat: 'm4a', subtitles: false, subtitleLanguage: 'en' }): Promise<{ filePath: string; fileName: string; subtitlePath?: string; subtitleFileName?: string; warning?: string; quality?: string }> {
-    const valid = validateYoutubeUrl(input); if (!valid) throw new Error('Enter a valid single YouTube video URL.');
+    const valid = validateYoutubeUrl(input); if (!valid) throw new Error('Enter one valid YouTube video link.');
     return this.downloadValidated(valid, quality, jobId, emit, options);
   }
   async downloadSocial(input: unknown, quality: Quality, jobId: string, emit: (event: DownloadEvent) => void): Promise<{ filePath: string; fileName: string; warning?: string; quality?: string }> {
-    const valid = validateSocialUrl(input); if (!valid) throw new Error('Enter a valid public Instagram, X, or Facebook video URL.');
+    const valid = validateSocialUrl(input); if (!valid) throw new Error('Enter a valid public Instagram, X, or Facebook video link.');
     const result = await this.downloadValidated(valid, quality, jobId, emit, { mediaMode: 'video', audioFormat: 'm4a', subtitles: false, subtitleLanguage: 'en' });
     return { filePath: result.filePath, fileName: result.fileName, warning: result.warning };
   }
@@ -935,20 +920,20 @@ export class YtdlpWorker {
         result = await runSubtitles(false);
       }
       context.check();
-      if (result.code !== 0) throw new Error('Subtitles were unavailable.');
+      if (result.code !== 0) throw new Error('No subtitles are available for this clip.');
       const file = readdirSync(jobDir).find(name => name.endsWith('.vtt'));
-      if (!file) throw new Error('Subtitles were unavailable.');
+      if (!file) throw new Error('No subtitles are available for this clip.');
       const subtitleFile = join(jobDir, file);
-      if (statSync(subtitleFile).size > MAX_SUBTITLE_BYTES) throw new Error('Subtitle text was too large.');
+      if (statSync(subtitleFile).size > MAX_SUBTITLE_BYTES) throw new Error('The subtitle file is too large.');
       return parseSubtitleCues(readFileSync(subtitleFile, 'utf8'));
-    }, 'Subtitles were unavailable.');
+    }, 'No subtitles are available for this clip.');
   }
   isActive(): boolean { return this.jobs.isActive(); }
   isDownloadActive(): boolean { return this.jobs.isActive() && this.current?.kind === 'download'; }
   cancel(jobId: string): Promise<void> | null {
     const pending = this.jobs.cancel(jobId);
     if (!pending) return null;
-    this.activeJobs.get(jobId)?.emit?.({jobId, state: 'cancelling', percent: null, message: 'Cancelling download…'});
+    this.activeJobs.get(jobId)?.emit?.({jobId, state: 'cancelling', percent: null, message: 'Stopping download…'});
     return pending;
   }
   async dispose(): Promise<void> { this.disposed = true; this.thumbnailAbort.abort(); await Promise.all([this.jobs.dispose(), this.prefetchWorker?.dispose()]); }

@@ -219,17 +219,17 @@ export class ItemOutputSession {
       full,
       invalid,
       modeLabel: invalid
-        ? 'Check In and Out'
+        ? 'Trim not valid yet'
         : full
-          ? 'Full clip'
+          ? 'Whole clip'
           : plan.mode === 'chapters'
             ? `${plan.indices.length} chapter${plan.indices.length === 1 ? '' : 's'}`
             : plan.mode === 'cues'
               ? `${plan.indices.length} subtitle line${plan.indices.length === 1 ? '' : 's'}`
-              : 'Custom range',
+              : 'Custom trim',
       lengthText: invalid ? '—' : chapterTotal !== null ? formatTimecode(chapterTotal) : envelope ? formatTimecode(envelope.end - envelope.start) : duration !== null ? formatTimecode(duration) : '0:00',
-      hintText: result?.status === 'invalid' ? result.message : 'Type an In or Out to trim before download.',
-      detailNote: invalid ? 'Range needs fixing' : chapterTotal !== null ? `${plan.indices.length} chapter${plan.indices.length === 1 ? '' : 's'} · ${formatTimecode(chapterTotal)}` : envelope ? `${formatTimecode(envelope.start)}–${formatTimecode(envelope.end)}` : trimmable ? 'Full clip' : '',
+      hintText: result?.status === 'invalid' ? result.message : 'Type In, Out, or both to trim.',
+      detailNote: invalid ? 'Trim not valid yet' : chapterTotal !== null ? `${plan.indices.length} chapter${plan.indices.length === 1 ? '' : 's'} · ${formatTimecode(chapterTotal)}` : envelope ? `${formatTimecode(envelope.start)}–${formatTimecode(envelope.end)}` : trimmable ? 'Whole clip' : '',
       monitorTc: duration === null ? '' : envelope ? `${formatTimecode(envelope.start)} / ${formatTimecode(duration)}` : formatTimecode(duration),
       rulerVisible: this.provider === 'youtube' && !!this.activeSource && !!duration,
       rulerFull: full || invalid,

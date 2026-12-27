@@ -85,7 +85,7 @@ test('L1: progressing downloads have no elapsed-time deadline; silence scales wi
     await turn(); t.mock.timers.tick(31 * MINUTE); await rejected;
     assert.deepEqual(e.child.signals, ['SIGTERM']);
 
-    const cancelled = e.start('cancelled'); const cancellation = assert.rejects(cancelled, /cancelled/);
+    const cancelled = e.start('cancelled'); const cancellation = assert.rejects(cancelled, /stopped/);
     await turn(); const stopping = e.worker.cancel('cancelled');
     assert.deepEqual(e.child.signals, ['SIGTERM']);
     await stopping; await cancellation;
@@ -135,7 +135,7 @@ test('status expiry releases the shared slot and late completions cannot take it
     let expired; void first.then(value => {expired = value;});
     await turn(); t.mock.timers.tick(15_000); await turn();
     assert.equal(expired?.phase, 'bridge-error');
-    assert.match(expired.message, /timed out/);
+    assert.match(expired.message, /did not answer in time/);
     const second = provider.getStatus(); await turn();
     assert.notEqual(second, first); assert.equal(calls, 2);
     releaseOld(stage === 'initialize' ? true : null); await turn();
@@ -143,8 +143,8 @@ test('status expiry releases the shared slot and late completions cannot take it
     provider.noteResolveQuit();
     let quit; void second.then(value => {quit = value;}); await turn();
     assert.equal(quit?.bridge.connected, false);
-    assert.match(quit.message, /shutting down/);
-    assert.match((await provider.getStatus()).message, /shutting down/);
+    assert.match(quit.message, /ClipDock is no longer connected/);
+    assert.match((await provider.getStatus()).message, /ClipDock is no longer connected/);
     releaseNew(stage === 'initialize' ? true : null); await turn();
   }
 });
@@ -160,7 +160,7 @@ test('stock cancels an accepted response when output-file admission fails', asyn
     });
     t.after(() => client.dispose());
     const host = Client === PexelsClient ? 'videos.pexels.com' : 'cdn.pixabay.com';
-    await assert.rejects(client.download('diskfail', {url: `https://${host}/clip.mp4`, mime: 'video/mp4'}, () => {}), /media download failed/);
+    await assert.rejects(client.download('diskfail', {url: `https://${host}/clip.mp4`, mime: 'video/mp4'}, () => {}), /download failed/);
     assert.equal(cancelled, 1);
     assert.deepEqual(readdirSync(directory), ['replacement.txt']);
     assert.deepEqual(readdirSync(join(parent, 'old-output')), []);
@@ -168,7 +168,7 @@ test('stock cancels an accepted response when output-file admission fails', asyn
   }
 });
 
-const writePermission = 'Could not write the downloaded media. Check the download folder permissions and try again.';
+const writePermission = 'Could not write the downloaded file. Check the download folder permissions and try again.';
 const diskFull = 'There is not enough disk space to finish the download.';
 const folderUnavailable = 'The download folder changed or became unavailable. Choose the download folder again to restore access.';
 const stockClients = [[PexelsClient, 'Pexels', 'videos.pexels.com'], [PixabayClient, 'Pixabay', 'cdn.pixabay.com']];
@@ -203,10 +203,10 @@ test('stock download cancellation and media validation keep their messages', asy
     t.after(() => client.dispose());
     const url = `https://${host}`;
     await assert.rejects(client.download('invalid', {url: `${url}/invalid.mp4`, mime: 'video/mp4'}, () => {}), {
-      message: `${label} returned an unexpected media type.`,
+      message: `${label} returned an unexpected file type.`,
     });
     const rejected = assert.rejects(client.download('cancel', {url: `${url}/clip.mp4`, mime: 'video/mp4'}, () => {}), {
-      message: 'Download cancelled.',
+      message: 'Download stopped.',
     });
     await fetching;
     const cancelled = client.cancel('cancel');
@@ -250,7 +250,7 @@ test('stock download request failures preserve network and HTTP messages', async
       t.after(() => client.dispose());
       const status = typeof value === 'number' ? ` (${value})` : '';
       await assert.rejects(client.download('requestfail', {url: `https://${host}/clip.mp4`, mime: 'video/mp4'}, () => {}), {
-        message: `${label} media request failed${status}.`,
+        message: typeof value === 'string' ? `${label} download failed.` : `${label} request failed${status}.`,
       });
     });
   }

@@ -13,6 +13,7 @@ import { isValidPexelsKey as isValidStockKey } from './pexels-credential';
 import { LruCache } from './provider-platform';
 import { ManagedRoot } from './managed-root';
 import { AnchoredDir, createDirectory, openExclusive, prepareDirectory, publishNoReplace, verifyFile } from './safe-fs';
+import { STOCK_CONNECTED_SAVED_MESSAGE, STOCK_CONNECTED_SESSION_MESSAGE, stockMessagePrefix, stockNoKeyMessage, stockValidKeyMessage, stockRejectedKeyMessage, stockRateLimitMessage, stockRequestFailedMessage, stockRequestTimedOutMessage, stockRequestStoppedMessage, stockUnexpectedDataMessage, stockResponseTooLargeMessage, stockDownloadFailedMessage, stockDownloadTimedOutMessage, stockUnsafeOutputMessage } from './messages';
 
 export type StockKind = 'photo' | 'video';
 export type StockFile = { id: string; url: string; width: number | null; height: number | null; label: string; mime: 'image/jpeg' | 'image/png' | 'video/mp4'; size: number | null };
@@ -133,10 +134,10 @@ export class StockClient {
   constructor(source: StockSource, root = join(tmpdir(), `clipdock-${source.prefix}`, randomUUID()), fetchFn?: typeof fetch, options: StockClientOptions = {}) {
     this.#source = source;
     this.#label = source.label;
-    this.#cancelled = `${source.label} request cancelled.`;
-    this.#noKey = `Connect a ${source.label} API key.`;
-    const disposedMessage = `${source.label} client is shut down.`;
-    this.#downloads = new ProviderJobRunner({cancelledMessage: 'Download cancelled.', disposedMessage});
+    this.#cancelled = stockRequestStoppedMessage(source.label);
+    this.#noKey = stockNoKeyMessage(source.label);
+    const disposedMessage = `${source.label} is not available.`;
+    this.#downloads = new ProviderJobRunner({cancelledMessage: 'Download stopped.', disposedMessage});
     this.#apiJobs = new ProviderJobRunner({cancelledMessage: this.#cancelled, disposedMessage});
     this.#jobApiJobs = new ProviderJobRunner({cancelledMessage: this.#cancelled, disposedMessage});
     this.#fetch = fetchFn ?? ((input, init) => fetch(input, init));
@@ -199,7 +200,7 @@ export class StockClient {
   restoreStatus(message: string): void { this.#connectionMessage = message; }
 
   async validateKey(value: unknown): Promise<string> {
-    if (!isValidStockKey(value)) throw new Error(`Enter a valid ${this.#label} API key.`);
+    if (!isValidStockKey(value)) throw new Error(stockValidKeyMessage(this.#label));
     await this.#runApi('validate', (signal) => this.#requestJson(this.#source.validateUrl(), signal, value, false, true));
     return value;
   }
@@ -208,7 +209,7 @@ export class StockClient {
     if (this.#key !== value) this.#resetMetadata();
     this.#key = value;
     this.#persisted = persisted;
-    this.#connectionMessage = persisted ? 'Connected · saved securely' : 'Connected for this session; secure saving unavailable';
+    this.#connectionMessage = persisted ? STOCK_CONNECTED_SAVED_MESSAGE : STOCK_CONNECTED_SESSION_MESSAGE;
     return this.status();
   }
 
@@ -239,9 +240,9 @@ export class StockClient {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       return await jobs.run(slot, context => {
-        timeout = this.#setTimeout(() => { jobs.cancel(slot, new Error(`${this.#label} request timed out.`)); }, API_TIMEOUT_MS);
+        timeout = this.#setTimeout(() => { jobs.cancel(slot, new Error(stockRequestTimedOutMessage(this.#label))); }, API_TIMEOUT_MS);
         return task(context.signal, () => this.#clearTimeout(timeout));
-      }, {cancelledEventMessage: jobId ? 'Download cancelled.' : undefined, mapError: error => error.message.startsWith(`${this.#label} `) || error.message === this.#noKey ? error : new Error(`${this.#label} request failed.`)});
+      }, {cancelledEventMessage: jobId ? 'Download stopped.' : undefined, mapError: error => error.message.startsWith(stockMessagePrefix(this.#label)) || error.message === this.#noKey ? error : new Error(stockRequestFailedMessage(this.#label))});
     } finally { this.#clearTimeout(timeout); }
   }
 
@@ -254,7 +255,7 @@ export class StockClient {
     let request = reusable ? this.#metadataPending.get(cacheKey) : undefined;
     if (!request) {
       const cooldown = this.#cooldowns.get(key) ?? 0;
-      if (cooldown > this.#now()) throw new Error(`${this.#label} quota reached. Try again after the provider rate limit resets.`);
+      if (cooldown > this.#now()) throw new Error(stockRateLimitMessage(this.#label));
       // Key validation shares quota accounting, but never joins cached/shared work.
       if (!reusable) return this.#fetchJson(url, signal, key, validating);
       const controller = new AbortController();
@@ -305,7 +306,7 @@ export class StockClient {
       response = await this.#fetchResponse(target, { headers: this.#source.auth === 'header' ? { Authorization: key } : {}, signal, redirect: 'error' }, signal);
     } catch {
       if (signal.aborted) throw new Error(this.#cancelled);
-      throw new Error(`${label} request failed.`);
+      throw new Error(stockRequestFailedMessage(label));
     }
     if (response.status === 429) {
       const now = this.#now();
@@ -317,19 +318,19 @@ export class StockClient {
       const until = Math.min(now + MAX_COOLDOWN_MS, deadlines.length ? Math.max(...deadlines) : now + 60_000);
       this.#cooldowns.set(key, until);
       cancelBody(response);
-      throw new Error(`${label} quota reached. Try again after the provider rate limit resets.`);
+      throw new Error(stockRateLimitMessage(label));
     }
     if (!response.ok || contentType(response) !== 'application/json') cancelBody(response);
-    if (this.#source.rejectedStatuses.includes(response.status) || (validating && this.#source.validationRejectedStatuses?.includes(response.status))) throw new Error(`${label} rejected the API key.`);
-    if (!response.ok) throw new Error(`${label} request failed (${response.status}).`);
-    if (contentType(response) !== 'application/json') throw new Error(`${label} returned invalid API data.`);
-    const bytes = await this.#readBody(response, MAX_API_BYTES, signal, `${label} API response is too large.`);
+    if (this.#source.rejectedStatuses.includes(response.status) || (validating && this.#source.validationRejectedStatuses?.includes(response.status))) throw new Error(stockRejectedKeyMessage(label));
+    if (!response.ok) throw new Error(stockRequestFailedMessage(label, response.status));
+    if (contentType(response) !== 'application/json') throw new Error(stockUnexpectedDataMessage(label));
+    const bytes = await this.#readBody(response, MAX_API_BYTES, signal, stockResponseTooLargeMessage(label));
     try {
       const parsed: unknown = JSON.parse(bytes.toString('utf8'));
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
       return parsed as Record<string, unknown>;
     } catch {
-      throw new Error(`${label} returned invalid API data.`);
+      throw new Error(stockUnexpectedDataMessage(label));
     }
   }
 
@@ -339,7 +340,7 @@ export class StockClient {
     if (!kinds.includes(kind as StockKind)) throw new Error(`Invalid ${this.#label} media type.`);
     // Both providers count the query in characters (a 60-letter Turkish query, 360 bytes URL-encoded, is accepted by Pixabay).
     if (typeof query !== 'string' || query.trim().length < 2 || query.length > 100) {
-      throw new Error(`Enter 2–100 characters to search ${this.#label}.`);
+      throw new Error(`Enter 2 to 100 characters to search ${this.#label}.`);
     }
     if (!Number.isInteger(page) || (page as number) < 1 || (page as number) > maxPage) throw new Error(`${this.#label} page must be between 1 and ${maxPage}.`);
     return this.#runApi('search', async (signal, metadataReady) => {
@@ -352,12 +353,12 @@ export class StockClient {
   }
 
   async load(kind: unknown, id: unknown, context?: {jobId: string}): Promise<StockAsset> {
-    if (!this.#source.kinds.includes(kind as StockKind) || !Number.isInteger(id) || (id as number) < 1) throw new Error(`Invalid ${this.#label} asset.`);
+    if (!this.#source.kinds.includes(kind as StockKind) || !Number.isInteger(id) || (id as number) < 1) throw new Error(`Invalid ${this.#label} clip.`);
     return this.#runApi('load', async (signal, metadataReady) => {
       const raw = await this.#requestJson(this.#source.loadUrl(kind as StockKind, id as number), signal);
       metadataReady();
       const result = this.#source.parseAsset(raw, kind as StockKind, id as number);
-      if (!result) throw new Error(`${this.#label} returned invalid media metadata.`);
+      if (!result) throw new Error(`${this.#label} returned invalid clip information.`);
       if (signal.aborted) throw new Error(this.#cancelled);
       return result;
     }, context?.jobId);
@@ -368,17 +369,17 @@ export class StockClient {
     if (typeof jobId !== 'string' || !safeHostUrl(file.url, this.#source.mediaHosts)) throw new Error(`Invalid ${label} download request.`);
     const max = file.mime === 'video/mp4' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
     const ext = file.mime === 'video/mp4' ? '.mp4' : file.mime === 'image/png' ? '.png' : '.jpg';
-    const downloadError = (error: unknown): Error => new Error(downloadFileSystemMessage(error) ?? `${label} media download failed.`);
+    const downloadError = (error: unknown): Error => new Error(downloadFileSystemMessage(error) ?? stockDownloadFailedMessage(label));
     let directory: AnchoredDir, final: string;
     try {
       directory = this.#outputDirectory();
       final = directory.child(`${this.#source.prefix}-${randomUUID()}${ext}`);
     } catch (error) { throw downloadError(error); }
     const temp = `${final}.part`;
-    if (!inRoot(this.#root, final)) throw new Error(`Unsafe ${label} output path.`);
+    if (!inRoot(this.#root, final)) throw new Error(stockUnsafeOutputMessage(label));
 
     return await this.#downloads.run(jobId, async context => {
-      const expire = (): void => { this.#downloads.cancel(jobId, new Error(`${label} media download timed out.`)); };
+      const expire = (): void => { this.#downloads.cancel(jobId, new Error(stockDownloadTimedOutMessage(label))); };
       let idle = this.#setTimeout(expire, DOWNLOAD_IDLE_TIMEOUT_MS);
       const resetIdle = (): void => { this.#clearTimeout(idle); idle = this.#setTimeout(expire, DOWNLOAD_IDLE_TIMEOUT_MS); };
       let out: ReturnType<typeof createWriteStream> | null = null;
@@ -391,12 +392,12 @@ export class StockClient {
         const lengthHeader = response.headers.get('content-length');
         const length = lengthHeader === null ? NaN : Number(lengthHeader);
         if (Number.isFinite(length) && (length < 1 || length > max)) {
-          throw new Error(`${label} media exceeds the download size limit.`);
+          throw new Error(`${label} file exceeds the download size limit.`);
         }
         if (contentType(response) !== file.mime) {
-          throw new Error(`${label} returned an unexpected media type.`);
+          throw new Error(`${label} returned an unexpected file type.`);
         }
-        if (!response.body) throw new Error(`${label} returned no media body.`);
+        if (!response.body) throw new Error(`${label} returned no file.`);
 
         let written = 0;
         let lastProgressAt = -Infinity;
@@ -411,7 +412,7 @@ export class StockClient {
             if (chunk.byteLength) resetIdle();
             written += chunk.byteLength;
             if (written > max) {
-              callback(new Error(`${label} media exceeds the download size limit.`));
+              callback(new Error(`${label} file exceeds the download size limit.`));
               return;
             }
             emitProgress(Number.isFinite(length) && length > 0 ? Math.min(99.9, written / length * 100) : null);
@@ -430,7 +431,7 @@ export class StockClient {
         emitProgress(100, true);
         context.check();
         const temporary = context.owned(temp);
-        if (statSync(verifyFile(temporary)).size < 1) throw new Error(`${label} media download was empty.`);
+        if (statSync(verifyFile(temporary)).size < 1) throw new Error(`${label} download was empty.`);
         const published = publishNoReplace(temporary, directory, basename(final));
         context.register(published);
         context.publish(final);
@@ -445,9 +446,9 @@ export class StockClient {
       } finally {
         this.#clearTimeout(idle);
       }
-    }, {invalidMessage: `Invalid ${label} download request.`, notifyFailure: error => error.message === `${label} media download timed out.`, mapError: error => {
+    }, {invalidMessage: `Invalid ${label} download request.`, notifyFailure: error => error.message === stockDownloadTimedOutMessage(label), mapError: error => {
       const message = error.message;
-      if (message.startsWith(`${label} `) || message === `Unsafe ${label} output path.`) return error;
+      if (message.startsWith(stockMessagePrefix(label)) || message === stockUnsafeOutputMessage(label)) return error;
       return downloadError(error);
     }});
   }
@@ -465,8 +466,8 @@ export class StockClient {
       try {
         response = await this.#fetchResponse(url, { signal, redirect: 'manual' }, signal);
       } catch {
-        if (signal.aborted) throw new Error('Download cancelled.');
-        throw new Error(`${this.#label} media request failed.`);
+        if (signal.aborted) throw new Error('Download stopped.');
+        throw new Error(stockDownloadFailedMessage(this.#label));
       }
       if (response.status >= 300 && response.status < 400) {
         cancelBody(response);
@@ -475,10 +476,10 @@ export class StockClient {
         continue;
       }
       if (!response.ok) cancelBody(response);
-      if (!response.ok) throw new Error(`${this.#label} media request failed (${response.status}).`);
+      if (!response.ok) throw new Error(stockRequestFailedMessage(this.#label, response.status));
       return response;
     }
-    throw new Error(`${this.#label} media redirect was rejected.`);
+    throw new Error(`${this.#label} redirect was rejected.`);
   }
 
   async #readBody(response: Response, max: number, signal: AbortSignal, tooLargeMessage: string): Promise<Buffer> {
@@ -486,7 +487,7 @@ export class StockClient {
     const length = lengthHeader === null ? NaN : Number(lengthHeader);
     if (Number.isFinite(length) && (length < 0 || length > max)) { cancelBody(response); throw new Error(tooLargeMessage); }
     const reader = response.body?.getReader();
-    if (!reader) throw new Error(`${this.#label} returned no response body.`);
+    if (!reader) throw new Error(`${this.#label} returned no file.`);
     const chunks: Buffer[] = [];
     let total = 0;
     try {

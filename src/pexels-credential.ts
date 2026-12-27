@@ -6,6 +6,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { tmpdir } from 'node:os';
 import { tryAcquireFileLock, type FileLock } from './file-lock';
 import { AnchoredDir, ensureDirectory, prepareDirectory } from './safe-fs';
+import { STOCK_CONNECTED_SAVED_MESSAGE, STOCK_SAVED_KEY_READ_ERROR_MESSAGE, stockSavedKeyDiscardMessage, stockKeySaveErrorMessage, stockKeyClearErrorMessage } from './messages';
 
 export type SafeStorage = {
   isEncryptionAvailable(): boolean;
@@ -43,17 +44,17 @@ export class PexelsCredentialStore implements PexelsCredentialPersistence {
     if (!this.safeStorage.isEncryptionAvailable()) return { key: null, message: 'Disconnected. Secure saving is unavailable.' };
     let encoded: string;
     try { encoded = await readFile(this.file, 'utf8'); }
-    catch (error: unknown) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { key: null, message: 'Disconnected.' }; return { key: null, message: 'Disconnected. Saved credential could not be read.' }; }
+    catch (error: unknown) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { key: null, message: 'Disconnected.' }; return { key: null, message: STOCK_SAVED_KEY_READ_ERROR_MESSAGE }; }
     let key: string;
     try {
       const blob = JSON.parse(encoded) as { version?: unknown; ciphertext?: unknown };
-      if (blob.version !== 1 || typeof blob.ciphertext !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(blob.ciphertext)) throw new Error('invalid credential blob');
+      if (blob.version !== 1 || typeof blob.ciphertext !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(blob.ciphertext)) throw new Error('invalid API key blob');
       key = this.safeStorage.decryptString(Buffer.from(blob.ciphertext, 'base64'));
     } catch {
       return this.#discard('unreadable');
     }
     if (!isValidPexelsKey(key)) return this.#discard('invalid');
-    return { key, message: 'Connected · saved securely' };
+    return { key, message: STOCK_CONNECTED_SAVED_MESSAGE };
   }
 
   async save(key: string): Promise<boolean> {
@@ -86,9 +87,9 @@ export class PexelsCredentialStore implements PexelsCredentialPersistence {
   async #discard(reason: 'unreadable' | 'invalid'): Promise<CredentialLoad> {
     try {
       await this.clear();
-      return { key: null, message: `Disconnected. Saved credential was ${reason} and removed.` };
+      return { key: null, message: stockSavedKeyDiscardMessage(reason, true) };
     } catch {
-      return { key: null, message: `Disconnected. Saved credential was ${reason} but could not be removed.` };
+      return { key: null, message: stockSavedKeyDiscardMessage(reason, false) };
     }
   }
 }
@@ -104,13 +105,13 @@ const KEYCHAIN_ROLLBACK_TIMEOUT_MS = 1_000;
 const KEYCHAIN_TERMINATION_WAIT_MS = 250;
 const KEYCHAIN_OUTPUT_LIMIT = 8 * 1024;
 const KEYCHAIN_NOT_FOUND = 44;
-const KEYCHAIN_COMMAND_ERROR = 'Secure credential storage is unavailable.';
-const KEYCHAIN_LOAD_ERROR = 'Disconnected. Saved credential could not be read.';
+const KEYCHAIN_COMMAND_ERROR = 'Secure API key storage is unavailable.';
+const KEYCHAIN_LOAD_ERROR = STOCK_SAVED_KEY_READ_ERROR_MESSAGE;
 // Command failures never surface: every caller maps them to its own message.
-const KEYCHAIN_TIMEOUT_ERROR = 'Secure credential storage timed out.';
+const KEYCHAIN_TIMEOUT_ERROR = 'Secure API key storage timed out.';
 const KEYCHAIN_LOCK_ACQUIRE_TIMEOUT_MS = 90_000;
 const KEYCHAIN_LOCK_RETRY_MS = 25;
-const KEYCHAIN_LOCK_ERROR = 'Secure credential storage is unavailable.';
+const KEYCHAIN_LOCK_ERROR = 'Secure API key storage is unavailable.';
 
 function isContainedPath(parent: string, child: string): boolean {
   const remainder = relative(parent, child);
@@ -225,8 +226,8 @@ export class MacKeychainPexelsCredentialStore implements PexelsCredentialPersist
 
   constructor(private readonly spawnCommand: KeychainSpawn = defaultKeychainSpawn, lockPath?: string, private readonly source: CredentialSource = PEXELS_CREDENTIAL) {
     this.lockPath = resolve(lockPath ?? source.lockPath);
-    this.saveError = `Could not save the ${source.label} credential securely.`;
-    this.clearError = `Could not remove the saved ${source.label} credential securely.`;
+    this.saveError = stockKeySaveErrorMessage(source.label);
+    this.clearError = stockKeyClearErrorMessage(source.label);
   }
 
   async load(): Promise<CredentialLoad> {
@@ -242,7 +243,7 @@ export class MacKeychainPexelsCredentialStore implements PexelsCredentialPersist
         if (result.code !== 0) return { key: null, message: KEYCHAIN_LOAD_ERROR };
         const key = result.stdout.trim();
         if (!isValidPexelsKey(key)) return this.#discardInvalid();
-        return { key, message: 'Connected · saved securely' };
+        return { key, message: STOCK_CONNECTED_SAVED_MESSAGE };
       });
     } catch {
       return { key: null, message: KEYCHAIN_LOAD_ERROR };
@@ -283,9 +284,9 @@ export class MacKeychainPexelsCredentialStore implements PexelsCredentialPersist
   async #discardInvalid(): Promise<CredentialLoad> {
     try {
       await this.#clearUnlocked();
-      return { key: null, message: 'Disconnected. Saved credential was invalid and removed.' };
+      return { key: null, message: stockSavedKeyDiscardMessage('invalid', true) };
     } catch {
-      return { key: null, message: 'Disconnected. Saved credential was invalid but could not be removed.' };
+      return { key: null, message: stockSavedKeyDiscardMessage('invalid', false) };
     }
   }
 

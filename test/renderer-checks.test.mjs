@@ -47,7 +47,7 @@ test('history action menu keyboard and direct handoff', async (t) => {
     const elements = new Map([['history-list', list], ['youtube-target-bin', makeElement('select')], ['message', makeElement('p')]]); elements.get('youtube-target-bin').value = 'clipdock'; let timelineCall = null;
     const document = { get activeElement() { return focused; }, getElementById: (id) => elements.get(id) ?? null, createElement: makeElement };
     const context = { window: { innerWidth: 800, innerHeight: 600, addEventListener: () => undefined, clipdockAPI: { historyList: async () => [record], historyReuse: async () => ({ cardId: 'restored-card', fileName: 'clip.mp4' }), importToMediaPool: async (...args) => { timelineCall = args; return { ok: true, kind: 'imported', message: 'Imported.' }; }, addToTimeline: async (...args) => { timelineCall = args; return { ok: true, kind: 'timeline-appended', message: 'Added.' }; } } }, document, console, Date, Intl, Math, Number, WeakMap, Set, Map };
-    runInNewContext(`${renderer}\nhostStatus = { phase: 'ready', project: { loaded: true }, timeline: { loaded: true } }; outputSession.edit('inspector', { targetBin: 'clipdock' });`, context); await context.refreshHistory(); const row = list.children[0], more = row.children[1], menu = row.children[2]; more.click(); const visibleFromMore = !menu.classList.contains('hidden') && more.getAttribute('aria-expanded') === 'true' && focused === menu.children[0]; context.closeHistoryActions(true); row.listeners.contextmenu({ preventDefault() {} }); const visibleFromContext = !menu.classList.contains('hidden'); context.closeHistoryActions(); row.listeners.keydown({ key: 'F10', shiftKey: true, preventDefault() {} }); focusedExpect('history: More/contextmenu/Shift+F10 open real button menu', [visibleFromMore, visibleFromContext, !menu.classList.contains('hidden'), menu.children.map((item) => item.textContent)], [true, true, true, ['Add to Media Pool', 'Add at playhead', 'Add to timeline end', 'Reveal in Finder', 'Open source', 'Copy path', 'Relink…', 'Delete']]);
+    runInNewContext(`${renderer}\nhostStatus = { phase: 'ready', project: { loaded: true }, timeline: { loaded: true } }; outputSession.edit('inspector', { targetBin: 'clipdock' });`, context); await context.refreshHistory(); const row = list.children[0], more = row.children[1], menu = row.children[2]; more.click(); const visibleFromMore = !menu.classList.contains('hidden') && more.getAttribute('aria-expanded') === 'true' && focused === menu.children[0]; context.closeHistoryActions(true); row.listeners.contextmenu({ preventDefault() {} }); const visibleFromContext = !menu.classList.contains('hidden'); context.closeHistoryActions(); row.listeners.keydown({ key: 'F10', shiftKey: true, preventDefault() {} }); focusedExpect('history: More/contextmenu/Shift+F10 open real button menu', [visibleFromMore, visibleFromContext, !menu.classList.contains('hidden'), menu.children.map((item) => item.textContent)], [true, true, true, ['Add to Media Pool', 'Add at playhead', 'Add at end of timeline', 'Show in folder', 'Open source', 'Copy path', 'Relink…', 'Delete']]);
     const menuKey = (key) => menu.listeners.keydown({ key, preventDefault() {}, stopPropagation() {} }); menuKey('ArrowDown'); const arrowDown = focused === menu.children[1]; menuKey('End'); const end = focused === menu.children.at(-1); menuKey('ArrowDown'); const wrappedDown = focused === menu.children[0]; menuKey('Home'); const home = focused === menu.children[0]; menuKey('ArrowUp'); const wrappedUp = focused === menu.children.at(-1); menuKey('Escape'); focusedExpect('history: menu arrows/Home/End wrap and Escape restores More focus', [arrowDown, end, wrappedDown, home, wrappedUp, menu.classList.contains('hidden'), more.getAttribute('aria-expanded'), focused === more], [true, true, true, true, true, true, 'false', true]);
     await context.useHistoryRecord(record, 'end'); focusedExpect('history: direct Add to timeline reuses card through transfer seam', [timelineCall, elements.get('message').textContent], [['restored-card', 'active', 'end'], 'Added.']);
   }
@@ -81,7 +81,7 @@ test('search races, metadata loading and truthful rows', async (t) => {
     await flush();
     snapshot.phase = 'no-timeline'; snapshot.project.name = null; snapshot.timeline.loaded = false; snapshot.timeline.name = null;
     elements.get('refresh-btn').click(); await flush();
-    expect('loaded unnamed project is never labeled closed and missing timeline is explicit', [elements.get('project-name').textContent, elements.get('timeline-name').textContent], ['Untitled project', 'No active timeline/comp']);
+    expect('loaded unnamed project is never labeled closed and missing timeline is explicit', [elements.get('project-name').textContent, elements.get('timeline-name').textContent], ['Untitled project', 'No timeline']);
     snapshot.phase = 'ready'; snapshot.project.name = 'p'; snapshot.timeline.loaded = true; snapshot.timeline.name = 't';
 
     // --- Search race: a generation token lets only the newest success/error/finally mutate state ---
@@ -122,7 +122,7 @@ test('search races, metadata loading and truthful rows', async (t) => {
     await flush();
     const cardAction = (root, action) => { for (const child of root.children ?? []) { if (child.dataset?.cardAction === action) return child; const nested = cardAction(child, action); if (nested) return nested; } return null; };
     cardAction(rows()[0], 'advanced').click(); await flush();
-    expect('selecting a video shows its row before metadata resolves', [elements.get('youtube-metadata').classList.contains('hidden'), elements.get('inspector-loading').classList.contains('hidden'), elements.get('inspector-empty').classList.contains('hidden'), elements.get('youtube-status').textContent], [false, false, true, 'Loading video…']);
+    expect('selecting a video shows its row before metadata resolves', [elements.get('youtube-metadata').classList.contains('hidden'), elements.get('inspector-loading').classList.contains('hidden'), elements.get('inspector-empty').classList.contains('hidden'), elements.get('youtube-status').textContent], [false, false, true, 'Loading the clip…']);
     expect('selected title appears while metadata is pending', elements.get('youtube-title').textContent, 'Pick A');
     expect('quality area is a skeleton', elements.get('quality-chips').children.map(child => child.className), ['skeleton-chip', 'skeleton-chip', 'skeleton-chip']);
     expect('a stale video cannot be enqueued while loading', [elements.get('youtube-download-queue').children.length, elements.get('download-youtube-btn').disabled], [0, true]);
@@ -333,13 +333,13 @@ test('queue accessibility and live transitions', async (t) => {
     expect('queue image carries the video title as alt text', queueRows()[0].children[0].alt, '<Queue title>');
     expect('queue live region announces the downloading transition', elements.get('youtube-queue-status').textContent, 'Downloading: <Queue title>');
     elements.get('youtube-intent').value = 'playhead'; elements.get('youtube-intent').listeners.change(); elements.get('download-youtube-btn').click();
-    expect('queue live region announces a queued item (stays queued)', elements.get('youtube-queue-status').textContent, 'Queued: <Queue title>');
+    expect('queue live region announces a queued item (stays queued)', elements.get('youtube-queue-status').textContent, 'Waiting: <Queue title>');
     expect('active-first display: running row is first and the fresh queued item follows', [queueRows()[0].dataset.state, queueRows()[1].dataset.state], ['downloading', 'queued']);
     const firstJob = pending.keys().next().value;
     const activeRow = queueRows().find((row) => row.className.includes('state-downloading'));
     expect('download progress carries a useful accessible label', activeRow?.children[1].children[3].getAttribute('aria-label'), 'Download progress for <Queue title>');
     youtubeListener({ jobId: firstJob, state: 'downloading', percent: 55, message: 'Downloading…', speedBytesPerSecond: 1500000, etaSeconds: 5 });
-    expect('percent ticks do not re-announce (not noisy)', elements.get('youtube-queue-status').textContent, 'Queued: <Queue title>');
+    expect('percent ticks do not re-announce (not noisy)', elements.get('youtube-queue-status').textContent, 'Waiting: <Queue title>');
     pending.get(firstJob).resolve({ cardId: 'c1', fileName: 'one.mp4' }); await flush();
     expect('FIFO advances: the queued item starts downloading', [elements.get('youtube-queue-status').textContent, queueRows().some((row) => row.className.includes('state-completed'))], ['Downloading: <Queue title>', true]);
     const secondJob = [...pending.keys()].find((id) => id !== firstJob);
@@ -365,7 +365,7 @@ test('FIFO queue, immutable snapshots, handoff, cancellation and deletion', asyn
     const document = { body: { dataset: {} }, get activeElement() { return activeElement; }, getElementById: (id) => elements.get(id) ?? null, createElement: (tag) => makeElement(tag), querySelector: (selector) => selector === '.inspector-thumb' ? makeElement('div') : null };
     const snapshot = { phase: 'ready', bridge: { connected: true, moduleVersion: 'x', resolveVersion: 'x', error: null }, project: { name: 'p', loaded: true }, timeline: { name: 't', loaded: true }, message: 'ready', refreshHint: null };
     const metadata = { id: 'dQw4w9WgXcQ', title: '<Queue title>', duration: 65, channel: '<Channel>', thumbnailUrl: null, heights: [720, 2160], formatSummary: ['720p', '2160p'] };
-    let youtubeListener; let concurrent = 0; let peak = 0; let sequence = 0; let pendingTransferResolve = null; let deleteResolve = null; let deleteOutcome = { deleted: false, message: 'File was not deleted safely. It remains in the queue.' }; let confirmCalls = 0; let confirmMessage = '';
+    let youtubeListener; let concurrent = 0; let peak = 0; let sequence = 0; let pendingTransferResolve = null; let deleteResolve = null; let deleteOutcome = { deleted: false, message: "File wasn't deleted safely. It is still in Downloads." }; let confirmCalls = 0; let confirmMessage = '';
     const downloadCalls = []; const pending = new Map(); const transferCalls = []; const dragCalls = []; const cancelCalls = []; const queueDeleteCalls = [];
     const api = {
       getStatus: async () => snapshot, onResolveQuit: () => () => undefined, selectFile: async () => ({ canceled: true }), startNativeDrag: (cardId) => dragCalls.push(cardId),
@@ -373,7 +373,7 @@ test('FIFO queue, immutable snapshots, handoff, cancellation and deletion', asyn
       addToTimeline: async (cardId, targetBin, placement) => { transferCalls.push(['timeline', cardId, targetBin, placement]); if (cardId === 'card-2' && placement === 'playhead' && transferCalls.filter((call) => call[1] === cardId).length === 1) return { ok: false, kind: 'append-failed', message: 'Auto transfer failed.' }; if (cardId === 'card-transfer') return new Promise((resolve) => { pendingTransferResolve = resolve; }); return { ok: true, kind: 'timeline-appended', message: 'Added.' }; },
       searchYoutube: async () => { throw new Error('not used'); }, loadYoutube: async () => metadata,
       downloadYoutube: (url, quality, profile, jobId) => { downloadCalls.push({ url, quality, profile, jobId }); concurrent += 1; peak = Math.max(peak, concurrent); let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }).finally(() => { concurrent -= 1; }); pending.set(jobId, { resolve, reject }); return promise; },
-      cancelYoutube: async (jobId) => { cancelCalls.push(jobId); youtubeListener?.({ jobId, state: 'cancelled', percent: null, message: 'Download cancelled.' }); pending.get(jobId)?.reject(new Error('Download cancelled.')); return true; },
+      cancelYoutube: async (jobId) => { cancelCalls.push(jobId); youtubeListener?.({ jobId, state: 'cancelled', percent: null, message: 'Download stopped.' }); pending.get(jobId)?.reject(new Error('Download stopped.')); return true; },
       onYoutubeEvent: (callback) => { youtubeListener = callback; return () => undefined; },
       queueDelete: (cardId) => { queueDeleteCalls.push(cardId); return new Promise((resolve) => { deleteResolve = () => resolve(deleteOutcome); }); },
     };
@@ -394,15 +394,15 @@ test('FIFO queue, immutable snapshots, handoff, cancellation and deletion', asyn
     expect('queue starts only the first of four FIFO jobs', [downloadCalls.length, peak, rows().length], [1, 1, 4]);
     expect('active-first display: active download first, waiting rows follow in run order', [rows()[0].dataset.state, rows().at(-1).dataset.state], ['downloading', 'queued']);
     elements.get('download-youtube-btn').click();
-    expect('queue prevents exact active/queued duplicate and focuses it', [rows().length, elements.get('youtube-status').textContent, activeElement?.classList.contains('duplicate-highlight')], [4, 'Already in downloads.', true]);
-    clickNamed(rows().at(-1), 'Remove from queue')?.click(); expect('queued Remove uses no IPC and removes row', [rows().length, cancelCalls.length], [3, 0]);
+    expect('queue prevents exact active/queued duplicate and focuses it', [rows().length, elements.get('youtube-status').textContent, activeElement?.classList.contains('duplicate-highlight')], [4, 'This clip is already in Downloads.', true]);
+    clickNamed(rows().at(-1), 'Remove from list')?.click(); expect('queued Remove uses no IPC and removes row', [rows().length, cancelCalls.length], [3, 0]);
     elements.get('download-youtube-btn').click(); expect('removed queued snapshot may be enqueued again', rows().length, 4);
     queueRenderExecutions = 0;
     for (let tick = 1; tick <= 100; tick += 1) youtubeListener({ jobId: downloadCalls[0].jobId, state: 'downloading', percent: tick === 100 ? 42.5 : tick / 2, message: `Downloading ${tick}`, speedBytesPerSecond: tick === 100 ? 1500000 : 1000000, etaSeconds: tick === 100 ? 65 : 100 - tick });
     expect('100 nonterminal progress events render zero times before the controlled deadline', queueRenderExecutions, 0);
     flushControlledTimers();
     expect('100 nonterminal progress events batch to at most two renders', queueRenderExecutions <= 2, true);
-    expect('batched render keeps final percent, speed, ETA, and message', rows().some((row) => texts(row).some((text) => text.includes('Downloading 100 42.5% · 1.5 MB/s · 1m 5s'))), true);
+    expect('batched render keeps final numbers beside the badge, with the state in the row label', rows().some((row) => texts(row).includes('42.5% · 1.5 MB/s · 1m 5s') && texts(row).includes('Downloading') && row.getAttribute('aria-label').includes('Status: Downloading… 42.5% · 1.5 MB/s · 1m 5s')), true);
     queueRenderExecutions = 0;
     youtubeListener({ jobId: downloadCalls[0].jobId, state: 'downloading', percent: 43, message: 'Pending terminal', speedBytesPerSecond: 1500000, etaSeconds: 64 });
     youtubeListener({ jobId: downloadCalls[0].jobId, state: 'failed', percent: 43, message: 'Terminal failure' });
@@ -438,9 +438,9 @@ test('FIFO queue, immutable snapshots, handoff, cancellation and deletion', asyn
     expect('completed timeline handoff uses item bin and previous placement', transferCalls.at(-1), ['timeline', 'card-2', 'clipdock', 'playhead']);
     expect('completed timeline handoff announces its result in the live region', elements.get('youtube-queue-status').textContent, 'Added.');
 
-    const cancelled = rows().find((row) => row.className.includes('state-cancelled')); const cancelledId = cancelled?.dataset.queueId; const cancelledRemove = cancelled && clickNamed(cancelled, 'Remove from queue');
-    expect('cancelled row exposes UI-only Remove from queue', [cancelledRemove?.textContent, cancelCalls.length], ['Remove from queue', 1]); cancelledRemove?.click();
-    expect('cancelled Remove from queue only removes the row', [rows().some((row) => row.dataset.queueId === cancelledId), cancelCalls.length], [false, 1]);
+    const cancelled = rows().find((row) => row.className.includes('state-cancelled')); const cancelledId = cancelled?.dataset.queueId; const cancelledRemove = cancelled && clickNamed(cancelled, 'Remove from list');
+    expect('cancelled row exposes UI-only Remove from list', [cancelledRemove?.textContent, cancelCalls.length], ['Remove from list', 1]); cancelledRemove?.click();
+    expect('cancelled Remove from list only removes the row', [rows().some((row) => row.dataset.queueId === cancelledId), cancelCalls.length], [false, 1]);
 
     elements.get('youtube-profile').value = 'original'; elements.get('youtube-profile').listeners.change(); elements.get('youtube-target-bin').value = 'active'; elements.get('youtube-target-bin').listeners.change(); elements.get('youtube-intent').value = 'playhead'; elements.get('youtube-intent').listeners.change(); elements.get('download-youtube-btn').click();
     const transferJob = downloadCalls.at(-1).jobId; pending.get(transferJob).resolve({ cardId: 'card-transfer', fileName: 'transfer.mp4' }); await flush();
@@ -545,7 +545,7 @@ test('social metadata, provider queue and recovery', async (t) => {
       downloadYoutube: async () => { throw new Error('YouTube route used'); }, cancelYoutube: async () => false, onYoutubeEvent: () => () => undefined,
       loadSocial: () => new Promise((resolve, reject) => loadResolvers.push({ resolve, reject })),
       downloadSocial: (url, quality, profile, jobId) => { downloadCalls.push({ url, quality, profile, jobId }); return new Promise((resolve, reject) => pendingDownloads.set(jobId, { resolve, reject })); },
-      cancelSocial: async (jobId) => { socialCancelCalls.push(jobId); socialListener?.({ jobId, state: 'cancelled', percent: null, message: 'Download cancelled.' }); pendingDownloads.get(jobId)?.reject(new Error('Download cancelled.')); return true; },
+      cancelSocial: async (jobId) => { socialCancelCalls.push(jobId); socialListener?.({ jobId, state: 'cancelled', percent: null, message: 'Download stopped.' }); pendingDownloads.get(jobId)?.reject(new Error('Download stopped.')); return true; },
       onSocialEvent: (callback) => { socialListener = callback; return () => undefined; },
       pexelsKeyStatus: async () => ({ connected: false, persisted: false, message: 'Disconnected' }), pixabayKeyStatus: async () => ({ connected: false, persisted: false, message: 'Disconnected' }), onPixabayEvent: () => () => undefined, onPexelsEvent: () => () => undefined,
       searchPexels: async () => { throw new Error('not used'); }, loadPexels: async () => { throw new Error('not used'); }, downloadPexels: async () => { throw new Error('not used'); }, cancelPexels: async () => false, cancelPexelsRequests: async () => false,
@@ -558,7 +558,7 @@ test('social metadata, provider queue and recovery', async (t) => {
     windowListeners.DOMContentLoaded();
     elements.get('provider-social').click();
     elements.get('social-url').value = 'https://www.instagram.com/reel/ABC_def-123/?utm_source=share'; elements.get('social-url').listeners.input();
-    expect('social tab auto-detects Instagram before load', [elements.get('social-platform-instagram').classList.contains('selected'), elements.get('social-platform-hint').textContent], [true, 'Instagram URL detected.']);
+    expect('social tab auto-detects Instagram before load', [elements.get('social-platform-instagram').classList.contains('selected'), elements.get('social-platform-hint').textContent], [true, 'Instagram link detected.']);
     elements.get('load-social-btn').click(); await flush();
     expect('social actions stay disabled until metadata arrives', [elements.get('load-social-btn').disabled, elements.get('download-youtube-btn').disabled, elements.get('preview-selected-btn').disabled], [true, true, true]);
     loadResolvers[0].resolve({ id: 'social-video-1', platform: 'instagram', source: 'https://www.instagram.com/reel/ABC_def-123', title: 'Social video', duration: 42, channel: 'Creator', thumbnailDataUrl: null, heights: [720], formatSummary: ['720p'] }); await flush();
@@ -570,7 +570,7 @@ test('social metadata, provider queue and recovery', async (t) => {
     elements.get('download-youtube-btn').click(); await flush();
     elements.get('youtube-profile').value = 'fast'; elements.get('youtube-profile').listeners.change(); elements.get('download-youtube-btn').click();
     const rows = () => elements.get('youtube-download-queue').children; const findButton = (row, label) => { const visit = (node) => { for (const child of node.children) { if (child.tagName === 'BUTTON' && child.textContent === label) return child; const hit = visit(child); if (hit) return hit; } return null; }; return visit(row); };
-    const queued = Array.from(rows()).find((row) => row.className.includes('state-queued')); const beforeRemoveCancels = socialCancelCalls.length; findButton(queued, 'Remove from queue').click();
+    const queued = Array.from(rows()).find((row) => row.className.includes('state-queued')); const beforeRemoveCancels = socialCancelCalls.length; findButton(queued, 'Remove from list').click();
     expect('social queued Remove is UI-only', [rows().includes(queued), socialCancelCalls.length], [false, beforeRemoveCancels]);
     const secondJob = downloadCalls[1].jobId; pendingDownloads.get(secondJob).resolve({ cardId: 'social-card', fileName: 'social.mp4' }); await flush();
     const completed = Array.from(rows()).find((row) => row.className.includes('state-completed') && row !== firstRow); findButton(completed, 'Add to timeline').click(); await flush();
@@ -605,7 +605,7 @@ test('Pexels connection states, recovery and disclosure focus', async (t) => {
     const replacement = [elements.get('pexels-connect-btn').disabled, elements.get('pexels-disconnect-btn').disabled, elements.get('pexels-connection-status').textContent, elements.get('pexels-api-key').value, elements.get('pexels-setup').open];
     await context.disconnectPexels();
     const disconnect = [elements.get('pexels-connect-btn').disabled, elements.get('pexels-disconnect-btn').disabled, elements.get('pexels-connection-status').textContent, elements.get('pexels-setup').open];
-    if (JSON.stringify(replacement) !== JSON.stringify([true, false, "Couldn't connect to Pexels: Pexels rejected the API key. Check the key and try again. Your existing connection was kept.", 'candidate_key_123456789012345', true]) || JSON.stringify(disconnect) !== JSON.stringify([true, false, 'Could not disconnect Pexels. The saved credential was not removed.', true]) || statusCalls !== 2 || JSON.stringify([replacement, disconnect]).includes(TEST_KEY) || JSON.stringify([replacement, disconnect]).includes('/private/')) throw new Error('renderer connection recovery lied about state, kept the disclosure closed, or exposed an error detail');
+    if (JSON.stringify(replacement) !== JSON.stringify([true, false, "Couldn't connect to Pexels: Pexels rejected the API key. Check the key and try again. Your existing connection was kept.", 'candidate_key_123456789012345', true]) || JSON.stringify(disconnect) !== JSON.stringify([true, false, "Couldn't disconnect Pexels. The saved key was not removed.", true]) || statusCalls !== 2 || JSON.stringify([replacement, disconnect]).includes(TEST_KEY) || JSON.stringify([replacement, disconnect]).includes('/private/')) throw new Error('renderer connection recovery lied about state, kept the disclosure closed, or exposed an error detail');
   });
   await pexelsTest('renderer stock setup stays on Search; a successful connect with no text focuses the search box', async () => {
     const makeElement = (id) => ({ id, textContent: '', value: '', open: false, disabled: false, dataset: {}, classList: { toggle() {} }, focus() { active = this; } });
@@ -673,7 +673,7 @@ test('command shortcuts enqueue the selected item and open Settings; page keys u
   const f = controlsHarness(t); await f.flush();
   f.elements.get('first-use-ack').click();
   let downloads = 0; f.elements.get('download-youtube-btn').listeners.click = () => { downloads += 1; };
-  // The shortcut acts on the clip detail's download control, so open the detail first.
+  // The shortcut acts on the clip panel's download control, so open the panel first.
   f.elements.get('youtube-search-input').value = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
   f.elements.get('youtube-search-form').listeners.submit({ preventDefault() {} }); await f.flush();
   f.listeners.keydown({ key: 'Enter', metaKey: true, preventDefault() {} });
@@ -721,8 +721,8 @@ test('Settings and Downloads open the managed folder and report bounded errors',
   const f = controlsHarness(t); await f.flush();
   f.elements.get('open-workspace-btn').click(); f.elements.get('open-downloads-folder-btn').click(); await f.flush();
   assert.deepEqual(f.calls.filter((call) => call[0] === 'open-workspace'), [['open-workspace'], ['open-workspace']]);
-  assert.equal(f.elements.get('workspace-status').textContent, 'Could not open the managed ClipDock folder.');
-  assert.equal(f.elements.get('settings-workspace-status').textContent, 'Could not open the managed ClipDock folder.');
+  assert.equal(f.elements.get('workspace-status').textContent, "Couldn't open the ClipDock folder. Check Settings.");
+  assert.equal(f.elements.get('settings-workspace-status').textContent, "Couldn't open the ClipDock folder. Check Settings.");
 });
 
 test('Source Monitor lock respects reduced-motion preference', async (t) => {
@@ -742,5 +742,5 @@ test('successful Pexels disconnect and failed startup status reveal connection s
   f.elements.get('pexels-setup').open = false;
   f.context.window.clipdockAPI.pexelsKeyStatus = async () => { throw new Error('provider detail must stay private'); };
   f.listeners.DOMContentLoaded(); await f.flush();
-  assert.deepEqual([f.elements.get('pexels-setup').open, f.elements.get('pexels-connection-status').textContent], [true, 'Could not check Pexels connection.']);
+  assert.deepEqual([f.elements.get('pexels-setup').open, f.elements.get('pexels-connection-status').textContent], [true, "Couldn't check the Pexels connection."]);
 });

@@ -20,7 +20,7 @@ const find = (root, predicate) => {
   }
   return null;
 };
-const UNREACHABLE = "ClipDock can't reach Resolve. Keep Resolve open, then click Retry.";
+const UNREACHABLE = "ClipDock can't reach Resolve. Keep Resolve open, then click Retry. Downloads still work.";
 
 const readyStatus = (overrides = {}) => ({
   phase: 'ready',
@@ -35,13 +35,13 @@ const noProject = () => readyStatus({
   phase: 'no-project',
   project: { loaded: false, name: null },
   timeline: { loaded: false, name: null },
-  message: 'DaVinci Resolve is connected, but no project is currently open.',
+  message: 'No project is open in Resolve. Open one to add clips; downloads still work.',
   refreshHint: 'Open a project in Resolve, then click Retry.',
 });
 const noTimeline = () => readyStatus({
   phase: 'no-timeline',
   timeline: { loaded: false, name: null },
-  message: 'Project "P" is open, but it has no active timeline.',
+  message: 'Project "P" is open, but no timeline is open.',
   refreshHint: 'Open or create a timeline in Resolve, then click Retry.',
 });
 const bridgeError = () => readyStatus({
@@ -264,7 +264,7 @@ test('an untouched clip switches to Add to Media Pool when a project opens', asy
   assert.equal(h.test.queue()[0].intent, 'import');
 });
 
-for (const [intent, label] of [['import', 'Add to Media Pool'], ['playhead', 'Add at playhead'], ['end', 'Add to timeline end']]) {
+for (const [intent, label] of [['import', 'Add to Media Pool'], ['playhead', 'Add at playhead'], ['end', 'Add to timeline']]) {
   test(`a picked ${label} stays when the project closes and warns before queuing`, async () => {
     const h = await boot(readyStatus());
     await loadYouTube(h);
@@ -274,7 +274,7 @@ for (const [intent, label] of [['import', 'Add to Media Pool'], ['playhead', 'Ad
     await h.flush();
     assert.equal(h.elements.get('download-youtube-btn').textContent, label);
     assert.equal(h.elements.get('host-warn').classList.contains('show'), true);
-    assert.match(h.elements.get('host-warn-text').textContent, /No project is open/);
+    assert.match(h.elements.get('host-warn-text').textContent, /Open a project in Resolve/);
     assert.equal(h.downloads.length, 0);
     h.elements.get('download-youtube-btn').click();
     await h.flush();
@@ -333,7 +333,7 @@ test('no project falls back to Download only, warns before download and queues t
   chooseIntent(h, 'import');
   assert.equal(h.elements.get('download-youtube-btn').textContent, 'Add to Media Pool');
   assert.equal(h.elements.get('host-warn').classList.contains('show'), true);
-  assert.match(h.elements.get('host-warn-text').textContent, /No project is open/);
+  assert.match(h.elements.get('host-warn-text').textContent, /Open a project in Resolve/);
   assert.match(h.elements.get('host-warn-text').textContent, /Open a project/);
   h.elements.get('download-youtube-btn').click();
   await h.flush();
@@ -364,10 +364,10 @@ test('no timeline keeps Add to Media Pool and warns for timeline-only actions', 
   chooseIntent(h, 'import');
   assert.equal(h.elements.get('host-warn').classList.contains('show'), false);
   chooseIntent(h, 'end');
-  assert.equal(h.elements.get('download-youtube-btn').textContent, 'Add to timeline end');
+  assert.equal(h.elements.get('download-youtube-btn').textContent, 'Add to timeline');
   assert.equal(h.elements.get('host-warn').classList.contains('show'), true);
-  assert.match(h.elements.get('host-warn-text').textContent, /No timeline is open/);
-  assert.match(h.elements.get('host-warn-text').textContent, /Open or create a timeline/);
+  assert.match(h.elements.get('host-warn-text').textContent, /Open a timeline in Resolve/);
+  assert.match(h.elements.get('host-warn-text').textContent, /Open a timeline in Resolve/);
 });
 
 test('bridge error falls back to Download only and warns with the Resolve connection instruction', async () => {
@@ -398,7 +398,7 @@ test('a saved Download only and a saved Add to Media Pool both win over the buil
   const savedImport = await boot(noProject(), { 'clipdock.handoff-intent': 'import' });
   assert.equal(savedImport.elements.get('download-youtube-btn').textContent, 'Add to Media Pool');
   assert.equal(savedImport.elements.get('host-warn').classList.contains('show'), true);
-  assert.match(savedImport.elements.get('host-warn-text').textContent, /No project is open/);
+  assert.match(savedImport.elements.get('host-warn-text').textContent, /Open a project in Resolve/);
 });
 
 test('a queued clip keeps its action and a failed Resolve step retries without downloading again', async () => {
@@ -415,11 +415,11 @@ test('a queued clip keeps its action and a failed Resolve step retries without d
   assert.equal(h.test.queue()[0].intent, 'import');
 
   const first = h.transfers.length;
-  h.api.importToMediaPool = async (cardId, bin) => { h.transfers.push({ action: 'import', cardId, bin }); return { ok: false, kind: 'no-project', message: 'No project is open in Resolve. Open a project, then retry.' }; };
+  h.api.importToMediaPool = async (cardId, bin) => { h.transfers.push({ action: 'import', cardId, bin }); return { ok: false, kind: 'no-project', message: 'Open a project in Resolve, then try again.' }; };
   h.downloads[0].resolve({ cardId: 'queued-card', fileName: 'a.mp4' });
   await h.flush();
   assert.equal(h.test.queue()[0].intent, 'import');
-  assert.equal(h.test.queue()[0].transferError, 'No project is open in Resolve. Open a project, then retry.');
+  assert.equal(h.test.queue()[0].transferError, 'Open a project in Resolve, then try again.');
   assert.equal(h.downloads.length, 1);
   const action = () => {
     const row = h.elements.get('youtube-download-queue').children[0];
@@ -427,7 +427,7 @@ test('a queued clip keeps its action and a failed Resolve step retries without d
   };
   assert.ok(action(), 'failed Resolve step row has its existing Add to Media Pool action');
   assert.equal(action().disabled, true);
-  assert.match(action().title, /No project is open/);
+  assert.match(action().title, /Open a project in Resolve/);
 
   h.api.getStatus = async () => readyStatus();
   h.elements.get('refresh-btn').click();
@@ -453,7 +453,7 @@ test('a failed timeline step retries through its existing Add to timeline action
   const calls = [];
   h.api.addToTimeline = async (cardId, bin, placement) => {
     calls.push([cardId, bin, placement]);
-    return { ok: false, kind: 'no-timeline', message: 'The current project has no active timeline. Open a timeline, then retry.' };
+    return { ok: false, kind: 'no-timeline', message: 'No timeline is open. Open a timeline, then try again.' };
   };
   h.downloads[0].resolve({ cardId: 'timeline-card', fileName: 'a.mp4' });
   await h.flush();
@@ -461,9 +461,9 @@ test('a failed timeline step retries through its existing Add to timeline action
     const row = h.elements.get('youtube-download-queue').children[0];
     return find(row, (el) => el.tagName === 'BUTTON' && el.textContent === 'Add to timeline');
   };
-  assert.equal(h.test.queue()[0].transferError, 'The current project has no active timeline. Open a timeline, then retry.');
+  assert.equal(h.test.queue()[0].transferError, 'No timeline is open. Open a timeline, then try again.');
   assert.equal(action().disabled, true);
-  assert.match(action().title, /No timeline is open/);
+  assert.match(action().title, /Open a timeline in Resolve/);
   h.api.getStatus = async () => readyStatus();
   h.elements.get('refresh-btn').click();
   await h.flush();

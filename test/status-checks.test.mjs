@@ -23,14 +23,14 @@ test('status phases, root errors and trimmed project names', async (t) => {
   expect('init failed carries error + retry hint',
     [buildStatus(facts({ initError: 'boom' })).bridge.error,
      buildStatus(facts({ initError: 'boom' })).refreshHint],
-    ['boom', "ClipDock can't reach Resolve. Keep Resolve open, then click Retry."]);
+    ['boom', "ClipDock can't reach Resolve. Keep Resolve open, then click Retry. Downloads still work."]);
   expect('GetResolve null -> bridge-error',
     buildStatus(facts({ initialized: true, resolveError: 'no resolve' })).phase, 'bridge-error');
   expect('connected, no project -> no-project',
     buildStatus(facts({ initialized: true, resolveAvailable: true })).phase, 'no-project');
   expect('no-project message',
     buildStatus(facts({ initialized: true, resolveAvailable: true })).message,
-    'DaVinci Resolve is connected, but no project is currently open.');
+    'No project is open in Resolve. Open one to add clips; downloads still work.');
   expect('project open, no timeline -> no-timeline',
     buildStatus(facts({ initialized: true, resolveAvailable: true, projectName: 'My Cut' })).phase,
     'no-timeline');

@@ -53,7 +53,7 @@ test('settings: an empty writable custom folder is claimed with the ownership ma
 test('settings: a non-empty unowned folder is rejected without mutation', () => withTemp(async (dir) => {
   const chosen = await mkdtemp(path.join(dir, 'chosen-'));
   await writeFile(path.join(chosen, 'keep.txt'), 'keep');
-  assert.throws(() => claimDownloadFolder(ManagedRoot.capture(chosen)), /empty or already owned/);
+  assert.throws(() => claimDownloadFolder(ManagedRoot.capture(chosen)), /empty folder, or a folder ClipDock already uses/);
   assert.deepEqual(await readdir(chosen), ['keep.txt']);
   assert.equal(await readFile(path.join(chosen, 'keep.txt'), 'utf8'), 'keep');
 }));
@@ -85,7 +85,7 @@ test('settings: missing/corrupt/invalid stores fall back; owned values round-tri
   assert.deepEqual(loadDownloadFolder(store, downloads), fallback);
   await writeFile(store, JSON.stringify({downloadFolder: 'relative'}));
   assert.deepEqual(loadDownloadFolder(store, downloads), fallback);
-  assert.throws(() => saveDownloadFolder(store, path.join(dir, 'nope')), /safely owned/);
+  assert.throws(() => saveDownloadFolder(store, path.join(dir, 'nope')), /safely use the selected download folder/);
 }));
 
 test('settings: save is atomic and leaves no temp debris', () => withTemp(async (dir) => {

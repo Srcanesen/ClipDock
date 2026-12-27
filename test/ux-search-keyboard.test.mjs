@@ -254,12 +254,12 @@ test('M24: a YouTube link in the search box replaces a pending word search', asy
   const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
   const status = h.elements.get('youtube-search-status');
   assert.deepEqual(calls, ['cancel', url]);
-  assert.equal(status.textContent, 'Loading YouTube clip…');
+  assert.equal(status.textContent, 'Loading the clip…');
   const visibleRows = [...rows(h)];
   h.searches[0].entry.resolve(pageFor('ocean', 1));
   await h.flush();
   assert.deepEqual([...rows(h)], visibleRows);
-  assert.equal(status.textContent, 'Loading YouTube clip…');
+  assert.equal(status.textContent, 'Loading the clip…');
 
   finishLoad();
   await h.flush();
@@ -371,12 +371,12 @@ test('M28: removing list rows, deleting History, Disconnect and the first-use di
     h.test.queue().push(item('q1', 'One'), item('q2', 'Two'));
     h.test.renderQueue();
     const list = h.elements.get('youtube-download-queue');
-    const remove = (row) => find(row, (el) => el.tagName === 'BUTTON' && el.textContent === 'Remove from queue');
+    const remove = (row) => find(row, (el) => el.tagName === 'BUTTON' && el.textContent === 'Remove from list');
     const oldRemove = remove(list.children[1]);
     oldRemove.focus();
     oldRemove.click();
     assert.equal(h.activeElement.tagName, 'BUTTON');
-    assert.equal(h.activeElement.textContent, 'Remove from queue');
+    assert.equal(h.activeElement.textContent, 'Remove from list');
     assert.notEqual(h.activeElement, oldRemove);
     assert.equal(list.children.length, 1);
     assert.equal(h.activeElement, remove(list.children[0]));

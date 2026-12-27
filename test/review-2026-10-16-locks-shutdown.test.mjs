@@ -45,7 +45,7 @@ test('quit kills pending credential restoration, releases its lock, and rejects 
     assert.deepEqual(child.signals, ['SIGKILL']);
     assert.equal(fs.existsSync(lock), false);
     assert.equal(f.lifecycle.cleanups, 1); assert.equal(clientDisposed, true);
-    assert.match((await status).error, /shutting down/); assert.equal(ran, false);
+    assert.match((await status).error, /ClipDock is closing/); assert.equal(ran, false);
   } finally {child.emit('close', 44); await status; await until(() => !fs.existsSync(lock));}
 });
 
@@ -81,7 +81,7 @@ test('disposing credential lock waiters cancels admission without removing a liv
   const store = new MacKeychainPexelsCredentialStore(() => {calls++; throw Error('unexpected child');}, lock);
   const pending = store.save('A'.repeat(20)).catch(error => error.message);
   await tick(); store.dispose();
-  assert.equal(await pending, 'Could not save the Pexels credential securely.');
+  assert.equal(await pending, 'Could not save the Pexels API key securely.');
   await assert.rejects(store.clear(), /Could not remove/);
   assert.equal((await store.load()).key, null);
   assert.equal(calls, 0); assert.equal(fs.readFileSync(lock, 'utf8'), owner);

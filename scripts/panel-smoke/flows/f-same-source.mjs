@@ -23,27 +23,27 @@ export default {
     await ctx.step('downloading the same source again is refused without a second queue item or file', async () => {
       await driver.click('#surface-nav-search');
       await driver.click('#download-youtube-btn');
-      await driver.waitFor(`document.querySelector('#youtube-status')?.textContent === 'Already in downloads.'`, { equals: true, timeoutMs: 5000, label: 'duplicate download refused' });
+      await driver.waitFor(`document.querySelector('#youtube-status')?.textContent === 'This clip is already in Downloads.'`, { equals: true, timeoutMs: 5000, label: 'duplicate download refused' });
       const status = await driver.text('#youtube-status');
       const cards = await driver.eval(`document.querySelectorAll('#youtube-download-queue .download-card').length`);
       const files = mediaFiles(ctx.downloadFolder).map((file) => path.basename(file));
-      expectEqual('status', 'Already in downloads.', status);
+      expectEqual('status', 'This clip is already in Downloads.', status);
       expectEqual('queue card count unchanged', 1, cards);
       expectEqual('files unchanged', ['Dock Test Clip 06 [ytdock00006].mp4'], files);
-      return { expected: { status: 'Already in downloads.', cards: 1, files: ['Dock Test Clip 06 [ytdock00006].mp4'] }, actual: { status, cards, files }, screenshot: await ctx.screenshot('03-duplicate-queue-refused.png') };
+      return { expected: { status: 'This clip is already in Downloads.', cards: 1, files: ['Dock Test Clip 06 [ytdock00006].mp4'] }, actual: { status, cards, files }, screenshot: await ctx.screenshot('03-duplicate-queue-refused.png') };
     });
 
     await ctx.step('adding the same file to the Media Pool again reuses the existing clip', async () => {
       await driver.click('#surface-nav-queue');
       const first = await driver.text('#youtube-download-queue .download-card [data-field="status"]');
       await driver.clickByText('#youtube-download-queue .download-card', 'Add to Media Pool');
-      await driver.waitFor(`document.querySelector('#youtube-download-queue .download-card [data-field="status"]')?.textContent === 'Already imported to the Active bin — using the existing clip.'`, { equals: true, timeoutMs: 10000, label: 'duplicate import reused clip' });
+      await driver.waitFor(`document.querySelector('#youtube-download-queue .download-card [data-field="status"]')?.textContent === 'Already in the Active bin; using the existing clip.'`, { equals: true, timeoutMs: 10000, label: 'duplicate import reused clip' });
       const second = await driver.text('#youtube-download-queue .download-card [data-field="status"]');
-      expectEqual('first import status', 'Imported 1 clip to the Media Pool.', first);
-      expectEqual('second import status', 'Already imported to the Active bin — using the existing clip.', second);
+      expectEqual('first import status', 'Added 1 clip to the Media Pool.', first);
+      expectEqual('second import status', 'Already in the Active bin; using the existing clip.', second);
       const files = mediaFiles(ctx.downloadFolder).map((file) => path.basename(file));
       expectEqual('files unchanged', ['Dock Test Clip 06 [ytdock00006].mp4'], files);
-      return { expected: { first: 'Imported 1 clip to the Media Pool.', second: 'Already imported to the Active bin — using the existing clip.' }, actual: { first, second, files }, screenshot: await ctx.screenshot('04-duplicate-import-reused.png') };
+      return { expected: { first: 'Added 1 clip to the Media Pool.', second: 'Already in the Active bin; using the existing clip.' }, actual: { first, second, files }, screenshot: await ctx.screenshot('04-duplicate-import-reused.png') };
     });
 
     await ctx.stepResolveOnly('Resolve readback: exactly one clip for the file is in the active bin and nothing was added to the timeline', async () => {

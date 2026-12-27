@@ -21,7 +21,7 @@ export default {
       const password = await driver.eval(`document.querySelector('#stock-key-input')?.type === 'password'`);
       expectEqual('Pexels empty hint', 'Add a Pexels API key to search Pexels.', hint);
       expectEqual('Pexels connection label', 'Disconnected.', pexelsStatus);
-      expectEqual('Pexels save note', 'No Pexels key is connected.', saveNote);
+      expectEqual('Pexels save note', 'No Pexels API key connected.', saveNote);
       expectTrue('Pexels inline key setup visible', inlineVisible);
       expectEqual('Pexels key reason', 'Pexels needs a free API key to search its photos and videos from ClipDock.', why);
       expectEqual('Pexels key link', 'Get a free Pexels API key', link);
@@ -49,7 +49,7 @@ export default {
       const link = await driver.text('#stock-key-link');
       expectEqual('Pixabay empty hint', 'Add a Pixabay API key to search Pixabay.', hint);
       expectEqual('Pixabay connection label', 'Disconnected.', pixabayStatus);
-      expectEqual('Pixabay save note', 'No Pixabay key is connected.', saveNote);
+      expectEqual('Pixabay save note', 'No Pixabay API key connected.', saveNote);
       expectEqual('Pixabay key reason', 'Pixabay needs a free API key to search its videos from ClipDock.', why);
       expectEqual('Pixabay key link', 'Get a free Pixabay API key', link);
       await driver.fill('#youtube-search-input', 'office');
@@ -82,7 +82,7 @@ export default {
       const startTitle = await driver.text('#search-start-title');
       const clearedKey = await driver.value('#stock-key-input');
       expectEqual('Pinterest empty hint', 'Search Pinterest, or paste a Pin link into the search box.', hint);
-      expectEqual('Pinterest status', 'Search Pinterest to browse Pins.', status);
+      expectEqual('Pinterest status', 'Search Pinterest to find Pins.', status);
       expectEqual('Pinterest URL label', 'Pinterest Pin link or pin.it link', label);
       expectEqual('Pinterest URL panel visible', true, panelVisible);
       expectEqual('Pinterest start heading', 'Search Pinterest or paste a Pin link.', startTitle);

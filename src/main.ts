@@ -34,6 +34,7 @@ import { PexelsClient, safePexelsExternal } from './pexels';
 import { PixabayClient, safePixabayExternal } from './pixabay';
 import type { StockClient } from './stock';
 import { MacKeychainPexelsCredentialStore, PexelsCredentialStore, PEXELS_CREDENTIAL, PIXABAY_CREDENTIAL, type CredentialSource, type PexelsCredentialPersistence } from './pexels-credential';
+import { STOCK_SAVED_KEY_INVALID_NOT_REMOVED_MESSAGE, STOCK_SAVED_KEY_INVALID_REMOVED_MESSAGE, stockDisconnectKeyFailureMessage, stockKeySaveFailureMessage } from './messages';
 import { cleanupWorkspaceAsync, inspectWorkspaceAsync } from './workspace';
 import { MEDIA_EXTENSIONS } from './media-extensions';
 import { loadDownloadFolder, claimDownloadFolder, saveDownloadFolder, defaultDownloadFolder } from './settings';
@@ -398,9 +399,9 @@ async function restoreStockCredential(provider: StockProvider, client: Pick<Stoc
   if (client.restoreKey(restored.key, true, restored.message)) return;
   try {
     await credentials.clear();
-    client.restoreStatus('Disconnected. Saved credential was invalid and removed.');
+    client.restoreStatus(STOCK_SAVED_KEY_INVALID_REMOVED_MESSAGE);
   } catch {
-    client.restoreStatus('Disconnected. Saved credential was invalid but could not be removed.');
+    client.restoreStatus(STOCK_SAVED_KEY_INVALID_NOT_REMOVED_MESSAGE);
   }
 }
 
@@ -412,12 +413,12 @@ function stockHandlers(provider: StockProvider, label: string, safeExternal: (ur
       const validated = await client.validateKey(key);
       const previous = client.status();
       const persisted = await credentials.save(validated).catch(() => false);
-      if (!persisted && previous.connected && previous.persisted) throw new Error(`Could not save the new ${label} credential securely. Your existing connection was kept.`);
+      if (!persisted && previous.connected && previous.persisted) throw new Error(stockKeySaveFailureMessage(label));
       return client.setKey(validated, persisted);
     })),
     clear: createSensitiveIpcHandler(requireTrustedSender, () => engineHost.credential(provider, async client => {
       try { await credentials.clear(); }
-      catch { throw new Error(`Could not disconnect ${label} because the saved credential was not removed.`); }
+      catch { throw new Error(stockDisconnectKeyFailureMessage(label)); }
       client.clearKey();
       return client.status();
     })),
@@ -441,7 +442,7 @@ function registerWorkspaceHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.workspaceStatus, createSensitiveIpcHandler(requireTrustedSender, async () => inspectWorkspaceAsync(activeRoot(), ledger.cleanupProtectedPaths()), 'immediate'));
   ipcMain.handle(IPC_CHANNELS.openWorkspace, createSensitiveIpcHandler(requireTrustedSender, async () => { sessionTransferCards.noteAllExposed(); return (await shell.openPath(activeRoot().verify())) === ''; }));
   ipcMain.handle(IPC_CHANNELS.cleanupWorkspace, createSensitiveIpcHandler(requireTrustedSender, async () => {
-    if (busy()) throw new Error('Wait for active downloads or media preparation to finish.');
+    if (busy()) throw new Error('Wait for active downloads or conversions to finish.');
     return engineHost.withFolderChange(() => cleanupWorkspaceAsync(activeRoot(), ledger.cleanupProtectedPaths()));
   }));
 }

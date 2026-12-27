@@ -21,6 +21,7 @@ import { StatusRefreshSession } from './renderer-state/status-session';
 import { ItemOutputSession, formatTimecode, sourceQualityChoices, type RawItemOutput, type OutputDefaults, type StagedSelection, type ResultSelection, cloneOutputDefaults, cloneOutputOverrides, resultOptionsId, cardQualityLabel, cardOutputSummary, profileLabel, intentLabel, isStock, type StockProvider } from './renderer-state/item-output-session';
 import { DownloadQueue, resultKeyFor, selectionRowLabel, type QueueItem as MutableQueueItem, type QueueInsertionMode, type QueueMetadata, type TargetBin, type TimelinePlacement, type YoutubeQuality, type MediaProfile, type AudioFormat, type SubtitleLanguage, type DownloadOptions, type DownloadIntent, type SocialPlatform, type Provider, type PinterestMetadata, type PexelsKind, type PexelsAsset, type QueueState, type MediaCard, type YoutubeChapter, type YoutubeMetadata, type SocialMetadata } from './renderer-state/queue-model';
 import { HistorySession, filterHistoryRecords as filterHistoryRecordsFromSession, type HistoryRecord, type HistoryProviderFilter, type HistoryAvailabilityFilter } from './renderer-state/history-session';
+import { DOWNLOADING_MESSAGE, DOWNLOAD_COMPLETE_MESSAGE, DOWNLOAD_FAILED_MESSAGE, WAITING_MESSAGE, WAITING_FOR_CURRENT_DOWNLOAD_MESSAGE, WAITING_TO_CONVERT_MESSAGE, CONVERTING_MESSAGE, CONVERTING_FOR_RESOLVE_MESSAGE, SEARCH_MIN_CHARS_MESSAGE, SEARCH_MAX_CHARS_MESSAGE, MISSING_FILE_MESSAGE, HISTORY_FILE_DELETED_MESSAGE, REVEAL_FOLDER_OPENED, REVEAL_FOLDER_FAILED, REVEAL_FILE_SHOWN, REVEAL_SUBTITLE_SHOWN, REVEAL_FILE_FAILED, REVEAL_SUBTITLE_FAILED, REVEAL_SUBTITLE_MISSING, isRevealActionMessage, hasHistoryWriteFailure } from './messages';
 type QueueItem = Readonly<MutableQueueItem>;
 type Surface = 'search' | 'queue' | 'library' | 'settings';
 interface PexelsEvent { jobId: string; state: string; percent: number | null; message: string; cardId?: string; fileName?: string; warning?: string; }
@@ -107,7 +108,7 @@ searchSession.subscribe((event) => {
     if (inspectorOpen) setInspectorOpen(false);
     syncMoreOptionsForClip(null, false);
     clearInspectorRequest();
-    setInspectorPrompt('Select a video to inspect.');
+    setInspectorPrompt('Select a clip to see its details.');
     outputSession.select(null);
     outputSession.setSource(null);
     renderedSubtitleCues = null;
@@ -199,7 +200,7 @@ searchSession.subscribe((event) => {
     clearInspectorRequest();
     lastClipRequest = req;
     if (event.provider === 'youtube') {
-      setText('youtube-search-status', 'Loading YouTube clip…');
+      setText('youtube-search-status', 'Loading the clip…');
       stopPreview(); previewSession.invalidate(); outputSession.setSource(null); previewSession.setFailure(false);
       renderedSubtitleCues = null; document.getElementById('subtitle-results')?.replaceChildren(); renderMetadata();
     } else if (event.provider === 'social') {
@@ -223,15 +224,15 @@ searchSession.subscribe((event) => {
     setLoadingMessage(null);
     if (lastClipRequest) dismissSearchProblem(lastClipRequest.id);
     if (event.provider === 'youtube') {
-      outputSession.setSource(view.youtube); setInspectorLoading(false); renderMetadata(); setInspectorPrompt(event.statusText, true); renderRangeUi();
+      outputSession.setSource(view.youtube); setInspectorLoading(false); renderMetadata(); setInspectorPrompt(chooseActionPrompt(), true, true); renderRangeUi();
     } else if (event.provider === 'social') {
-      renderSocialPlatform(view.socialPlatform); setInspectorLoading(false); renderSocialMetadata(); setInspectorPrompt(event.statusText, true);
+      renderSocialPlatform(view.socialPlatform); setInspectorLoading(false); renderSocialMetadata(); setInspectorPrompt(chooseActionPrompt(), true, true);
     } else if (event.provider === 'pinterest') {
       const input = document.getElementById('pinterest-url') as HTMLInputElement | null;
       if (input && view.pinterest) input.value = view.pinterest.source;
-      setInspectorLoading(false); renderPinterestMetadata(); setInspectorPrompt(event.statusText, true);
+      setInspectorLoading(false); renderPinterestMetadata(); setInspectorPrompt(chooseActionPrompt(), true, true);
     } else {
-      setInspectorLoading(false); renderPexelsMetadata(); setInspectorPrompt(event.statusText, true);
+      setInspectorLoading(false); renderPexelsMetadata(); setInspectorPrompt(chooseActionPrompt(), true, true);
     }
   } else if (event.kind === 'metadata-failed') {
     if (event.provider === 'youtube') {
@@ -254,7 +255,7 @@ searchSession.subscribe((event) => {
     if (view.social?.thumbnailDataUrl) setInspectorPoster(view.social.thumbnailDataUrl, view.social.title);
   } else if (event.kind === 'card-busy') {
     updateControls(); updateInlineCardStates();
-    if (view.metadataBusy && view.busyCardKeys.size > 0) setLoadingMessage('Loading clip details… Search and other cards wait until it finishes.');
+    if (view.metadataBusy && view.busyCardKeys.size > 0) setLoadingMessage('Loading the clip… Search and other cards wait until it finishes.');
     else if (!view.metadataBusy) setLoadingMessage(null);
     if (pendingCardRetryFocusKey && event.key === pendingCardRetryFocusKey && !view.busyCardKeys.has(pendingCardRetryFocusKey)) {
       const focusKey = pendingCardRetryFocusKey;
@@ -322,20 +323,20 @@ const downloadQueue = new DownloadQueue({
       ? records.find((entry) => entry.subtitle?.available !== false) ?? records[0]
       : records.find((entry) => entry.available !== false) ?? records[0];
     if (!record) {
-      if (kind === 'subtitle') return { ok: false, message: "Couldn't find this subtitle file in History." };
+      if (kind === 'subtitle') return { ok: false, message: REVEAL_SUBTITLE_MISSING };
       try {
         const opened = typeof window.clipdockAPI.openWorkspace === 'function' ? await window.clipdockAPI.openWorkspace() : false;
         return opened
-          ? { ok: true, message: 'No History entry for this file. Opened the download folder.' }
-          : { ok: false, message: "No History entry for this file. Couldn't open the download folder." };
+          ? { ok: true, message: REVEAL_FOLDER_OPENED }
+          : { ok: false, message: REVEAL_FOLDER_FAILED };
       } catch {
-        return { ok: false, message: "No History entry for this file. Couldn't open the download folder." };
+        return { ok: false, message: REVEAL_FOLDER_FAILED };
       }
     }
     const ok = kind === 'subtitle' ? await window.clipdockAPI.historyRevealSubtitle(record.id) : await window.clipdockAPI.historyReveal(record.id);
     return ok
-      ? { ok: true, message: kind === 'subtitle' ? 'Subtitle shown in folder.' : 'Shown in folder.' }
-      : { ok: false, message: kind === 'subtitle' ? "Couldn't show subtitle file." : "Couldn't show file." };
+      ? { ok: true, message: kind === 'subtitle' ? REVEAL_SUBTITLE_SHOWN : REVEAL_FILE_SHOWN }
+      : { ok: false, message: kind === 'subtitle' ? REVEAL_SUBTITLE_FAILED : REVEAL_FILE_FAILED };
   },
 });
 const queue = downloadQueue.items;
@@ -563,14 +564,14 @@ function wireSplitter(id: string): void {
 async function refreshWorkspace(): Promise<void> {
   try {
     const workspace = await window.clipdockAPI.workspaceStatus();
-    const summary = `${workspace.fileCount} stored files · ${formatBytes(workspace.totalBytes)}`;
+    const summary = `ClipDock folder: ${workspace.fileCount} file${workspace.fileCount === 1 ? '' : 's'} · ${formatBytes(workspace.totalBytes)}`;
     if (Date.now() >= workspaceResultUntil) { setOptionalText('workspace-status', summary); setOptionalText('settings-workspace-status', summary); }
     const cleanup = document.getElementById('cleanup-workspace-btn') as HTMLButtonElement | null;
     if (cleanup) { cleanup.disabled = workspace.cleanupFileCount === 0; cleanup.dataset.count = String(workspace.cleanupFileCount); cleanup.dataset.bytes = String(workspace.cleanupBytes); }
   } catch (err) { if (Date.now() >= workspaceResultUntil) { setOptionalText('workspace-status', (err as Error).message); setOptionalText('settings-workspace-status', (err as Error).message); } }
 }
 async function openWorkspace(): Promise<void> {
-  const error = 'Could not open the managed ClipDock folder.';
+  const error = "Couldn't open the ClipDock folder. Check Settings.";
   try {
     if (await window.clipdockAPI.openWorkspace()) return;
     setOptionalText('workspace-status', error); setOptionalText('settings-workspace-status', error);
@@ -581,9 +582,9 @@ async function openWorkspace(): Promise<void> {
 async function cleanupWorkspace(): Promise<void> {
   const button = $('cleanup-workspace-btn') as HTMLButtonElement;
   const count = Number(button.dataset.count ?? 0), bytes = Number(button.dataset.bytes ?? 0);
-  if (!count || !window.confirm(`Delete ${count} old download${count === 1 ? '' : 's'} (${formatBytes(bytes)})? Current session files are kept.`)) return;
+  if (!count || !window.confirm(`Delete ${count} file${count === 1 ? '' : 's'} (${formatBytes(bytes)}) from the ClipDock folder? Files from this session and files sent to Resolve are kept.`)) return;
   button.disabled = true;
-  try { const result = await window.clipdockAPI.cleanupWorkspace(); workspaceResultUntil = Date.now() + ACTION_RESULT_MS; if (workspaceResultTimer !== null) window.clearTimeout(workspaceResultTimer); workspaceResultTimer = window.setTimeout(() => { workspaceResultTimer = null; void refreshWorkspace(); }, ACTION_RESULT_MS); setOptionalText('workspace-status', `Deleted ${result.deletedFileCount} files · ${formatBytes(result.deletedBytes)} freed`); setOptionalText('settings-workspace-status', `Deleted ${result.deletedFileCount} files · ${formatBytes(result.deletedBytes)} freed`); await refreshWorkspace(); } catch (err) { setOptionalText('workspace-status', (err as Error).message); setOptionalText('settings-workspace-status', (err as Error).message); button.disabled = false; }
+  try { const result = await window.clipdockAPI.cleanupWorkspace(); workspaceResultUntil = Date.now() + ACTION_RESULT_MS; if (workspaceResultTimer !== null) window.clearTimeout(workspaceResultTimer); workspaceResultTimer = window.setTimeout(() => { workspaceResultTimer = null; void refreshWorkspace(); }, ACTION_RESULT_MS); setOptionalText('workspace-status', `Deleted ${result.deletedFileCount} file${result.deletedFileCount === 1 ? '' : 's'} · freed ${formatBytes(result.deletedBytes)}`); setOptionalText('settings-workspace-status', `Deleted ${result.deletedFileCount} file${result.deletedFileCount === 1 ? '' : 's'} · freed ${formatBytes(result.deletedBytes)}`); await refreshWorkspace(); } catch (err) { setOptionalText('workspace-status', (err as Error).message); setOptionalText('settings-workspace-status', (err as Error).message); button.disabled = false; }
 }
 function wireResizableRegions(): void {
   restoreLayoutPreferences();
@@ -728,14 +729,14 @@ function renderDownloadFolderStatus(status: DownloadFolderStatus): void {
   const path = document.getElementById('settings-download-folder');
   if (path) path.title = status.folder;
   setOptionalText('settings-folder-note', status.error ?? (status.userSelected
-    ? 'Custom folder: new downloads and the managed workspace use this location. Files already elsewhere are kept.'
-    : 'Default folder: new downloads land in the ClipDock subfolder of your Downloads folder.'));
+    ? 'Custom folder: new downloads go here. Existing files stay where they are.'
+    : 'Default: new downloads go to Downloads/ClipDock.'));
 }
 async function refreshDownloadFolder(): Promise<void> {
   if (typeof window.clipdockAPI?.downloadFolderStatus !== 'function') return;
   try {
     renderDownloadFolderStatus(await window.clipdockAPI.downloadFolderStatus());
-  } catch (err) { setOptionalText('settings-download-folder', `Download folder unavailable: ${(err as Error).message}`); }
+  } catch (err) { setOptionalText('settings-download-folder', `Can't access the download folder: ${(err as Error).message.replace(/\.$/, '')}. Choose it again.`); }
 }
 async function chooseDownloadFolder(): Promise<void> {
   if (typeof window.clipdockAPI?.chooseDownloadFolder !== 'function') return;
@@ -745,7 +746,7 @@ async function chooseDownloadFolder(): Promise<void> {
     renderDownloadFolderStatus(await window.clipdockAPI.chooseDownloadFolder());
     await refreshWorkspace();
   } catch (err) {
-    setOptionalText('settings-download-folder', `Could not change the download folder: ${(err as Error).message}`);
+    setOptionalText('settings-download-folder', `Couldn't change the download folder: ${(err as Error).message}`);
   } finally {
     if (button) button.disabled = false;
   }
@@ -764,7 +765,7 @@ function renderPexelsConnection(status: PexelsConnectionStatus | null, error = '
   const conn = searchSession.view.stockConnections[source];
   const view = pexelsStatusView(status, conn.connecting, error);
   const indicator = $(`${source}-connection-status`); indicator.textContent = view.text; indicator.dataset.state = view.state;
-  setOptionalText(`${source}-save-note`, !status ? 'Checking connection.' : status.connected ? status.persisted ? 'Saved securely.' : 'Saved for this session.' : `No ${stockLabel(source)} key is connected.`);
+  setOptionalText(`${source}-save-note`, !status ? 'Checking connection.' : status.connected ? status.persisted ? 'Saved securely.' : 'Saved for this session.' : `No ${stockLabel(source)} API key connected.`);
   const input = $(`${source}-api-key`) as HTMLInputElement;
   ($(`${source}-connect-btn`) as HTMLButtonElement).disabled = conn.connecting || conn.connected;
   ($(`${source}-disconnect-btn`) as HTMLButtonElement).disabled = conn.connecting || !conn.connected;
@@ -813,7 +814,7 @@ function renderResolveDestinationCard(): void {
   const phase = hostStatus?.phase ?? 'loading';
   const connected = hostStatus?.bridge?.connected === true;
   const projectName = hostStatus?.project.loaded ? (hostStatus.project.name?.trim() || 'Untitled project') : null;
-  const timelineName = hostStatus?.timeline.loaded ? (hostStatus.timeline.name?.trim() || 'Untitled timeline/comp') : null;
+  const timelineName = hostStatus?.timeline.loaded ? (hostStatus.timeline.name?.trim() || 'Untitled timeline') : null;
   let state = 'checking';
   let project = 'Project…';
   let label = 'Checking Resolve connection…';
@@ -839,11 +840,11 @@ function renderResolveDestinationCard(): void {
   }
   if (destination) {
     const defaults = outputSession.defaults;
-    const bin = defaults.targetBin === 'clipdock' ? 'ClipDock bin' : 'Active Media Pool bin';
+    const bin = defaults.targetBin === 'clipdock' ? 'ClipDock bin' : 'Active bin';
     destination.textContent = defaults.intent === 'import' ? bin
       : defaults.intent === 'end' ? 'End of active timeline'
-      : defaults.intent === 'playhead' ? 'Timeline at playhead'
-      : 'Save file only';
+      : defaults.intent === 'playhead' ? 'At playhead on timeline'
+      : 'Download only';
   }
 }
 function renderStartScreen(): void {
@@ -851,16 +852,16 @@ function renderStartScreen(): void {
   const view = searchSession.view;
   const source: StockProvider = view.provider === 'pixabay' ? 'pixabay' : 'pexels';
   let title = 'Start with a search or link above.';
-  let lead = 'ClipDock downloads online media, converts it if needed, and drops it right into your Resolve project.';
+  let lead = 'ClipDock downloads clips from the web, converts them if needed, and adds them to your Resolve project.';
   let steps = [
     ['Search or paste a video link', 'Use the box above for keywords or direct YouTube, Pinterest, Instagram, X, and Facebook links.'],
-    ['Trim & pick edit-ready formats', 'Preview clips, mark In/Out points, switch to Audio only, or convert to H.264 MP4 / ProRes 422 LT.'],
-    ['Send directly to Resolve', 'Click Add to Media Pool or append straight to your active timeline.'],
+    ['Trim & pick edit-ready formats', 'Preview clips, set In/Out points, switch to Audio only, or convert to H.264 MP4 / ProRes 422 LT.'],
+    ['Send directly to Resolve', 'Click Add to Media Pool or add straight to your active timeline.'],
   ];
   let showSteps = true;
   if (view.provider === 'pinterest') {
     title = 'Search Pinterest or paste a Pin link.';
-    lead = 'Search Pinterest above, or load a public Pinterest Pin URL or pin.it link with the box above. ClipDock downloads it into your Resolve project.';
+    lead = 'Search Pinterest above, or paste a public Pinterest Pin URL or pin.it link into the box. ClipDock downloads it to your Resolve project.';
     showSteps = false;
   } else if (isStock(view.provider)) {
     const label = stockLabel(source);
@@ -871,16 +872,16 @@ function renderStartScreen(): void {
       showSteps = false;
     } else {
       title = `Search ${label} for free stock ${source === 'pixabay' ? 'videos.' : 'photos and videos.'}`;
-      lead = `Use the box above to search free ${label} clips, then send them straight to your Resolve project.`;
+      lead = `Use the box above to search free ${label} clips, then add them straight to your Resolve project.`;
       steps = [
-        [`Search ${label}`, `Type a keyword in the box above and press Search to browse free ${label} ${source === 'pixabay' ? 'videos' : 'photos and videos'}.`],
-        ['Pick a size or format', 'Choose the source size, keep the original, or convert to H.264 MP4 / ProRes 422 LT.'],
-        ['Send directly to Resolve', 'Click Add to Media Pool or append straight to your active timeline.'],
+        [`Search ${label}`, `Type a word in the box above and press Search to browse free ${label} ${source === 'pixabay' ? 'videos' : 'photos and videos'}.`],
+        ['Pick a size or format', 'Choose Original, Fast (H.264 MP4), or Edit-ready (ProRes 422 LT MOV).'],
+        ['Send directly to Resolve', 'Click Add to Media Pool or add straight to your active timeline.'],
       ];
     }
   } else if (view.provider === 'social') {
     title = 'Paste a public video link above.';
-    lead = 'ClipDock loads one public Instagram reel or post, X status, or Facebook video and drops it right into your Resolve project.';
+    lead = 'ClipDock loads one public Instagram reel or post, X status, or Facebook video and adds it to your Resolve project.';
     showSteps = false;
   }
   setOptionalText('search-start-title', title);
@@ -916,7 +917,7 @@ function renderSocialPlatform(platform: SocialPlatform | null, state: 'idle' | '
     indicator.setAttribute('aria-current', active ? 'true' : 'false');
   }
   const hint = document.getElementById('social-platform-hint');
-  if (hint) hint.textContent = platform ? `${socialPlatformLabel(platform)} URL detected.` : 'Paste a supported public video URL.';
+  if (hint) hint.textContent = platform ? `${socialPlatformLabel(platform)} link detected.` : 'Paste a supported public video link.';
 }
 function placementForIntent(intent: DownloadIntent): TimelinePlacement { return intent === 'playhead' ? 'playhead' : 'end'; }
 function formatSpeed(value: number | null): string | null { return value !== null && Number.isFinite(value) && value >= 0 ? `${(value / 1_000_000).toFixed(1)} MB/s` : null; }
@@ -930,22 +931,22 @@ function formatEta(value: number | null): string | null {
 }
 function newId(): string { return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`; }
 
-const RESOLVE_UNREACHABLE = "ClipDock can't reach Resolve. Keep Resolve open, then click Retry.";
+const RESOLVE_UNREACHABLE = "ClipDock can't reach Resolve. Keep Resolve open, then click Retry. Downloads still work.";
 function hostCanImport(): boolean { return !!hostStatus && hostStatus.bridge?.connected === true && hostStatus.project.loaded; }
 function intentUnavailableReason(intent: DownloadIntent): string | null {
   if (intent === 'download') return null;
   if (!hostStatus) return 'Checking Resolve connection.';
   if (hostStatus.phase === 'bridge-error' || hostStatus.bridge?.connected !== true) return RESOLVE_UNREACHABLE;
-  if (!hostStatus.project.loaded) return 'No project is open. Open a project in Resolve, then download.';
-  if (intent !== 'import' && !hostStatus.timeline.loaded) return 'No timeline is open. Open or create a timeline in Resolve, then download.';
+  if (!hostStatus.project.loaded) return 'Open a project in Resolve to add clips.';
+  if (intent !== 'import' && !hostStatus.timeline.loaded) return 'Open a timeline in Resolve to add clips to it.';
   return null;
 }
 function hostActionReason(action: 'import' | 'timeline' | 'drag'): string | null {
   if (!hostStatus) return 'Checking Resolve connection.';
   if (hostStatus.phase === 'ready') return null;
   if (hostStatus.phase === 'bridge-error' || hostStatus.bridge?.connected !== true) return RESOLVE_UNREACHABLE;
-  if (!hostStatus.project.loaded) return 'No project is open. Open a project in Resolve, then try again.';
-  if (action === 'timeline' && !hostStatus.timeline.loaded) return 'No timeline is open. Open or create a timeline in Resolve, then try again.';
+  if (!hostStatus.project.loaded) return 'Open a project in Resolve to add clips.';
+  if (action === 'timeline' && !hostStatus.timeline.loaded) return 'Open a timeline in Resolve to add clips to it.';
   return null;
 }
 function setBannerRetryBusy(busy: boolean): void {
@@ -989,13 +990,13 @@ function refresh(): void {
     document.body.dataset.phase = s.phase;
     setText('bridge-state', s.bridge.connected ? 'Connected' : 'Not connected', s.bridge.connected);
     setText('module-version', s.bridge.moduleVersion ?? '-'); setText('resolve-version', s.bridge.resolveVersion ?? '-');
-    setText('project-name', s.project.loaded ? (s.project.name?.trim() || 'Untitled project') : 'No project open', s.project.loaded); setText('timeline-name', s.timeline.loaded ? (s.timeline.name?.trim() || 'Untitled timeline/comp') : (s.project.loaded ? 'No active timeline/comp' : 'No timeline'), s.timeline.loaded);
-    { const bridgeDot = document.getElementById('bridge-state'); if (bridgeDot) { const stateText = s.bridge.connected ? 'Connected' : 'Not connected'; bridgeDot.setAttribute('aria-label', stateText); bridgeDot.setAttribute('title', stateText); } const pill = document.querySelector('.bridge-pill') as HTMLElement | null; if (pill) { const projectText = s.project.loaded ? (s.project.name?.trim() || 'Untitled project') : 'No project open'; const timelineText = s.timeline.loaded ? (s.timeline.name?.trim() || 'Untitled timeline/comp') : (s.project.loaded ? 'No active timeline/comp' : 'No timeline'); const pillText = `${projectText} - ${timelineText}`; pill.setAttribute('aria-label', pillText); pill.setAttribute('title', pillText); } }
+    setText('project-name', s.project.loaded ? (s.project.name?.trim() || 'Untitled project') : 'No project open', s.project.loaded); setText('timeline-name', s.timeline.loaded ? (s.timeline.name?.trim() || 'Untitled timeline') : 'No timeline', s.timeline.loaded);
+    { const bridgeDot = document.getElementById('bridge-state'); if (bridgeDot) { const stateText = s.bridge.connected ? 'Connected' : 'Not connected'; bridgeDot.setAttribute('aria-label', stateText); bridgeDot.setAttribute('title', stateText); } const pill = document.querySelector('.bridge-pill') as HTMLElement | null; if (pill) { const projectText = s.project.loaded ? (s.project.name?.trim() || 'Untitled project') : 'No project open'; const timelineText = s.timeline.loaded ? (s.timeline.name?.trim() || 'Untitled timeline') : 'No timeline'; const pillText = `${projectText} - ${timelineText}`; pill.setAttribute('aria-label', pillText); pill.setAttribute('title', pillText); } }
     if (Date.now() >= actionResultUntil) setText('message', s.message);
     setText('refresh-hint', s.refreshHint ?? ''); setText('last-updated', `Updated ${new Date().toLocaleTimeString()}`);
     renderResolveDestinationCard();
     if (hostChanged) { if (queue.length) renderQueue(); else updateControls(); renderPlacementWarning(); renderCommonOutputControls(); refreshHistoryHostState(); }
-  }).catch((err) => { if (statusSession.accepts(flight)) { setText('message', `Renderer call failed: ${(err as Error).message}`); if (bannerRetryBusy) setBannerFeedback('Still not connected.'); } }).finally(() => {
+  }).catch((err) => { if (statusSession.accepts(flight)) { setText('message', `ClipDock panel error: ${(err as Error).message}`); if (bannerRetryBusy) setBannerFeedback('Still not connected.'); } }).finally(() => {
     if (!statusSession.holds(flight)) return;
     release();
   });
@@ -1053,7 +1054,7 @@ async function togglePinOnTop(): Promise<void> {
     const pinned = await window.clipdockAPI.setAlwaysOnTop(requested);
     renderPinState(pinned);
   } catch (err) {
-    showActionResult(`Could not ${requested ? 'pin' : 'unpin'} window: ${(err as Error).message}`);
+    showActionResult(`Couldn't ${requested ? 'pin' : 'unpin'} the window: ${(err as Error).message}`);
   } finally {
     pinBusy = false; button.disabled = false;
   }
@@ -1061,7 +1062,7 @@ async function togglePinOnTop(): Promise<void> {
 function readControlValue(id: string, fallback: string): string { return (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)?.value ?? fallback; }
 function readControlChecked(id: string, fallback: boolean): boolean { return (document.getElementById(id) as HTMLInputElement | null)?.checked ?? fallback; }
 const FIXED_COMMON_QUALITIES = ['2160p', '1440p', '1080p', '720p'];
-const MULTI_ITEM_PIN_REASON = 'This Pin has several items, so it downloads each one only.';
+const MULTI_ITEM_PIN_REASON = 'This Pin has several clips, so they can only be downloaded, not added to Resolve.';
 function isMultiItemPinterest(): boolean {
   const view = searchSession.view;
   return view.provider === 'pinterest' && (view.pinterest?.items.length ?? 0) > 1;
@@ -1138,13 +1139,13 @@ function renderEffectiveOutputSummary(): void {
     ? { ...outputSession.defaults, quality: effective.quality }
     : outputSession.defaults;
   if (!multiPin && !keys && line === cardOutputSummary(defaultsForCompare, photo)) {
-    summary.textContent = 'Using common defaults'; summary.classList.add('hidden'); (summary as HTMLElement).hidden = true; summary.setAttribute('aria-hidden', 'true'); return;
+    summary.textContent = 'Using New clip defaults'; summary.classList.add('hidden'); (summary as HTMLElement).hidden = true; summary.setAttribute('aria-hidden', 'true'); return;
   }
   const parts: string[] = [];
-  if (keys) parts.push(`${keys} item override${keys === 1 ? '' : 's'}`);
   if (multiPin) parts.push(line, intentLabel('download'));
   else parts.push(line);
-  summary.textContent = parts.join(' · ');
+  const text = parts.join(' · ');
+  summary.textContent = keys ? `Changed for this clip: ${text}` : text;
   summary.classList.remove('hidden'); (summary as HTMLElement).hidden = false; summary.setAttribute('aria-hidden', 'false');
 }
 function stageIsPhoto(stage: StagedSelection): boolean {
@@ -1158,7 +1159,7 @@ function selectionValuesText(): string {
   const lines = stages.map((stage) => { const photo = stageIsPhoto(stage); const value = { ...cardOutput(stage.key, photo), intent: cardEffectiveIntent(stage.key, photo) }; return cardValuesLine(value, photo); });
   const unique = [...new Set(lines)];
   const custom = stages.some((stage) => Object.keys(outputSession.overrides(stage.key)).length > 0);
-  return `Using ${custom ? 'custom settings' : 'New clip defaults'} (${unique.join(' / ')})`;
+  return `Using ${custom ? 'Custom' : 'New clip defaults'} (${unique.join(' / ')})`;
 }
 function selectionActionText(count: number, intents: DownloadIntent[]): string {
   const unique = [...new Set(intents)];
@@ -1305,16 +1306,16 @@ function renderSearchState(): void {
   pane.setAttribute('aria-busy', String(view.searchBusy));
   const name = providerLabel(view.provider);
   const query = (page?.query ?? (document.getElementById('youtube-search-input') as HTMLInputElement | null)?.value ?? '').trim();
-  let title = 'Nothing on the sheet yet.';
-  let hint = view.provider === 'pixabay' ? (view.stockConnections.pixabay.connected ? 'Search free Pixabay stock videos, free to use.' : 'Add a Pixabay API key to search Pixabay.') : view.provider === 'pexels' ? (view.stockConnections.pexels.connected ? 'Search free Pexels stock: videos and photos, free to use.' : 'Add a Pexels API key to search Pexels.') : view.provider === 'pinterest' ? 'Search Pinterest, or paste a Pin link into the search box.' : 'Search YouTube, or paste a link to a single video.';
-  if (state === 'empty') { title = `No frames for “${query}” on ${name}.`; hint = 'Try fewer words, or look on another source.'; }
+  let title = 'No clips yet.';
+  let hint = view.provider === 'pixabay' ? (view.stockConnections.pixabay.connected ? 'Search free Pixabay stock videos.' : 'Add a Pixabay API key to search Pixabay.') : view.provider === 'pexels' ? (view.stockConnections.pexels.connected ? 'Search free Pexels stock videos and photos.' : 'Add a Pexels API key to search Pexels.') : view.provider === 'pinterest' ? 'Search Pinterest, or paste a Pin link into the search box.' : 'Search YouTube or paste a video link above.';
+  if (state === 'empty') { title = `No ${name} results for “${query}”.`; hint = 'Try fewer words, or choose another source above.'; }
   if (state === 'error' || state === 'hint') {
     if (view.searchValidation) {
-      title = view.searchError ?? 'Enter at least 2 characters.';
-      hint = title === 'Enter at most 100 characters.' ? 'Keep the search to 100 characters or fewer.' : 'Type at least 2 characters and press Search.';
+      title = view.searchError ?? SEARCH_MIN_CHARS_MESSAGE;
+      hint = title === SEARCH_MAX_CHARS_MESSAGE ? 'Keep the search to 100 characters or fewer.' : 'Type at least 2 characters and press Search.';
     } else {
-      title = `${name} didn't answer.`;
-      hint = `${view.searchError ?? ''} Your marked frames are kept.`.trim();
+      title = `${name} search failed.`;
+      hint = [view.searchError ?? '', 'Your selected clips are kept.'].filter(Boolean).join(' ');
     }
   }
   setOptionalText('search-empty-title', title); setOptionalText('search-empty-hint', hint);
@@ -1371,16 +1372,16 @@ function updateControls(): void {
   }
 }
 type YoutubeStatusTone = 'ok' | 'err' | 'trim';
-interface InspectorFooterMessage { message: string; announced: boolean; tone?: YoutubeStatusTone; }
+interface InspectorFooterMessage { message: string; announced: boolean; tone?: YoutubeStatusTone; followsAction?: boolean; }
 type InspectorNoticeKind = 'job' | 'preview' | 'action';
 interface InspectorNotice extends InspectorFooterMessage { settings: string; kind: InspectorNoticeKind; queueId?: string; queueStatuses?: readonly QueueState[]; }
 const LIVE_DUPLICATE_STATUSES: readonly QueueState[] = ['queued', 'downloading', 'preparing', 'transferring'];
 const DOWNLOADED_DUPLICATE_STATUSES: readonly QueueState[] = [...LIVE_DUPLICATE_STATUSES, 'completed'];
-let inspectorPrompt: InspectorFooterMessage = { message: 'Select a video to inspect.', announced: false };
+let inspectorPrompt: InspectorFooterMessage = { message: 'Select a clip to see its details.', announced: false };
 let inspectorNotice: InspectorNotice | null = null;
 
-function setInspectorPrompt(message: string, announced = false): void {
-  inspectorPrompt = { message, announced };
+function setInspectorPrompt(message: string, announced = false, followsAction = false): void {
+  inspectorPrompt = { message, announced, followsAction };
   inspectorNotice = null;
   renderInspectorFooter();
 }
@@ -1444,13 +1445,13 @@ function renderInspectorFooter(range = outputSession.range): void {
     }
   }
   document.getElementById('detail-range-note')?.classList?.toggle?.('sr-only', !!inspectorSuccessState || message.tone === 'trim');
-  paintInspectorFooter(message.message, progress?.percent, progress?.speedBytesPerSecond, progress?.etaSeconds, message.announced, message.tone);
+  paintInspectorFooter(message.message, progress?.percent, progress?.speedBytesPerSecond, progress?.etaSeconds, message.announced, message.tone, progress?.status === 'downloading');
 }
 
-function paintInspectorFooter(message: string, percent: number | null = null, speed: number | null = null, eta: number | null = null, announced = true, tone?: YoutubeStatusTone): void {
+function paintInspectorFooter(message: string, percent: number | null = null, speed: number | null = null, eta: number | null = null, announced = true, tone?: YoutubeStatusTone, downloadingProgress = false): void {
   const details = [percent === null ? null : `${percent.toFixed(1)}%`, formatSpeed(speed), formatEta(eta)].filter(Boolean);
   const status = $('youtube-status');
-  status.setAttribute?.('aria-live', (!announced || (percent !== null && /download/i.test(message))) ? 'off' : 'polite');
+  status.setAttribute?.('aria-live', (!announced || (percent !== null && downloadingProgress)) ? 'off' : 'polite');
   status.textContent = details.length ? `${message} ${details.join(' · ')}` : message;
   status.classList?.toggle?.('ok', tone === 'ok');
   status.classList?.toggle?.('err', tone === 'err');
@@ -1517,7 +1518,7 @@ function successStateForItem(item: QueueItem, completed: number): InspectorSucce
     return { queueId: item.queueId, title: 'Added at playhead', againLabel: 'Add again', detailText: `Saved ${name} at the playhead (${binLabel}${inProject}).` };
   }
   if (item.intent === 'end') {
-    return { queueId: item.queueId, title: 'Added to timeline end', againLabel: 'Add again', detailText: `Saved ${name} at timeline end (${binLabel}${inProject}).` };
+    return { queueId: item.queueId, title: 'Added to the end of the timeline', againLabel: 'Add again', detailText: `Saved ${name} at the end of the timeline (${binLabel}${inProject}).` };
   }
   return { queueId: item.queueId, title: 'Downloaded', againLabel: 'Download again', detailText: completed > 1 ? `Downloaded ${completed} clips.` : `Saved ${name} to Downloads.` };
 }
@@ -2108,7 +2109,7 @@ function updatePreviewButton(): void {
   const reason = document.getElementById('preview-note');
   if (reason) {
     const showFailure = view.provider === 'youtube' && previewSession.failure;
-    reason.textContent = view.provider === 'social' ? 'Preview is unavailable for pasted links.' : view.provider === 'pinterest' ? 'Pinterest preview is unavailable.' : view.provider === 'youtube' ? showFailure ? 'Preview failed. Open on YouTube to continue.' : 'Adaptive quality; YouTube branding and related videos may appear.' : '';
+    reason.textContent = view.provider === 'social' ? 'Preview is unavailable for pasted links.' : view.provider === 'pinterest' ? 'Pinterest preview is unavailable.' : view.provider === 'youtube' ? showFailure ? 'Preview failed. Open on YouTube to continue.' : 'Preview uses adaptive quality and may show YouTube branding or related videos.' : '';
     reason.classList.toggle('hidden', isStock(view.provider));
     reason.classList.toggle('sr-only', !showFailure);
     reason.classList.toggle('err', showFailure);
@@ -2205,9 +2206,9 @@ async function watchYoutube(id: string, startAt?: number): Promise<void> {
   if (searchSession.view.searchBusy || searchSession.view.metadataBusy || !VIDEO_ID.test(id)) return;
   try {
     const opened = await window.clipdockAPI.openYoutubeExternal(id, startAt);
-    if (!opened) { showActionResult('Could not open YouTube. Check your default browser and try again.'); return; }
+    if (!opened) { showActionResult("Couldn't open YouTube. Check your default browser and try again."); return; }
     showActionResult('Opened YouTube in your browser.');
-  } catch { showActionResult('Could not open YouTube. Check your default browser and try again.'); }
+  } catch { showActionResult("Couldn't open YouTube. Check your default browser and try again."); }
 }
 function handleYoutubePreviewState(state: YoutubePreviewState): void {
   if (previewSession.receiveYoutubeState(state) !== 'ended') return;
@@ -2257,7 +2258,7 @@ function wirePreviewControls(): void {
     const command = event.ctrlKey || event.metaKey;
     if (command && event.key.toLowerCase() === 'k') { event.preventDefault(); if (settingsOpen) closeSettings(false); if (currentSurface !== 'search') setSurface('search', false); ($('youtube-search-input') as HTMLInputElement).focus(); return; }
     if (command && event.key === ',') { event.preventDefault(); openSettings(); return; }
-    // The download control lives in the clip detail; act only while it is on screen.
+    // The download control lives in the clip panel; act only while it is on screen.
     if (command && event.key === 'Enter') { if (currentSurface === 'search' && inspectorOpen) { event.preventDefault(); ($('download-youtube-btn') as HTMLButtonElement).click(); } return; }
     if (currentSurface === 'search' && event.key === ' ' && !event.ctrlKey && !event.metaKey) {
       const active = document.activeElement as HTMLElement | null; const tag = active?.tagName ?? '';
@@ -2298,7 +2299,7 @@ function wireSearchResultRow(row: HTMLElement, checkbox: HTMLInputElement): void
   checkbox.addEventListener('click', (event) => event.stopPropagation());
 }
 function appendResultSelection(row: HTMLElement, key: string, title: string): HTMLInputElement {
-  const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.className = 'result-selection'; checkbox.dataset.field = 'selection'; checkbox.checked = outputSession.isStaged(key); checkbox.disabled = selectedQueueLoadBusy; checkbox.setAttribute('aria-label', `${checkbox.checked ? 'Remove' : 'Add'} ${title} ${checkbox.checked ? 'from' : 'to'} the staged selection`);
+  const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.className = 'result-selection'; checkbox.dataset.field = 'selection'; checkbox.checked = outputSession.isStaged(key); checkbox.disabled = selectedQueueLoadBusy; checkbox.setAttribute('aria-label', `${checkbox.checked ? 'Remove' : 'Add'} ${title} ${checkbox.checked ? 'from' : 'to'} the selected clips`);
   checkbox.addEventListener('change', () => { stageResultFromKey(key, checkbox); });
   row.append(checkbox); return checkbox;
 }
@@ -2368,13 +2369,13 @@ function decorateResultCard(row: HTMLElement, key: string, frame: string, code: 
   const grease = document.createElement('span'); grease.className = 'grease'; grease.setAttribute('aria-hidden', 'true'); grease.innerHTML = GREASE_SVG;
   row.append(rebate, grease);
   row.dataset.override = String(Object.keys(outputSession.overrides(key)).length > 0);
-  details.setAttribute('aria-label', `Open clip detail: ${row.dataset.resultTitle ?? ''}`);
+  details.setAttribute('aria-label', `Open clip panel: ${row.dataset.resultTitle ?? ''}`);
   details.addEventListener('click', (event) => { event.stopPropagation?.(); open(event); });
 }
 function overrideFields(overrides: Partial<OutputDefaults>): string {
-  const labels = { profile: 'Profile', quality: 'Quality', mediaMode: 'Mode', audioFormat: 'Audio format', intent: 'After download', targetBin: 'Target bin', subtitles: 'Subtitles', subtitleLanguage: 'Subtitle language', selection: 'Range', selectionPlan: 'Range' };
+  const labels = { profile: 'Output format', quality: 'Quality', mediaMode: 'Download as', audioFormat: 'Audio format', intent: 'After download', targetBin: 'Target bin', subtitles: 'Subtitles', subtitleLanguage: 'Subtitle language', selection: 'Trim', selectionPlan: 'Trim' };
   const keys = [...new Set((Object.keys(overrides) as Array<keyof OutputDefaults>).map((key) => labels[key]))];
-  return keys.length ? `${keys.length} change${keys.length === 1 ? '' : 's'} for this clip: ${keys.join(', ')}` : 'Using defaults';
+  return keys.length ? `Changed for this clip: ${keys.join(', ')}` : 'Using defaults';
 }
 function updateResultOutput(row: HTMLElement, key: string, photo = false): void {
   const output = findResultDescendant(row, (element) => element.dataset.field === 'effective-output');
@@ -2416,15 +2417,19 @@ function fitCardActionLabel(button: HTMLButtonElement): void {
   const full = button.dataset.fullLabel ?? '';
   const short = button.dataset.shortLabel ?? full;
   if (!full) return;
-  if (typeof button.scrollWidth !== 'number' || !button.clientWidth) { button.textContent = full; return; }
-  button.textContent = full;
-  if (button.scrollWidth > button.clientWidth && short !== full) button.textContent = short;
-  if (button.scrollWidth > button.clientWidth) {
-    button.style?.setProperty?.('font-size', '11px');
-    if (button.scrollWidth > button.clientWidth) button.style?.setProperty?.('font-size', '10px');
-  } else {
-    button.style?.removeProperty?.('font-size');
+  const title = button.dataset.cardTitle ?? '';
+  let shown = full;
+  if (typeof button.scrollWidth === 'number' && button.clientWidth) {
+    if (button.scrollWidth > button.clientWidth && short !== full) { button.textContent = short; shown = short; }
+    if (button.scrollWidth > button.clientWidth) {
+      button.style?.setProperty?.('font-size', '11px');
+      if (button.scrollWidth > button.clientWidth) button.style?.setProperty?.('font-size', '10px');
+    } else {
+      button.style?.removeProperty?.('font-size');
+    }
   }
+  button.textContent = shown;
+  button.setAttribute('aria-label', title ? `${shown}: ${title}` : shown);
 }
 function labelCardMainButton(button: HTMLButtonElement, intent: DownloadIntent, title: string): void {
   const full = CARD_ACTION_FULL[intent] ?? CARD_ACTION_FULL.download;
@@ -2432,6 +2437,7 @@ function labelCardMainButton(button: HTMLButtonElement, intent: DownloadIntent, 
   button.dataset.fullLabel = full;
   button.dataset.shortLabel = short;
   button.dataset.intent = intent;
+  button.dataset.cardTitle = title;
   button.setAttribute('aria-label', `${full}: ${title}`);
   fitCardActionLabel(button);
 }
@@ -2466,7 +2472,7 @@ function appendResultCardControls(row: HTMLElement, key: string, title: string, 
   errorRetry.addEventListener('click', (event) => event.stopPropagation?.());
   errorBox.append(errorText, errorRetry);
   const actions = document.createElement('div'); actions.className = 'result-card-actions download-actions'; actions.setAttribute('role', 'group'); actions.setAttribute('aria-label', `Actions for ${title}`); actions.dataset.field = 'card-actions';
-  const playButton = button(previewAvailable ? 'Play' : 'Preview unavailable', play); playButton.className = 'result-play-control play-button'; playButton.dataset.cardControl = 'true'; playButton.dataset.cardAction = 'play'; playButton.dataset.previewAvailable = String(previewAvailable); playButton.disabled = !previewAvailable; playButton.setAttribute('aria-label', previewAvailable ? `Play ${title}` : previewUnavailableLabel); playButton.setAttribute('aria-pressed', 'false');
+  const playButton = button(previewAvailable ? 'Play' : 'Preview unavailable', play); playButton.className = 'result-play-control play-button'; playButton.dataset.cardControl = 'true'; playButton.dataset.cardAction = 'play'; playButton.dataset.previewAvailable = String(previewAvailable); playButton.disabled = !previewAvailable; playButton.setAttribute('aria-label', previewAvailable ? `Play ${title}` : `Preview unavailable: ${title}. ${previewUnavailableLabel}`); playButton.setAttribute('aria-pressed', 'false');
   const thumbnail = findResultDescendant(row, (element) => element.dataset.field === 'thumbnail');
   if (thumbnail) {
     thumbnail.setAttribute('title', 'Click picture to open clip');
@@ -2487,14 +2493,14 @@ function appendResultCardControls(row: HTMLElement, key: string, title: string, 
   const options = document.createElement('div'); options.className = `result-options download-options${optionsOpen ? '' : ' hidden'}`; options.id = resultOptionsId(key); options.dataset.field = 'options'; options.hidden = !optionsOpen; options.setAttribute('aria-hidden', String(!optionsOpen));
   const optionsHead = document.createElement('div'); optionsHead.className = 'result-options-head'; optionsHead.dataset.field = 'options-head';
   const optionsState = document.createElement('span'); optionsState.className = 'result-options-state'; optionsState.dataset.field = 'options-state'; optionsState.textContent = 'Custom';
-  const resetButton = button('Use defaults', () => {
+  const resetButton = button('Use New clip defaults', () => {
     outputSession.reset(key);
     renderSelectionToolbar();
     if (outputSession.selected?.key === key) applyDetailOutput();
     const currentRow = resultRowForKey(key) ?? row;
     const optionsButton = findResultDescendant(currentRow, (element) => element.dataset?.cardAction === 'options') as HTMLButtonElement | null;
     optionsButton?.focus?.();
-  }); resetButton.className = 'result-options-reset'; resetButton.dataset.cardControl = 'true'; resetButton.dataset.cardAction = 'reset-options'; resetButton.title = 'Go back to New clip defaults';
+  }); resetButton.textContent = 'Use New clip defaults'; resetButton.className = 'result-options-reset'; resetButton.dataset.cardControl = 'true'; resetButton.dataset.cardAction = 'reset-options'; resetButton.title = 'Go back to New clip defaults';
   resetButton.addEventListener('click', (event) => event.stopPropagation?.());
   const custom = Object.keys(outputSession.overrides(key)).length > 0;
   optionsHead.hidden = !custom; optionsHead.classList.toggle('hidden', !custom); optionsHead.setAttribute('aria-hidden', String(!custom));
@@ -2515,20 +2521,20 @@ function appendResultCardControls(row: HTMLElement, key: string, title: string, 
     if (isYoutubeCard && effective.mediaMode === 'audio') setOptionFieldHidden(qualityField, true);
   }
   if (isYoutubeCard) {
-    options.append(createResultOptionSelect('Mode', 'mediaMode', effective.mediaMode, [['video', 'Video'], ['audio', 'Audio']], false, (value) => updateResultOption(key, 'mediaMode', value)));
+    options.append(createResultOptionSelect('Download as', 'mediaMode', effective.mediaMode, [['video', 'Video'], ['audio', 'Audio only']], false, (value) => updateResultOption(key, 'mediaMode', value)));
     const audioField = createResultOptionSelect('Audio format', 'audioFormat', effective.audioFormat, [['wav', 'WAV'], ['mp3', 'MP3'], ['m4a', 'AAC (M4A)']], effective.mediaMode !== 'audio', (value) => updateResultOption(key, 'audioFormat', value));
     if (effective.mediaMode !== 'audio') setOptionFieldHidden(audioField, true);
     options.append(audioField);
   }
   const carousel = isPinterestCarousel(key, photo);
-  const intentField = createResultOptionSelect('After download', 'intent', '', [['', ''], ['download', 'Download only'], ['import', 'Add to Media Pool'], ['end', 'Add to timeline'], ['playhead', 'Add at playhead']], false, (value) => updateResultOption(key, 'intent', value));
+  const intentField = createResultOptionSelect('After download', 'intent', '', [['', ''], ['download', 'Download only'], ['import', 'Add to Media Pool'], ['end', 'Add at end of timeline'], ['playhead', 'Add at playhead']], false, (value) => updateResultOption(key, 'intent', value));
   const intentControl = findResultDescendant(intentField, (el) => el.dataset?.field === 'intent') as HTMLSelectElement;
   syncCardIntentControl(intentControl, key, effective.intent);
   options.append(intentField);
   const targetBinField = createResultOptionSelect('Target bin', 'targetBin', effective.targetBin, [['active', 'Active bin'], ['clipdock', 'ClipDock bin']], false, (value) => updateResultOption(key, 'targetBin', value));
   options.append(targetBinField);
   if (carousel) { setOptionFieldHidden(intentField, true); setOptionFieldHidden(targetBinField, true); }
-  const advanced = button('Open advanced options', openInspector); advanced.className = 'result-advanced-action advanced'; advanced.dataset.cardControl = 'true'; advanced.dataset.cardAction = 'advanced'; advanced.setAttribute('aria-label', `Open advanced options for ${title}`); options.append(advanced);
+  const advanced = button('Open clip panel', openInspector); advanced.className = 'result-advanced-action advanced'; advanced.dataset.cardControl = 'true'; advanced.dataset.cardAction = 'advanced'; advanced.setAttribute('aria-label', `Open clip panel for ${title}`); options.append(advanced);
   options.setAttribute('aria-busy', String(busy));
   controls.append(errorBox, actions, options); row.append(controls);
   const existingError = cardErrors.get(key);
@@ -2621,7 +2627,7 @@ function stageResultFromKey(key: string, checkbox: HTMLInputElement): void {
   const row = checkbox.parentElement;
   row?.setAttribute('aria-selected', String(selected));
   row?.classList.toggle('just-marked', selected && !reducedMotion());
-  checkbox.setAttribute('aria-label', `${selected ? 'Remove' : 'Add'} ${selection.title} ${selected ? 'from' : 'to'} the staged selection`);
+  checkbox.setAttribute('aria-label', `${selected ? 'Remove' : 'Add'} ${selection.title} ${selected ? 'from' : 'to'} the selected clips`);
   renderSelectionToolbar();
 }
 function openStockCard(key: string, event: Event): void {
@@ -2758,13 +2764,13 @@ function renderYoutubeSearchStatus(): void {
     return;
   }
   const diagnostic = page?.thumbnailDiagnostic; const thumbnailWarning = diagnostic && diagnostic.total > 0 && (diagnostic.failed === diagnostic.total || diagnostic.failed >= Math.ceil(diagnostic.total / 2)) ? ` · Thumbnails ${diagnostic.total - diagnostic.failed}/${diagnostic.total} · ${diagnostic.reason} · Node ${diagnostic.node}` : '';
-  setText('youtube-search-status', page ? (page.results.length ? `${prefix}Page ${page.page} of ${page.pageCount} · ${page.totalResults} results${thumbnailWarning}` : `${prefix}No results found.`) : 'Search YouTube to browse videos.');
+  setText('youtube-search-status', page ? (page.results.length ? `${prefix}Page ${page.page} of ${page.pageCount} · ${page.totalResults} results${thumbnailWarning}` : `${prefix}No YouTube results found.`) : 'Search YouTube to find clips.');
 }
 function renderPinterestSearchStatus(): void {
   const page = searchSession.view.pinterestPage;
   const prefix = queryResultPrefix(page);
   const diagnostic = page?.thumbnailDiagnostic; const thumbnailWarning = diagnostic && diagnostic.total > 0 && (diagnostic.failed === diagnostic.total || diagnostic.failed >= Math.ceil(diagnostic.total / 2)) ? ` · Thumbnails ${diagnostic.total - diagnostic.failed}/${diagnostic.total} · ${diagnostic.reason} · Node ${diagnostic.node}` : '';
-  setText('youtube-search-status', page ? (page.results.length ? `${prefix}Page ${page.page} of ${page.pageCount} · ${page.totalResults} results${thumbnailWarning}` : `${prefix}No Pinterest results found.`) : 'Search Pinterest to browse Pins.');
+  setText('youtube-search-status', page ? (page.results.length ? `${prefix}Page ${page.page} of ${page.pageCount} · ${page.totalResults} results${thumbnailWarning}` : `${prefix}No Pinterest results found.`) : 'Search Pinterest to find Pins.');
 }
 function renderStockSearchStatus(): void {
   const view = searchSession.view;
@@ -2860,8 +2866,8 @@ function renderInspectorTitle(source: Provider, _id: string, label: string = pro
   const page = source === 'youtube' ? view.youtubePage : isStock(source) ? view.stockPage : source === 'pinterest' ? view.pinterestPage : null;
   const results = (page?.results ?? []) as Array<{ id: string | number }>;
   const index = !outputSession.selected ? -1 : results.findIndex((item) => String(item.id) === outputSession.selected?.resultId);
-  const frame = index >= 0 ? `FRAME ${frameNumber(index, page)}` : 'LINK';
-  setOptionalText('inspector-title', `${frame} ▸ ${label.toUpperCase()}`);
+  const clip = index >= 0 ? `Clip ${(Math.max(1, page?.page ?? 1) - 1) * Math.max(0, (page as { pageSize?: number } | null)?.pageSize ?? 0) + index + 1}` : 'Link';
+  setOptionalText('inspector-title', `${clip} · ${label}`);
 }
 function renderPexelsMetadata(): void {
   document.getElementById('pinterest-item-list')?.classList.add('hidden'); document.getElementById('pinterest-original-note')?.classList.add('hidden');
@@ -2877,7 +2883,7 @@ function renderPexelsMetadata(): void {
   const duration = $('youtube-duration'); duration.classList.add('source-row-duration'); duration.textContent = pexels.kind === 'video' ? formatDuration(pexels.duration) : `${pexels.width ?? '-'}×${pexels.height ?? '-'}`;
   const stock: StockProvider = view.provider === 'pixabay' ? 'pixabay' : 'pexels';
   renderInspectorTitle(stock, String(pexels.id));
-  setVerifiedMetadata(`Verified metadata · ${stockLabel(stock)}`);
+  setVerifiedMetadata(`Details from ${stockLabel(stock)}`);
   const attribution = $('pexels-attribution'); attribution.classList.add('source-row-attribution');
   const credit = button(`${pexels.kind === 'photo' ? 'Photo' : 'Video'} by ${pexels.creator ?? 'creator'} on ${stockLabel(stock)}`, () => { const current = searchSession.view.stock; if (current) void stockApi(stock).open(current.sourceUrl); });
   credit.className = 'link-button';
@@ -2909,7 +2915,7 @@ function renderSocialMetadata(): void {
   const source = $('youtube-channel'); source.classList.add('source-row-source'); source.textContent = social.channel ?? 'Creator unavailable';
   const duration = $('youtube-duration'); duration.classList.add('source-row-duration'); duration.textContent = formatDuration(social.duration);
   renderInspectorTitle('social', social.id, socialPlatformLabel(social.platform));
-  setVerifiedMetadata(`Verified metadata · ${socialPlatformLabel(social.platform)}`);
+  setVerifiedMetadata(`Details from ${socialPlatformLabel(social.platform)}`);
   const attribution = $('pexels-attribution'); attribution.classList.add('source-row-attribution'); attribution.classList.add('hidden');
   const select = $('youtube-quality') as HTMLSelectElement; select.replaceChildren(); const chips = $('quality-chips'); chips.replaceChildren();
   const heights = [...new Set(social.heights.filter((height) => Number.isInteger(height) && height >= 144 && height <= 4320))].sort((a, b) => b - a);
@@ -2942,8 +2948,8 @@ function renderPinterestMetadata(): void {
   const title = $('youtube-title'); title.classList.add('source-row-title'); title.textContent = pinterest.title;
   const source = $('youtube-channel'); source.classList.add('source-row-source'); source.textContent = pinterest.creator ?? 'Creator unavailable';
   renderInspectorTitle('pinterest', pinterest.pinId);
-  const duration = $('youtube-duration'); duration.classList.add('source-row-duration'); duration.textContent = `${pinterest.items.length} item${pinterest.items.length === 1 ? '' : 's'} · ${pinterest.kind === 'carousel' ? 'Carousel' : pinterest.items[0]?.kind === 'image' ? 'Image' : 'Video'}`;
-  setVerifiedMetadata('Verified metadata · Pinterest');
+  const duration = $('youtube-duration'); duration.classList.add('source-row-duration'); duration.textContent = `${pinterest.items.length} clip${pinterest.items.length === 1 ? '' : 's'} · ${pinterest.kind === 'carousel' ? 'Carousel' : pinterest.items[0]?.kind === 'image' ? 'Image' : 'Video'}`;
+  setVerifiedMetadata('Details from Pinterest');
   const attribution = $('pexels-attribution'); attribution.classList.add('hidden');
   const select = $('youtube-quality') as HTMLSelectElement; select.replaceChildren();
   const option = document.createElement('option'); option.value = 'original'; option.textContent = 'Original'; select.append(option);
@@ -2953,7 +2959,7 @@ function renderPinterestMetadata(): void {
   syncMoreOptionsForClip(`pinterest:${pinterest.pinId}`, false);
   list?.replaceChildren();
   for (const item of pinterest.items) {
-    const row = document.createElement('div'); row.className = 'pinterest-item-row'; row.dataset.itemIndex = String(item.index); row.setAttribute('role', 'listitem'); row.textContent = `Item ${item.index} · ${item.kind === 'image' ? 'Image' : 'Video'} · ${item.title}`;
+    const row = document.createElement('div'); row.className = 'pinterest-item-row'; row.dataset.itemIndex = String(item.index); row.setAttribute('role', 'listitem'); row.textContent = `Clip ${item.index} · ${item.kind === 'image' ? 'Image' : 'Video'} · ${item.title}`;
     list?.append(row);
   }
   playSourceLock();
@@ -2964,6 +2970,15 @@ function loadPinterest(url = (document.getElementById('pinterest-url') as HTMLIn
 function loadPexels(id: number): Promise<void> {
   return searchSession.loadStock(id);
 }
+function chooseActionPrompt(): string {
+  const view = searchSession.view;
+  const value = detailOutput();
+  const action = cardActionText(value.intent);
+  if (view.provider === 'youtube' && value.mediaMode === 'audio') return `Choose an audio format, then click ${action}.`;
+  if (isStock(view.provider) && view.stock?.kind === 'photo') return `Choose a size, then click ${action}.`;
+  if (view.provider === 'pinterest') return `Check the options, then click ${action}.`;
+  return `Choose a quality, then click ${action}.`;
+}
 function renderPlacementWarning(): void {
   const warning = document.getElementById('timeline-placement-warning');
   const multiPin = isMultiItemPinterest();
@@ -2972,7 +2987,8 @@ function renderPlacementWarning(): void {
   if (select) select.value = value;
   warning?.classList.toggle('hidden', value !== 'playhead');
   const action = document.getElementById('download-youtube-btn');
-  if (action) { action.textContent = intentLabel(value); action.dataset.intent = value; }
+  if (action) { action.textContent = cardActionText(value); action.dataset.intent = value; }
+  if (inspectorPrompt.followsAction) inspectorPrompt = { ...inspectorPrompt, message: chooseActionPrompt() };
   const note = document.getElementById('multi-item-pin-note');
   if (note) { note.textContent = multiPin ? MULTI_ITEM_PIN_REASON : ''; note.classList.toggle('hidden', !multiPin); }
   // Split button: the menu marks the chosen handoff; a Resolve handoff keeps a plain
@@ -3062,7 +3078,7 @@ function renderMediaMode(): void {
   ($('youtube-subtitle-language') as HTMLSelectElement).disabled = !subtitleOn || view.metadataBusy;
   const audioToggle = document.getElementById('audio-only-toggle') as HTMLInputElement | null;
   if (audioToggle) { audioToggle.checked = audio; audioToggle.disabled = view.metadataBusy; }
-  setOptionalText('audio-only-hint', audio ? 'Sound only, in the format below' : 'Keep picture and sound');
+  setOptionalText('audio-only-hint', audio ? 'Save audio only in the format below' : 'Keep picture and sound');
   renderAudioFormat();
   renderRangeUi();
   renderMoreOptionsSummary();
@@ -3122,13 +3138,15 @@ function renderMoreOptionsSummary(): void {
   const range = outputSession.range;
   const chapterCount = range.chapters.length;
   const selectedChapters = range.selectedChapters.size;
-  const chapterText = selectedChapters > 0
-    ? `${selectedChapters} chapter${selectedChapters === 1 ? '' : 's'}`
-    : `Chapters (${chapterCount})`;
+  const chaptersGroup = document.getElementById('chapters-group');
+  if (chaptersGroup) { const hide = chapterCount === 0; chaptersGroup.classList.toggle('hidden', hide); chaptersGroup.hidden = hide; }
+  const parts: string[] = [];
+  if (selectedChapters > 0) parts.push(`${selectedChapters} chapter${selectedChapters === 1 ? '' : 's'}`);
+  else if (chapterCount > 0) parts.push(`Chapters (${chapterCount})`);
   const subText = output.subtitles
     ? `Subtitles: ${SUBTITLE_LANGUAGE_NAMES[output.subtitleLanguage] ?? output.subtitleLanguage}`
     : 'Subtitles off';
-  summary.textContent = `${chapterText} · ${subText} · ${binText}`;
+  summary.textContent = [...parts, subText, binText].join(' · ');
   summary.dataset.active = String(selectedChapters > 0 || output.subtitles || binActive);
 }
 function syncMoreOptionsForClip(clipKey: string | null, hasChapters: boolean): void {
@@ -3154,12 +3172,12 @@ function trimmedFooterMessage(range: ItemOutputSession['range'], output: OutputD
     const total = formatTimecode(range.sections.reduce((seconds, section) => seconds + section.end - section.start, 0));
     const summary = `${count} sections (${total} in total) —`;
     if (output.intent === 'download') return `${summary} downloaded as ${count} clips.`;
-    const destination = output.intent === 'playhead' ? `at the playhead (${binLabel})` : output.intent === 'end' ? `at timeline end (${binLabel})` : `to ${binLabel}`;
+    const destination = output.intent === 'playhead' ? `at the playhead (${binLabel})` : output.intent === 'end' ? `at the end of the timeline (${binLabel})` : `to ${binLabel}`;
     return `${summary} added as ${count} clips ${destination}.`;
   }
   if (output.intent === 'import') return `Trimmed ${span} — only this section will be added to ${binLabel}.`;
   if (output.intent === 'playhead') return `Trimmed ${span} — only this section will be added at the playhead (${binLabel}).`;
-  if (output.intent === 'end') return `Trimmed ${span} — only this section will be added to timeline end (${binLabel}).`;
+  if (output.intent === 'end') return `Trimmed ${span} — only this section will be added to the end of the timeline (${binLabel}).`;
   return `Trimmed ${span} — only this section will be downloaded.`;
 }
 function renderRangeUi(): void {
@@ -3238,11 +3256,11 @@ function renderSubtitleCues(): void {
   renderedSubtitleCues = cues; renderedSubtitleQuery = cueFilter; cueChecks = [];
   list.replaceChildren();
   for (const { index, cue } of filteredCues) {
-    const row = document.createElement('div'); row.className = 'subtitle-cue subtitle-row ledger-row'; row.dataset.cueIndex = String(index); row.setAttribute('role', 'listitem'); row.setAttribute('aria-label', `Subtitle cue: ${formatDuration(cue.start)} to ${formatDuration(cue.end)}. ${cue.text}`);
-    const label = document.createElement('label'); label.className = 'subtitle-label'; const check = document.createElement('input'); check.type = 'checkbox'; check.checked = selectedCues.has(index); check.dataset.field = 'cue-selection'; check.addEventListener('change', () => { outputSession.toggleCue(index, check.checked); applyDetailOutput(); renderSelectionToolbar(); }); cueChecks.push({ index, check }); label.append(check, document.createTextNode(`Cue ${formatDuration(cue.start)}–${formatDuration(cue.end)} · ${cue.text}`));
+    const row = document.createElement('div'); row.className = 'subtitle-cue subtitle-row ledger-row'; row.dataset.cueIndex = String(index); row.setAttribute('role', 'listitem'); row.setAttribute('aria-label', `Subtitle line: ${formatDuration(cue.start)} to ${formatDuration(cue.end)}. ${cue.text}`);
+    const label = document.createElement('label'); label.className = 'subtitle-label'; const check = document.createElement('input'); check.type = 'checkbox'; check.checked = selectedCues.has(index); check.dataset.field = 'cue-selection'; check.addEventListener('change', () => { outputSession.toggleCue(index, check.checked); applyDetailOutput(); renderSelectionToolbar(); }); cueChecks.push({ index, check }); label.append(check, document.createTextNode(`${formatDuration(cue.start)}–${formatDuration(cue.end)} · ${cue.text}`));
     const preview = button('Preview', () => { const current = outputSession.cue(index); const source = outputSession.range.sourceId; if (current && source) void startYoutubePreview(source, current.start); else reportPreviewFailure('This subtitle line cannot be previewed yet. Load the clip again.'); }); preview.className = 'subtitle-action'; preview.setAttribute('aria-label', `Preview at ${formatDuration(cue.start)}`); row.append(label, preview); list.append(row);
   }
-  if (!filteredCues.length) list.textContent = cues.length ? 'No matching cues.' : 'No subtitle cues.';
+  if (!filteredCues.length) list.textContent = cues.length ? 'No matching subtitle lines.' : 'No subtitle lines.';
 }
 async function searchSubtitles(): Promise<void> {
   if (!searchSession.view.youtube) return;
@@ -3262,7 +3280,7 @@ function renderMetadata(): void {
   const source = $('youtube-channel'); source.classList.add('source-row-source'); source.textContent = youtube.channel ?? 'Channel unavailable';
   const duration = $('youtube-duration'); duration.classList.add('source-row-duration'); duration.textContent = formatDuration(youtube.duration);
   renderInspectorTitle('youtube', youtube.id);
-  setVerifiedMetadata('Verified metadata · YouTube'); playSourceLock();
+  setVerifiedMetadata('Details from YouTube'); playSourceLock();
   const heights = [...new Set(youtube.heights.filter((height) => Number.isInteger(height) && height >= 144 && height <= 4320))].sort((a, b) => b - a);
   const select = $('youtube-quality') as HTMLSelectElement; select.replaceChildren(); const chips = $('quality-chips'); chips.replaceChildren();
   const values: Array<[YoutubeQuality, string]> = sourceQualityChoices(view.provider, heights).map((value) => [value as YoutubeQuality, value === 'best' ? 'Best available' : qualityLabel(Number(value.replace('p', '')))]);
@@ -3364,7 +3382,7 @@ function setInspectorLoading(loading: boolean): void {
     $('youtube-duration').textContent = 'duration' in row ? formatDuration(row.duration) : '';
     setInspectorPoster(row.thumbnailUrl, row.title);
     renderInspectorTitle(view.provider, String(row.id));
-    setVerifiedMetadata('Loading metadata');
+    setVerifiedMetadata('Loading the clip');
   }
   $('quality-chips').replaceChildren();
   for (let i = 0; i < 3; i++) { const chip = document.createElement('span'); chip.className = 'skeleton-chip'; $('quality-chips').append(chip); }
@@ -3407,8 +3425,12 @@ function loadSocial(url = (document.getElementById('social-url') as HTMLInputEle
   return searchSession.loadSocial(url);
 }
 
+function isWaitingToConvert(item: QueueItem): boolean { return item.status === 'preparing' && item.message === WAITING_TO_CONVERT_MESSAGE; }
+function queueStateInfo(item: QueueItem): [string, string] {
+  return item.fileDeleted ? ['fail', 'File deleted'] : item.fileMissing ? ['miss', 'Missing'] : item.status === 'downloading' ? ['dl', 'Downloading'] : item.status === 'preparing' ? (isWaitingToConvert(item) ? ['q', 'Waiting'] : ['cv', 'Converting']) : item.status === 'transferring' ? ['cv', 'Sending to Resolve…'] : item.status === 'queued' ? ['q', 'Waiting'] : item.status === 'failed' ? ['fail', 'Failed'] : item.status === 'cancelled' ? ['fail', 'Stopped'] : item.transferError ? ['fail', 'Not added to Resolve'] : ['ok', 'Downloaded'];
+}
 function queueStateChip(item: QueueItem): HTMLElement | null {
-  const [kind, label] = item.fileDeleted ? ['fail', 'File deleted'] : item.fileMissing ? ['miss', 'Missing'] : item.status === 'downloading' ? ['dl', 'Downloading'] : item.status === 'preparing' ? ['cv', 'Preparing'] : item.status === 'transferring' ? ['cv', 'Handing off'] : item.status === 'queued' ? ['q', 'Queued'] : item.status === 'failed' ? ['fail', 'Failed'] : item.status === 'cancelled' ? ['fail', 'Cancelled'] : item.transferError ? ['fail', 'Handoff failed'] : ['ok', 'Ready'];
+  const [kind, label] = queueStateInfo(item);
   const chip = document.createElement('span'); chip.className = `st ${kind}`; chip.textContent = label; chip.setAttribute('aria-hidden', 'true');
   return chip;
 }
@@ -3418,10 +3440,10 @@ function renderQueueCounts(): void {
   if (clear) clear.disabled = !queue.some(isFinishedQueueItem);
   const working = queue.filter((item) => item.status === 'downloading' || item.status === 'preparing' || item.status === 'transferring').length;
   const waiting = queue.filter((item) => item.status === 'queued').length;
-  setOptionalText('queue-counts', `${working} working · ${waiting} queued`);
+  setOptionalText('queue-counts', `${working} downloading · ${waiting} waiting`);
   const count = document.getElementById('queue-tab-count');
   if (count) { count.textContent = String(working + waiting); count.classList.toggle('hidden', working + waiting === 0); count.classList.toggle('live', working > 0); }
-  document.getElementById('surface-nav-queue')?.setAttribute('aria-label', working + waiting ? `Downloads, ${working} working, ${waiting} queued` : 'Downloads');
+  document.getElementById('surface-nav-queue')?.setAttribute('aria-label', working + waiting ? `Downloads, ${working} downloading, ${waiting} waiting` : 'Downloads');
 }
 function scheduleQueueRender(immediate = false, item?: QueueItem): void {
   if (immediate) { if (queueRenderTimer !== null) { window.clearTimeout(queueRenderTimer); queueRenderTimer = null; } dirtyQueueProgress.clear(); renderQueue(); return; }
@@ -3433,7 +3455,7 @@ function scheduleQueueRender(immediate = false, item?: QueueItem): void {
       const current = queue.find(candidate => candidate.queueId === id);
       const view = queueProgressViews.get(id);
       if (!current || !view) continue;
-      view.status.textContent = queueStatusText(current);
+      view.status.textContent = queueVisibleStatus(current);
       view.row.setAttribute('aria-label', `Source: ${current.title}. Operation: ${intentLabel(current.intent)}. Status: ${queueStatusText(current)}.`);
       if (view.progress) view.progress.value = current.percent ?? 0;
     }
@@ -3445,23 +3467,45 @@ function scheduleQueueRender(immediate = false, item?: QueueItem): void {
 function announceQueueStatus(item: QueueItem): void {
   if (announcedQueueStates.get(item) === item.status) return;
   announcedQueueStates.set(item, item.status);
-  const label = item.status === 'queued' ? 'Queued' : item.status === 'downloading' ? 'Downloading' : item.status === 'preparing' ? 'Preparing file' : item.status === 'transferring' ? item.intent === 'import' ? 'Adding to Media Pool' : 'Adding to timeline' : item.status === 'completed' ? 'Completed' : item.status === 'failed' ? 'Failed' : 'Cancelled';
+  const label = item.status === 'queued' ? 'Waiting' : item.status === 'downloading' ? 'Downloading' : item.status === 'preparing' ? (isWaitingToConvert(item) ? 'Waiting to convert' : 'Converting') : item.status === 'transferring' ? item.intent === 'import' ? 'Adding to Media Pool' : 'Adding to timeline' : item.status === 'completed' ? 'Completed' : item.status === 'failed' ? 'Failed' : 'Stopped';
   $('youtube-queue-status').textContent = `${label}: ${item.title}`;
 }
+function queueProgressDetails(item: QueueItem): string[] {
+  return [item.percent === null ? null : `${item.percent.toFixed(1)}%`, formatSpeed(item.speedBytesPerSecond), formatEta(item.etaSeconds)].filter((value): value is string => !!value);
+}
 function queueStatusText(item: QueueItem): string {
-  if (item.fileDeleted) return 'File deleted. Download again to use this item.';
-  if (item.fileMissing) return 'This file is missing from disk. Remove from list, or download it again.';
+  if (item.fileDeleted) return 'File deleted. Download it again to use this clip.';
+  if (item.fileMissing) return MISSING_FILE_MESSAGE;
   if (item.status === 'downloading') {
-    const details = [item.percent === null ? null : `${item.percent.toFixed(1)}%`, formatSpeed(item.speedBytesPerSecond), formatEta(item.etaSeconds)].filter(Boolean);
-    const phase = item.message && /download/i.test(item.message) ? item.message : 'Downloading…';
-    return details.length ? `${phase} ${details.join(' · ')}` : phase;
+    const details = queueProgressDetails(item);
+    return details.length ? `${DOWNLOADING_MESSAGE} ${details.join(' · ')}` : DOWNLOADING_MESSAGE;
   }
-  if (item.status === 'preparing') return 'Preparing file…';
-  if (item.status === 'completed') return item.transferError ? `Downloaded · handoff failed: ${item.transferError}` : item.actionError || item.message || (item.intent === 'download' ? 'Download complete.' : 'Handoff complete.');
-  if (item.status === 'failed') return item.actionError ? `Failed: ${item.message} ${item.actionError}` : `Failed: ${item.message}`;
-  if (item.status === 'cancelled') return item.actionError ? `Cancelled. ${item.actionError}` : 'Cancelled.';
+  if (item.status === 'preparing') return isWaitingToConvert(item) ? WAITING_TO_CONVERT_MESSAGE : item.intent === 'download' ? CONVERTING_MESSAGE : CONVERTING_FOR_RESOLVE_MESSAGE;
+  if (item.status === 'completed') {
+    if (item.transferError) {
+      const destination = item.intent === 'import' ? 'Media Pool' : 'timeline';
+      return `Saved to Downloads, but couldn't add it to the ${destination}: ${item.transferError}`;
+    }
+    return item.actionError || item.message || (item.intent === 'download' ? DOWNLOAD_COMPLETE_MESSAGE : 'Sent to Resolve.');
+  }
+  if (item.status === 'failed') {
+    const reason = item.actionError ? `${item.message} ${item.actionError}` : item.message;
+    const head = reason === DOWNLOAD_FAILED_MESSAGE ? DOWNLOAD_FAILED_MESSAGE : `Download failed: ${/[.!?]$/.test(reason) ? reason : `${reason}.`}`;
+    return `${head} Click Retry, or Remove from list.`;
+  }
+  if (item.status === 'cancelled') return item.actionError ? `Stopped. ${item.actionError}` : 'Stopped.';
   if (item.status === 'transferring') return item.message || (item.intent === 'import' ? 'Adding to Media Pool…' : 'Adding to timeline…');
-  return item.message || 'Queued.';
+  return item.message || WAITING_MESSAGE;
+}
+// Downloads rows already have a state badge beside this line, so it adds only
+// what the badge does not say. Screen readers use queueStatusText instead.
+function queueVisibleStatus(item: QueueItem): string {
+  if (item.status === 'downloading') return queueProgressDetails(item).join(' · ');
+  if (item.status === 'queued') return queue.some((entry) => entry.status === 'downloading' || entry.status === 'preparing') ? WAITING_FOR_CURRENT_DOWNLOAD_MESSAGE : '';
+  if (item.fileDeleted) return 'Download it again to use this clip.';
+  if (item.status === 'cancelled') return item.actionError || '';
+  if (item.status === 'preparing' && !isWaitingToConvert(item)) return '';
+  return queueStatusText(item);
 }
 function downloadsConfirmation(added: number): string {
   const base = `Added ${added} clip${added === 1 ? '' : 's'} to Downloads.`;
@@ -3542,7 +3586,7 @@ async function fallbackTransfer(item: QueueItem, action: 'import' | TimelinePlac
 }
 function removeFromQueue(queueId: string): void { downloadQueue.remove(queueId); }
 function hasUnrecordedHistory(item: QueueItem): boolean {
-  return item.status === 'completed' && !!item.warning?.includes('Download history could not be updated.');
+  return item.status === 'completed' && hasHistoryWriteFailure(item.warning);
 }
 function isFinishedQueueItem(item: QueueItem): boolean {
   return ['completed', 'failed', 'cancelled'].includes(item.status) && !item.handingOff && !item.deleting && item.queueId !== downloadQueue.activeId && !hasUnrecordedHistory(item);
@@ -3557,7 +3601,7 @@ function clearFinishedDownloads(): void {
   if (target) { if (target.getAttribute('tabindex') === null && target.tabIndex < 0) target.setAttribute('tabindex', '-1'); target.focus?.(); }
 }
 function stopQueueItem(item: QueueItem): void { void downloadQueue.stop(item.queueId); }
-const resolveOfflineWarning = ' This file was sent to DaVinci Resolve. Deleting it takes the clip offline there.';
+const resolveOfflineWarning = ' It was sent to Resolve; that clip will go offline there.';
 const queueDeleteConfirmations = new Set<string>();
 async function deleteQueueFile(item: QueueItem): Promise<void> {
   if (item.fileDeleted || item.fileMissing || item.status !== 'completed' || !item.cardId || item.queueId === downloadQueue.activeId || item.deleting || item.handingOff || queueDeleteConfirmations.has(item.queueId)) return;
@@ -3573,7 +3617,7 @@ async function deleteQueueFile(item: QueueItem): Promise<void> {
 function repeatQueueItem(item: QueueItem, again = false): void {
   const result = downloadQueue.repeat(item.queueId, again);
   if (result.duplicate) {
-    setInspectorNotice(again ? 'Already queued.' : 'Already in downloads.', false, undefined, 'action', { queueId: result.duplicate, statuses: again ? LIVE_DUPLICATE_STATUSES : DOWNLOADED_DUPLICATE_STATUSES });
+    setInspectorNotice('This clip is already in Downloads.', false, undefined, 'action', { queueId: result.duplicate, statuses: again ? LIVE_DUPLICATE_STATUSES : DOWNLOADED_DUPLICATE_STATUSES });
     postPassingMessage('This clip is already in Downloads.', 'info', SHOW_DOWNLOADS_ACTION);
     focusQueueItem(result.duplicate);
   }
@@ -3669,7 +3713,7 @@ function renderQueue(): void {
       const payload = selectedQueueDragCards(item.cardId);
       if (Array.isArray(payload) && payload.length > 1) dragHintText = `Drag ${payload.length} selected to Resolve`;
     }
-    if (canResolveDrag) { row.draggable = true; row.setAttribute('aria-label', `Source: ${item.title}. Operation: ${intentLabel(item.intent)}. Status: Ready. ${dragHintText} or use the handoff buttons.${file}`); row.addEventListener('dragstart', (event) => { if (isSelectableQueueItem(item)) startCardDrag(event, selectedQueueDragCards(item.cardId as string)); else event.preventDefault(); }); }
+    if (canResolveDrag) { row.draggable = true; row.setAttribute('aria-label', `Source: ${item.title}. Operation: ${intentLabel(item.intent)}. Status: Downloaded. ${dragHintText}, or use the buttons below.${file}`); row.addEventListener('dragstart', (event) => { if (isSelectableQueueItem(item)) startCardDrag(event, selectedQueueDragCards(item.cardId as string)); else event.preventDefault(); }); }
     if (item.status === 'completed' && typeof item.cardId === 'string' && item.cardId.trim().length > 0) {
       const check = document.createElement('input'); check.type = 'checkbox'; check.className = 'download-selection'; check.dataset.field = 'selection'; check.checked = selected; check.disabled = !selectable; check.setAttribute('aria-label', `${selected ? 'Deselect' : 'Select'} ${item.fileName ?? item.title} for a Resolve drag`); check.addEventListener('change', () => setQueueSelection(item, check.checked));
       row.append(check);
@@ -3680,8 +3724,8 @@ function renderQueue(): void {
     const meta = document.createElement('p'); meta.className = 'hint operation-meta'; meta.dataset.field = 'operation'; const sourceLabel = item.provider === 'social' ? socialPlatformLabel(item.platform ?? null) : item.provider === 'pinterest' ? `${item.pinterestItem?.kind === 'image' ? 'Image' : 'Video'} · ${item.pinterestItem?.kind === 'image' ? 'Original' : profileLabel(item.profile)}` : isStock(item.provider) ? `${item.pexelsAsset?.kind === 'photo' ? 'Photo' : profileLabel(item.profile)} · ${item.quality}` : item.options.mediaMode === 'audio' ? item.options.audioFormat === 'm4a' ? 'AAC (M4A)' : item.options.audioFormat.toUpperCase() : `${profileLabel(item.profile)} · ${item.deliveredQuality ?? item.quality}`;
     const rangeLabel = selectionRowLabel(item.options.selection);
     meta.textContent = `${rangeLabel ? `${rangeLabel} · ` : ''}${sourceLabel} · ${intentLabel(item.intent)} · Source: ${source}${item.channel ? ` · Creator: ${item.channel}` : ''}`;
-    const actionNote = item.status === 'completed' && !item.transferError && !item.actionError && (/^No History entry|^Shown in folder\.|^Subtitle shown in folder\./.test(item.message ?? ''));
-    const status = document.createElement('p'); status.className = item.fileMissing ? 'message queue-state operation-status missing' : item.transferError || item.actionError ? 'message err queue-state operation-status' : actionNote ? 'message queue-state operation-status note' : 'message queue-state operation-status'; status.dataset.state = item.status; status.dataset.field = 'status'; if (item.transferError || item.actionError || item.fileMissing || item.status === 'failed') status.tabIndex = 0; status.textContent = queueStatusText(item);
+    const actionNote = item.status === 'completed' && !item.transferError && !item.actionError && isRevealActionMessage(item.message);
+    const status = document.createElement('p'); status.className = item.fileMissing ? 'message queue-state operation-status missing' : item.transferError || item.actionError ? 'message err queue-state operation-status' : actionNote ? 'message queue-state operation-status note' : 'message queue-state operation-status'; status.dataset.state = item.status; status.dataset.field = 'status'; if (item.transferError || item.actionError || item.fileMissing || item.status === 'failed') status.tabIndex = 0; status.textContent = queueVisibleStatus(item);
     const statusLine = document.createElement('div'); statusLine.className = 'status-line';
     const chip = queueStateChip(item); if (chip) statusLine.append(chip);
     statusLine.append(status); details.append(title, meta, statusLine);
@@ -3705,10 +3749,10 @@ function renderQueue(): void {
     const actions = document.createElement('div'); actions.className = 'dock-actions operation-actions'; actions.setAttribute('role', 'group'); actions.setAttribute('aria-label', `Actions for ${item.title}`);
     if (item.queueId === downloadQueue.activeId) {
       if (item.status === 'downloading' || item.status === 'preparing') { const stop = button('Stop', () => stopQueueItem(item)); stop.dataset.icon = 'stop'; stop.disabled = !!item.stopping; actions.append(stop); }
-    } else if (item.status === 'queued') { const remove = button('Remove from queue', () => removeFromQueue(item.queueId)); remove.className = 'ghost'; remove.dataset.icon = 'x'; actions.append(remove); }
+    } else if (item.status === 'queued') { const remove = button('Remove from list', () => removeFromQueue(item.queueId)); remove.className = 'ghost'; remove.dataset.icon = 'x'; actions.append(remove); }
     else if (item.status === 'failed' || item.status === 'cancelled') {
       const retryButton = button('Retry', () => retry(item)); retryButton.dataset.icon = 'retry';
-      const remove = button('Remove from queue', () => removeFromQueue(item.queueId)); remove.className = 'ghost'; remove.dataset.icon = 'x';
+      const remove = button('Remove from list', () => removeFromQueue(item.queueId)); remove.className = 'ghost'; remove.dataset.icon = 'x';
       actions.append(retryButton, remove);
     }
     else if (item.status === 'completed' && item.cardId) {
@@ -3725,7 +3769,7 @@ function renderQueue(): void {
       if (importReason) { importAction.title = importReason; importAction.setAttribute('aria-label', `${importLabel}. ${importReason}`); }
       if (timelineReason) { timelineAction.title = timelineReason; timelineAction.setAttribute('aria-label', `Add to timeline. ${timelineReason}`); }
       const again = button('Download again', () => downloadAgain(item));
-      const remove = button('Remove from queue', () => removeFromQueue(item.queueId));
+      const remove = button('Remove from list', () => removeFromQueue(item.queueId));
       const deleteFile = button('Delete file', () => deleteQueueFile(item));
       deleteFile.disabled = !!item.fileDeleted || !!item.fileMissing || !!item.deleting || !!item.handingOff;
       if (canResolveDrag) { const dragHint = document.createElement('span'); dragHint.className = 'handoff-drag-hint operation-drag-hint'; dragHint.textContent = dragHintText; actions.append(dragHint); }
@@ -3785,7 +3829,7 @@ async function enqueueResultCard(key: string, selection: ResultSelection | undef
 async function enqueueSelected(): Promise<void> {
   if (selectedQueueLoadBusy || !outputSession.stagedCount) return;
   const snapshot = [...outputSession.staged.values()].map((stage) => ({ ...stage, snapshot: cloneOutputDefaults(stage.snapshot), overrides: cloneOutputOverrides(stage.overrides) }));
-  selectedQueueLoadBusy = true; renderSelectionToolbar(); renderSearchResults(); setSelectionStatus(`Loading metadata for ${snapshot.length} selected item${snapshot.length === 1 ? '' : 's'}…`, true);
+  selectedQueueLoadBusy = true; renderSelectionToolbar(); renderSearchResults(); setSelectionStatus(`Loading ${snapshot.length} selected clip${snapshot.length === 1 ? '' : 's'}…`, true);
   let added = 0; const failures: Array<{ stage: StagedSelection; selection?: ResultSelection; reason: string; text: string }> = [];
   for (const stage of snapshot) {
     try {
@@ -3800,7 +3844,7 @@ async function enqueueSelected(): Promise<void> {
     }
   }
   selectedQueueLoadBusy = false;
-  const retained = failures.length ? ` ${failures.length} failed selection${failures.length === 1 ? '' : 's'} retained for retry: ${failures.map((f) => f.text).join('; ')}` : '';
+  const retained = failures.length ? ` ${failures.length} failed clip${failures.length === 1 ? '' : 's'} kept selected for retry: ${failures.map((f) => f.text).join('; ')}` : '';
   const summary = `${added ? downloadsConfirmation(added) : 'No clips were added to Downloads.'}${retained}`;
   setSelectionStatus(summary, false);
   for (const entry of failures) {
@@ -3854,7 +3898,7 @@ function enqueue(again = false): void {
       if (clipReq.key) dismissSearchProblem(`card:${clipReq.key}`);
       if (!passingMessage || passingMessage.queueIds?.some((id) => previous?.items.has(id))) postPassingMessage(downloadsConfirmation(addedIds.length), 'success', SHOW_DOWNLOADS_ACTION, undefined, addedIds);
     } else if (duplicate) {
-      setInspectorNotice('Already in downloads.', false, undefined, 'action', { queueId: duplicate, statuses: DOWNLOADED_DUPLICATE_STATUSES });
+      setInspectorNotice('This clip is already in Downloads.', false, undefined, 'action', { queueId: duplicate, statuses: DOWNLOADED_DUPLICATE_STATUSES });
       postPassingMessage('This clip is already in Downloads.', 'info', SHOW_DOWNLOADS_ACTION);
       focusQueueItem(duplicate);
     }
@@ -3903,7 +3947,7 @@ function paintProviderChrome(next: Provider): void {
   // Pixabay requires naming the result source wherever results are shown.
   if (isStock(next)) { setOptionalText('stock-credit-lead', next === 'pixabay' ? 'Results from' : 'Media provided by'); setOptionalText('pexels-link', stockLabel(next)); }
   ($('youtube-search-input') as HTMLInputElement).placeholder = isStock(next) ? `Search ${stockLabel(next)}` : next === 'pinterest' ? 'Search Pinterest or paste a Pin link' : next === 'social' ? 'Paste an Instagram, X or Facebook link' : 'Search YouTube or paste a video link';
-  $('metadata-verified').textContent = isStock(next) ? stockLabel(next) : next === 'social' ? 'Social' : next === 'pinterest' ? 'Pinterest' : 'Verified metadata';
+  $('metadata-verified').textContent = isStock(next) ? stockLabel(next) : next === 'social' ? 'Social' : next === 'pinterest' ? 'Pinterest' : 'Clip panel';
 }
 function setProvider(next: Provider): void {
   if (searchSession.view.provider === next) return;
@@ -3999,8 +4043,8 @@ function paintHistoryPreparation(id: string): void {
   const view = historyPreparationViews.get(id);
   if (!view) return;
   const run = historySession.getPreparation(id);
-  view.badge.textContent = run ? `Converting…${run.percent === null ? '' : ` ${Math.round(run.percent)}%`}` : 'Not converted';
-  const label = run ? 'Cancel' : 'Retry conversion';
+  view.badge.textContent = run ? `Converting…${run.percent === null ? '' : ` ${Math.round(run.percent)}%`}` : 'Conversion failed';
+  const label = run ? 'Stop' : 'Convert again';
   view.label.textContent = label;
   view.icon.setAttribute('href', run ? '#i-x' : '#i-retry');
   view.control.setAttribute('aria-label', `${label}: ${view.fileName}`);
@@ -4016,7 +4060,7 @@ async function historyAction(recordOrId: HistoryRecord | string, action: string)
       historySession.clearDeleteResult();
       const current = resolveHistoryRecord(recordOrId);
       if (!current) return;
-      if (!window.confirm(`Remove ${current.fileName} from history? A ClipDock-managed file is deleted only when it is safe and no other record uses it.${current.sentToResolve ? resolveOfflineWarning : ''}`)) return;
+      if (!window.confirm(`Remove “${current.fileName}” from History? A file saved by ClipDock is deleted only when it is safe and no other record uses it.${current.sentToResolve ? resolveOfflineWarning : ''}`)) return;
       const outcome = await historySession.deleteSingle(current.id);
       showActionResult(outcome.message, outcome.ok);
     } else if (action === 'reveal' || action === 'reveal-subtitle' || action === 'source' || action === 'copy' || action === 'relink') {
@@ -4051,7 +4095,7 @@ async function refreshHistory(periodic = false): Promise<void> {
 }
 async function clearHistory(): Promise<void> {
   historySession.clearDeleteResult();
-  if (!window.confirm('Clear all History entries and thumbnails? Downloaded files will be kept.')) return;
+  if (!window.confirm('Clear all History? Downloaded files stay on your computer.')) return;
   await historySession.clearAll();
 }
 function updateHistorySelection(): void {
@@ -4142,8 +4186,8 @@ function paintHistoryFeedback(id: string): void {
   if (feedback) element.parentElement?.removeAttribute('aria-hidden');
 }
 const HISTORY_EMPTY_COPY = {
-  none: ['Nothing downloaded yet.', 'Downloads you finish will appear here.'],
-  noMatch: ['No clips match.', 'Clear the search or pick another filter.'],
+  none: ['No downloads saved yet.', 'Clips you download will be listed here.'],
+  noMatch: ['No clips match.', 'Clear the search or choose another filter.'],
 } as const;
 function renderHistoryEmptyState(): void {
   const empty = document.getElementById('history-empty-state'); if (!empty) return;
@@ -4216,7 +4260,7 @@ async function renderHistory(): Promise<void> {
       const current = historySession.record(recordId) ?? record;
       const hostDragReason = hostActionReason('drag');
       const canDrag = current.available && !!current.cardId && !hostDragReason;
-      const reason = !current.available ? 'This file is missing. Relink it from the More menu to drag it to Resolve.' : !current.cardId ? 'This file is not ready to drag yet. Use the More menu to hand it off to Resolve.' : hostDragReason;
+      const reason = !current.available ? 'This file is missing. Relink it from the More menu to drag it to Resolve.' : !current.cardId ? 'This file is not ready to drag to Resolve yet. Use the More menu to add it.' : hostDragReason;
       row.draggable = canDrag;
       row.setAttribute('aria-label', summaryText + (canDrag ? ' Drag to Resolve.' : reason ? ` ${reason}` : ''));
       row.title = reason ?? '';
@@ -4224,10 +4268,10 @@ async function renderHistory(): Promise<void> {
       dragHint.textContent = canDrag ? ' · Drag to Resolve' : reason ? ` · ${reason}` : '';
     };
     summary.append(dragHint); historyHostRefreshers.push(refreshDrag); refreshDrag();
-    const more = button('More', () => openHistoryActions(menu, more)); more.className = 'history-actions'; more.setAttribute('aria-label', `Actions for ${record.fileName}`); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
+    const more = button('More', () => openHistoryActions(menu, more)); more.className = 'history-actions'; more.setAttribute('aria-label', `More actions for ${record.fileName}`); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
     const menu = document.createElement('div'); menu.className = 'history-menu hidden operation-actions'; menu.setAttribute('role', 'menu'); menu.title = '';
     menu.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeHistoryActions(true); if (currentSurface === 'library' && historySession.view.selectedCount) clearHistorySelection(); return; } if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return; const items = (Array.from(menu.children) as HTMLButtonElement[]).filter((item) => !item.disabled); if (!items.length) return; const current = items.indexOf(document.activeElement as HTMLButtonElement); const target = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : event.key === 'ArrowDown' ? (current + 1) % items.length : (current - 1 + items.length) % items.length; event.preventDefault(); items[target].focus(); });
-    const historyActions = [['reuse', 'Add to Media Pool'], ['playhead', 'Add at playhead'], ['end', 'Add to timeline end'], ['reveal', 'Reveal in Finder'], ['reveal-subtitle', 'Reveal subtitle'], ['source', 'Open source'], ['copy', 'Copy path'], ['relink', 'Relink…'], ['delete', 'Delete']] as const;
+    const historyActions = [['reuse', 'Add to Media Pool'], ['playhead', 'Add at playhead'], ['end', 'Add at end of timeline'], ['reveal', 'Show in folder'], ['reveal-subtitle', 'Show subtitle in folder'], ['source', 'Open source'], ['copy', 'Copy path'], ['relink', 'Relink…'], ['delete', 'Delete']] as const;
     for (const [action, label] of historyActions) {
       // The subtitle companion action exists only while the companion is
       // available; main resolves the path and rejects absent or unsafe files.
@@ -4275,7 +4319,7 @@ function appendHistoryRowFace(row: HTMLElement, record: HistoryRecord, more: HTM
     status.append(used);
   } else {
     const chip = document.createElement('span'); chip.className = 'st miss'; chip.textContent = 'Missing';
-    const note = document.createElement('span'); note.className = 'miss-note'; note.textContent = 'Moved or deleted outside ClipDock.';
+    const note = document.createElement('span'); note.className = 'miss-note'; note.textContent = 'File moved or deleted outside ClipDock.';
     status.append(chip, note);
   }
   const feedback = document.createElement('p'); feedback.className = 'history-feedback hidden'; feedback.dataset.field = 'action-feedback'; feedback.setAttribute('role', 'status'); feedback.hidden = true;
@@ -4288,8 +4332,8 @@ function appendHistoryRowFace(row: HTMLElement, record: HistoryRecord, more: HTM
     return control;
   };
   if (record.available) {
-    const reuse = quick('Media Pool', 'reuse', 'btn sm'); watchHistoryHandoff(reuse, `Media Pool: ${record.fileName}`, 'import'); reuse.dataset.icon = 'pool'; acts.append(reuse);
-    const reveal = quick('Reveal in Finder', 'reveal', 'icon-btn history-icon reveal'); reveal.title = 'Reveal in Finder'; acts.append(reveal);
+    const reuse = quick('Add to Media Pool', 'reuse', 'btn sm'); watchHistoryHandoff(reuse, `Add to Media Pool: ${record.fileName}`, 'import'); reuse.dataset.icon = 'pool'; acts.append(reuse);
+    const reveal = quick('Show in folder', 'reveal', 'icon-btn history-icon reveal'); reveal.title = 'Show in folder'; acts.append(reveal);
   } else {
     const relink = quick('Relink…', 'relink', 'btn sm'); relink.dataset.icon = 'link'; acts.append(relink);
     const remove = quick('Delete', 'delete', 'icon-btn history-icon delete'); remove.title = 'Remove from history'; acts.append(remove);
@@ -4329,7 +4373,7 @@ window.addEventListener('DOMContentLoaded', () => {
     // actions disable immediately, then let the controlled refresh confirm recovery.
     hostStatus = {
       phase: 'bridge-error',
-      bridge: { connected: false, moduleVersion: null, resolveVersion: null, error: 'Resolve quit; the bridge is no longer available.' },
+      bridge: { connected: false, moduleVersion: null, resolveVersion: null, error: 'Resolve is closed; ClipDock is no longer connected.' },
       project: { loaded: false, name: null },
       timeline: { loaded: false, name: null },
       message: 'Resolve is closed. Waiting to reconnect…',
@@ -4424,7 +4468,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const targetTag = targetEl?.tagName ?? '';
     if (['SELECT', 'OPTION', 'TEXTAREA'].includes(targetTag) || (targetTag === 'INPUT' && (targetEl as HTMLInputElement).type !== 'checkbox') || targetEl?.isContentEditable === true) return;
     if (event.key === 'PageUp' || event.key === 'PageDown') { const button = $(event.key === 'PageUp' ? 'youtube-search-prev' : 'youtube-search-next') as HTMLButtonElement; if (!button.disabled) { event.preventDefault(); button.click(); } return; }
-    // Enter on a focused frame opens its clip detail, same as its title.
+    // Enter on a focused frame opens its clip panel, same as its title.
     if (event.key === 'Enter' && (event.target as HTMLElement | null)?.parentElement === $('youtube-search-results')) {
       const details = findResultDescendant(event.target as HTMLElement, (element) => element.classList?.contains?.('youtube-details') ?? false);
       if (details) { event.preventDefault(); (details as HTMLButtonElement).click(); }

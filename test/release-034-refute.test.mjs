@@ -72,7 +72,7 @@ for (const mode of ['unmarked', 'directory marker', 'wrong marker', 'symlink mar
     const h = f.open(); assert.equal(fs.readFileSync(f.store, 'utf8'), before, 'startup must not rewrite provenance');
     assert.equal(h.resolve(record.id)?.trustedRoot, undefined);
     let prepared = 0;
-    await assert.rejects(retryHandlers({...f, history: h}, {prepareMedia: async () => { prepared++; }}).retryPreparation(record.id), /existing managed file/);
+    await assert.rejects(retryHandlers({...f, history: h}, {prepareMedia: async () => { prepared++; }}).retryPreparation(record.id), /Convert again needs a saved file/);
     assert.equal(prepared, 0); assert.equal(fs.readFileSync(f.store, 'utf8'), before);
     assert.equal(h.delete(record.id, []).deleted, false); assert.equal(fs.readFileSync(media, 'utf8'), 'keep');
   });
@@ -299,7 +299,7 @@ for (const target of ['history', 'queue', 'unrecorded']) {
     card = s.ledger.register({path: media, historyId: id}, f.root);
     const idleId = f.history.add(historyInput(idle)).id;
     const a = s.host.prepareMedia({jobId: 'current', inputPath: first, emit() {}});
-    const b = s.host.prepareMedia({jobId: 'waiting', inputPath: subtitle, emit() {}}); const cancelled = assert.rejects(b, /cancelled/);
+    const b = s.host.prepareMedia({jobId: 'waiting', inputPath: subtitle, emit() {}}); const cancelled = assert.rejects(b, /stopped/);
     try {
       assert.deepEqual(s.started, ['current']); assert.equal(s.host.mediaPathsInUse().has(subtitle), true);
       if (target === 'history') assert.throws(() => s.ledger.deleteHistory(id), {message: IN_USE});

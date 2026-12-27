@@ -36,7 +36,7 @@ export default {
       expectEqual('project after restart', ctx.projectName, state.project);
       expectEqual('timeline after restart', 'ClipDock Panel Timeline', state.timeline);
       await driver.click('#surface-nav-library');
-      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 1 && document.querySelector('#history-status')?.textContent === 'Showing 1 of 1 download.'`, { equals: true, timeoutMs: 10000, label: 'History persisted after restart' });
+      await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 1 && document.querySelector('#history-status')?.textContent === '1 clip in History.'`, { equals: true, timeoutMs: 10000, label: 'History persisted after restart' });
       const row = await driver.text('#history-list .history-row');
       expectTrue('persisted row has title', row.includes('Dock Test Clip 10'));
       expectTrue('persisted row has file', row.includes(fileName));
@@ -44,23 +44,23 @@ export default {
       await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 1 && document.querySelector('#history-list .history-row')?.textContent?.includes('Dock Test Clip 10')`, { equals: true, timeoutMs: 10000, label: 'History still listed after Refresh' });
       const fileExists = findFile(ctx.downloadFolder, '[ytdock00010]').length === 1;
       expectTrue('file still exists after restart', fileExists);
-      return { expected: { dialogOpen: false, rows: 1, file: fileName, status: 'Showing 1 of 1 download.' }, actual: { dialogOpen, rows: 1, row: row.slice(0, 240), fileExists }, screenshot: await ctx.screenshot('03-after-restart-history.png') };
+      return { expected: { dialogOpen: false, rows: 1, file: fileName, status: '1 clip in History.' }, actual: { dialogOpen, rows: 1, row: row.slice(0, 240), fileExists }, screenshot: await ctx.screenshot('03-after-restart-history.png') };
     });
 
     await ctx.step('the unchanged file can still be deleted after the restart', async () => {
       const driver = ctx.driver;
       const outcome = await deleteHistoryRow(ctx, 'Dock Test Clip 10');
-      expectEqual('confirmation', `Remove ${fileName} from history? A ClipDock-managed file is deleted only when it is safe and no other record uses it.`, outcome.dialog.message);
-      await driver.waitFor(`document.querySelector('#message')?.textContent === 'Removed from history and deleted the managed file.'`, { equals: true, timeoutMs: 10000, label: 'delete after restart message' });
+      expectEqual('confirmation', `Remove “${fileName}” from History? A file saved by ClipDock is deleted only when it is safe and no other record uses it.`, outcome.dialog.message);
+      await driver.waitFor(`document.querySelector('#message')?.textContent === 'Removed from History and deleted the file.'`, { equals: true, timeoutMs: 10000, label: 'delete after restart message' });
       await driver.waitFor(`document.querySelectorAll('#history-list .history-row').length === 0`, { equals: true, timeoutMs: 10000, label: 'History empty after delete' });
       const files = mediaFiles(ctx.downloadFolder);
       expectEqual('file deleted after restart', [], files);
       const status = await driver.text('#history-status');
-      expectEqual('History empty status', 'No downloads in history yet.', status);
+      expectEqual('History empty status', 'No downloads saved yet.', status);
       const historyEmptyText = await driver.text('#history-empty-state');
-      expectTrue('History empty title after last deletion', historyEmptyText.includes('Nothing downloaded yet.'));
-      expectTrue('History empty hint after last deletion', historyEmptyText.includes('Downloads you finish will appear here.'));
-      return { expected: { dialog: outcome.dialog.message, message: 'Removed from history and deleted the managed file.', files: [], status: 'No downloads in history yet.' }, actual: { message: await driver.text('#message'), files, status, historyEmptyText }, screenshot: await ctx.screenshot('04-after-restart-deleted.png') };
+      expectTrue('History empty title after last deletion', historyEmptyText.includes('No downloads saved yet.'));
+      expectTrue('History empty hint after last deletion', historyEmptyText.includes('Clips you download will be listed here.'));
+      return { expected: { dialog: outcome.dialog.message, message: 'Removed from History and deleted the file.', files: [], status: 'No downloads saved yet.' }, actual: { message: await driver.text('#message'), files, status, historyEmptyText }, screenshot: await ctx.screenshot('04-after-restart-deleted.png') };
     });
   },
 };

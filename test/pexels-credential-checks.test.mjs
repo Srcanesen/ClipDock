@@ -165,7 +165,7 @@ test('credential persistence and isolated Keychain transactions', async (t) => {
       const ownerMetadata = readFileSync(lockPath, 'utf8');
       if (secrets.some((secret) => ownerMetadata.includes(secret)) || (statSync(lockRoot).mode & 0o777) !== 0o700 || (statSync(lockPath).mode & 0o077) !== 0 || !noCredentialIn([lockPath], secrets) || bRanBeforeAReleased) throw new Error('Keychain lock metadata/path exposed a credential or allowed overlap');
       backend.releaseAReadback();
-      const aMessage = await expectReject(aSave, /^Could not save the Pexels credential securely\.$/);
+      const aMessage = await expectReject(aSave, /^Could not save the Pexels API key securely\.$/);
       if (await bSave !== true || backend.state.key !== B_KEY || !noCredentialIn(aCalls.concat(bCalls).map(({ args }) => JSON.stringify(args)), secrets) || aMessage.includes(OLD_KEY) || aMessage.includes(B_KEY)) throw new Error('overlapping save rollback destroyed the successful serialized save');
     } finally {
       backend.releaseAReadback();
@@ -245,7 +245,7 @@ test('credential persistence and isolated Keychain transactions', async (t) => {
   await keychainTest('macOS Keychain rejects exit-zero writes without exact read-back and compensates', async () => {
     for (const readback of ['', `${OLD_KEY}\n`]) {
       const calls = []; const store = fakeCredentialStore(keychainSpawn([keychainClose('', 44), keychainClose(''), keychainClose(readback), keychainClose('', 44)], calls));
-      const message = await expectReject(store.save(TEST_KEY), /^Could not save the Pexels credential securely\.$/);
+      const message = await expectReject(store.save(TEST_KEY), /^Could not save the Pexels API key securely\.$/);
       const args = calls.map(({ args: commandArgs }) => commandArgs.join(' ')).join('\n');
       if (calls.length !== 4 || JSON.stringify(calls[1].args) !== JSON.stringify(['-i']) || calls[1].proc.stdin.chunks.join('') !== keychainAddInput(TEST_KEY) || calls[2].args[0] !== 'find-generic-password' || calls[3].args[0] !== 'delete-generic-password' || args.includes(TEST_KEY) || JSON.stringify({ message }).includes(TEST_KEY)) throw new Error('exit-zero Keychain write was accepted without an exact read-back or safe cleanup');
     }
@@ -253,7 +253,7 @@ test('credential persistence and isolated Keychain transactions', async (t) => {
   await keychainTest('macOS Keychain bounds multibyte string output by UTF-8 bytes', async () => {
     const calls = []; const oversized = '\u3000'.repeat(3000) + TEST_KEY; const store = fakeCredentialStore(keychainSpawn([keychainClose(oversized), keychainClose('')], calls));
     const result = await store.load();
-    if (result.key !== null || result.message !== 'Disconnected. Saved credential was invalid and removed.' || calls.length !== 2) throw new Error('multibyte string output exceeded the Keychain byte cap');
+    if (result.key !== null || result.message !== 'Disconnected. Saved API key was invalid and removed.' || calls.length !== 2) throw new Error('multibyte string output exceeded the Keychain byte cap');
   });
   await keychainTest('macOS Keychain decodes split Buffer output only after applying the byte cap', async () => {
     const keyBytes = Buffer.from(TEST_KEY); const whitespace = Buffer.from('\u3000'.repeat((8 * 1024 - keyBytes.byteLength) / 3));
@@ -273,13 +273,13 @@ test('credential persistence and isolated Keychain transactions', async (t) => {
       });
     };
     const store = fakeCredentialStore(keychainSpawn([keychainClose('', 44), asyncEpipe, keychainClose('', 44)], calls));
-    const message = await expectReject(store.save(TEST_KEY), /^Could not save the Pexels credential securely\.$/);
+    const message = await expectReject(store.save(TEST_KEY), /^Could not save the Pexels API key securely\.$/);
     const args = calls.map(({ args: commandArgs }) => commandArgs.join(' ')).join('\n');
-    if (message !== 'Could not save the Pexels credential securely.' || calls.length !== 3 || calls[1].proc.kills.length !== 1 || args.includes(TEST_KEY) || message.includes(TEST_KEY)) throw new Error('stdin EPIPE was exposed, settled twice, or skipped candidate cleanup');
+    if (message !== 'Could not save the Pexels API key securely.' || calls.length !== 3 || calls[1].proc.kills.length !== 1 || args.includes(TEST_KEY) || message.includes(TEST_KEY)) throw new Error('stdin EPIPE was exposed, settled twice, or skipped candidate cleanup');
   });
   await keychainTest('macOS Keychain refuses replacement when the prior lookup fails', async () => {
     const calls = []; const secretError = `${TEST_KEY} /private/client/login.keychain`; const store = fakeCredentialStore(keychainSpawn([keychainClose('', 1, secretError)], calls));
-    const message = await expectReject(store.save(TEST_KEY), /^Could not save the Pexels credential securely\.$/);
+    const message = await expectReject(store.save(TEST_KEY), /^Could not save the Pexels API key securely\.$/);
     const args = JSON.stringify(calls.map(({ args: commandArgs }) => commandArgs));
     if (calls.length !== 1 || args.includes(TEST_KEY) || message.includes(TEST_KEY) || message.includes('/private/')) throw new Error('prior Keychain lookup failure was not fail-closed');
   });
@@ -299,28 +299,28 @@ test('credential persistence and isolated Keychain transactions', async (t) => {
     const store = fakeCredentialStore(keychainSpawn([keychainClose(`${OLD_KEY}\n`), ambiguousCandidate, restore, keychainClose(`${OLD_KEY}\n`)], calls));
     globalThis.setTimeout = (callback, delay, ...args) => realSetTimeout(callback, delay === 5_000 ? 1 : delay, ...args);
     try {
-      const message = await expectReject(store.save(TEST_KEY), /^Could not save the Pexels credential securely\.$/);
+      const message = await expectReject(store.save(TEST_KEY), /^Could not save the Pexels API key securely\.$/);
       const args = calls.map(({ args: commandArgs }) => commandArgs.join(' ')).join('\n'); const publicStatus = JSON.stringify({ message });
-      if (message !== 'Could not save the Pexels credential securely.' || !candidateClosed || rollbackBeforeClose || calls.length !== 4 || !calls[1].proc.mutated || calls[1].proc.kills.length !== 1 || JSON.stringify(calls[2].args) !== JSON.stringify(['-i']) || calls[2].proc.stdin.chunks.join('') !== keychainAddInput(OLD_KEY) || calls[3].args[0] !== 'find-generic-password' || args.includes(TEST_KEY) || args.includes(OLD_KEY) || publicStatus.includes(TEST_KEY) || publicStatus.includes(OLD_KEY)) throw new Error('ambiguous replacement did not restore the prior Keychain value safely');
+      if (message !== 'Could not save the Pexels API key securely.' || !candidateClosed || rollbackBeforeClose || calls.length !== 4 || !calls[1].proc.mutated || calls[1].proc.kills.length !== 1 || JSON.stringify(calls[2].args) !== JSON.stringify(['-i']) || calls[2].proc.stdin.chunks.join('') !== keychainAddInput(OLD_KEY) || calls[3].args[0] !== 'find-generic-password' || args.includes(TEST_KEY) || args.includes(OLD_KEY) || publicStatus.includes(TEST_KEY) || publicStatus.includes(OLD_KEY)) throw new Error('ambiguous replacement did not restore the prior Keychain value safely');
     } finally { globalThis.setTimeout = realSetTimeout; }
   });
   await keychainTest('macOS Keychain invalid values are discarded with key-free status', async () => {
     const calls = []; const store = fakeCredentialStore(keychainSpawn([keychainClose('not-valid\n'), keychainClose('')], calls));
     const result = await store.load();
-    if (result.key !== null || result.message !== 'Disconnected. Saved credential was invalid and removed.' || calls.length !== 2 || calls[1].args[0] !== 'delete-generic-password' || JSON.stringify(result).includes(TEST_KEY)) throw new Error('invalid Keychain value was not discarded safely');
+    if (result.key !== null || result.message !== 'Disconnected. Saved API key was invalid and removed.' || calls.length !== 2 || calls[1].args[0] !== 'delete-generic-password' || JSON.stringify(result).includes(TEST_KEY)) throw new Error('invalid Keychain value was not discarded safely');
   });
   await keychainTest('macOS Keychain clear accepts not-found and sanitizes save/clear failures and load timeouts', async () => {
     const notFound = fakeCredentialStore(keychainSpawn([keychainClose('', 44)])); await notFound.clear();
     const secretError = `${TEST_KEY} /private/client/login.keychain`; const failed = fakeCredentialStore(keychainSpawn([keychainClose('', 1, secretError)]));
-    const message = await expectReject(failed.save(TEST_KEY), /^Could not save the Pexels credential securely\.$/);
+    const message = await expectReject(failed.save(TEST_KEY), /^Could not save the Pexels API key securely\.$/);
     const failedClear = fakeCredentialStore(keychainSpawn([keychainClose('', 1, secretError)]));
-    const clearMessage = await expectReject(failedClear.clear(), /^Could not remove the saved Pexels credential securely\.$/);
+    const clearMessage = await expectReject(failedClear.clear(), /^Could not remove the saved Pexels API key securely\.$/);
     if (message.includes(TEST_KEY) || message.includes('/private/') || clearMessage.includes(TEST_KEY) || clearMessage.includes('/private/') || JSON.stringify(failed).includes(TEST_KEY)) throw new Error('Keychain failure exposed a secret or path');
     const calls = []; const hanging = fakeCredentialStore(keychainSpawn([null], calls)); const realSetTimeout = globalThis.setTimeout;
     globalThis.setTimeout = (callback) => realSetTimeout(callback, 1);
     try {
       const result = await hanging.load();
-      if (result.key !== null || result.message !== 'Disconnected. Saved credential could not be read.' || calls[0].proc.kills.length === 0 || JSON.stringify(result).includes(TEST_KEY)) throw new Error('Keychain timeout was not bounded and sanitized');
+      if (result.key !== null || result.message !== 'Disconnected. Saved API key could not be read.' || calls[0].proc.kills.length === 0 || JSON.stringify(result).includes(TEST_KEY)) throw new Error('Keychain timeout was not bounded and sanitized');
     } finally { globalThis.setTimeout = realSetTimeout; }
   });
   } finally { rmSync(credentialCheckRoot, { recursive: true, force: true }); }

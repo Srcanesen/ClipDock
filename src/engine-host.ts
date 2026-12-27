@@ -34,9 +34,9 @@ interface EngineHostDependencies {
   restoreCredential(provider: StockProvider, client: StockWorker): Promise<void>;
   disposeCredential?(): void | Promise<void>;
 }
-const shuttingDown = () => new Error('Download services are shutting down.');
+const shuttingDown = () => new Error('ClipDock is closing.');
 const unavailableFolder = 'The download folder changed or became unavailable. Choose the download folder again to restore access.';
-const folderFailure = (error: unknown) => `Choose a usable download folder. ${error instanceof Error ? error.message : 'Folder initialization failed.'}`;
+const folderFailure = (error: unknown) => `Choose a download folder ClipDock can use. ${error instanceof Error ? error.message : 'Folder setup failed.'}`;
 
 export function createEngineHost(deps: EngineHostDependencies) {
   const roots = new ManagedRootSelection();
@@ -158,7 +158,7 @@ export function createEngineHost(deps: EngineHostDependencies) {
       credentialRestore = {pexels: restore('pexels'), pixabay: restore('pixabay')};
       void Promise.all(Object.values(credentialRestore)).finally(() => { restoringCredential = false; });
     } catch (error) {
-      startupError = new Error(`Download services could not start: ${error instanceof Error ? error.message : 'Initialization failed.'}`);
+      startupError = new Error(`Couldn't start downloads: ${error instanceof Error ? error.message : 'Setup failed.'}`);
     } finally { finish(); }
   }
   function drainCredentials(): Promise<void> {
@@ -189,21 +189,21 @@ export function createEngineHost(deps: EngineHostDependencies) {
     prepare: (folder: string) => ManagedRoot,
     persist?: (root: ManagedRoot) => void,
   ): Promise<string | null> {
-    if (isBusy()) throw new Error('Wait for active downloads or media preparation to finish.');
+    if (isBusy()) throw new Error('Wait for active downloads or conversions to finish.');
     return operations.changeFolder(async () => {
       await initialized;
       assertActive();
       if (startupError) throw startupError;
       const selected = await select();
       if (selected === null) return null;
-      if (lifecycle.some(worker => worker.isActive())) throw new Error('Wait for active downloads or media preparation to finish.');
+      if (lifecycle.some(worker => worker.isActive())) throw new Error('Wait for active downloads or conversions to finish.');
       try {
         const root = prepare(selected);
         const folder = root.verify();
         applyFolder(root, persist);
         return folder;
       } catch (error) {
-        throw new Error(`Could not change the download folder: ${error instanceof Error ? error.message : 'preparation failed'}`);
+        throw new Error(`Couldn't change the download folder: ${error instanceof Error ? error.message : 'conversion failed'}`);
       }
     });
   }
@@ -231,7 +231,7 @@ export function createEngineHost(deps: EngineHostDependencies) {
     const pending = run(async () => {
       await workers.youtubeSearch.cancel('youtube-search');
       await previous?.catch(() => undefined);
-      if (request !== youtubeSearchRequest) throw new Error('Could not search YouTube.');
+      if (request !== youtubeSearchRequest) throw new Error("Couldn't search YouTube.");
       return workers.youtubeSearch.search(query, page, onFirstPage, options);
     });
     youtubeSearchPending = pending;

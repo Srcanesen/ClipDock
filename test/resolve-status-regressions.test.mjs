@@ -37,7 +37,7 @@ for (const [object, method] of [['workflow', 'GetResolve'], ['resolve', 'GetProj
     assert.equal(status.bridge.connected, false);
     assert.match(status.message, /API timeout/);
     assert.equal(status.message, status.bridge.error);
-    assert.equal(status.refreshHint, "ClipDock can't reach Resolve. Keep Resolve open, then click Retry.");
+    assert.equal(status.refreshHint, "ClipDock can't reach Resolve. Keep Resolve open, then click Retry. Downloads still work.");
   });
 }
 
@@ -84,5 +84,5 @@ test('SHL-16: a coalesced failed request clears for retry; quit wins over an in-
   release();
   const status = await pending;
   assert.deepEqual([status.phase, status.bridge.connected, status.project.loaded], ['bridge-error', false, false]);
-  assert.match(status.message, /shutting down/);
+  assert.match(status.message, /ClipDock is no longer connected/);
 });

@@ -14,7 +14,7 @@ import {createHarness} from './helpers/renderer-harness.mjs';
 
 const SOURCE = 'downloaded source: must survive';
 const PREPARED = 'complete prepared media';
-const RUNNING = 'Conversion is running for this item. Cancel it first.';
+const RUNNING = 'A conversion is running for this clip. Stop it first.';
 const turn = () => new Promise(resolve => setImmediate(resolve));
 async function until(predicate) {
   for (let i = 0; i < 250 && !predicate(); i++) await turn();
@@ -135,7 +135,7 @@ test('a direct-compatible retry never deletes the file that remains in History',
 for (const phase of ['source probe', 'conversion', 'output probe', 'validation']) {
   test(`retry ${phase} failure keeps source and record and removes all prepared output`, async t => {
     const f = fixture(t); const {prep, outputs} = preparation(t, {fail: phase}); const h = handlers(f, prep);
-    await assert.rejects(h.retryPreparation(f.record.id), phase === 'validation' ? /Prepared media failed validation/ : new RegExp(`injected ${phase} failure`));
+    await assert.rejects(h.retryPreparation(f.record.id), phase === 'validation' ? /The converted file failed the safety check/ : new RegExp(`injected ${phase} failure`));
     unchanged(f);
     assert.equal(outputs.every(file => !fs.existsSync(file)), true);
     if (phase !== 'source probe') assert.ok(outputs.length > 0, 'failure happens after output was written');
@@ -176,7 +176,7 @@ test('cancel after publication but before History replacement removes the comple
 test('History replacement refusal after publication rolls back the prepared file', async t => {
   const f = fixture(t); const {prep} = preparation(t); let output;
   t.mock.method(f.history, 'replacePreparedArtifact', (_id, next) => {output = next.filePath; assert.equal(fs.readFileSync(output, 'utf8'), PREPARED); return null;});
-  await assert.rejects(handlers(f, prep).retryPreparation(f.record.id), /History item could not be updated/);
+  await assert.rejects(handlers(f, prep).retryPreparation(f.record.id), /The History entry could not be updated/);
   unchanged(f); assert.equal(fs.existsSync(output), false);
 });
 
@@ -276,7 +276,7 @@ test('renderer bulk delete removes idle items but refuses its running item with 
 test('retry on an externally deleted source fails without rewriting or resurrecting History', async t => {
   const f = fixture(t); fs.unlinkSync(f.input); let starts = 0;
   const {prep} = preparation(t); const h = handlers(f, prep, {prepareMedia: () => {starts++; throw new Error('unexpected preparation');}});
-  await assert.rejects(h.retryPreparation(f.record.id), /existing managed file/);
+  await assert.rejects(h.retryPreparation(f.record.id), /Convert again needs a saved file/);
   assert.equal(starts, 0); assert.equal(fs.readFileSync(f.store, 'utf8'), f.before.store);
   assert.deepEqual(f.history.get(f.record.id), {...f.before.record, available: false});
   assert.equal(f.history.resolve(f.record.id), null); assert.deepEqual(fs.readdirSync(f.root), []);
@@ -286,7 +286,7 @@ test('retry on an externally deleted source fails without rewriting or resurrect
 test('retry refuses an existing external relinked source even with a failure marker', async t => {
   const f = fixture(t); const outside = path.join(f.dir, 'external.mp4'); fs.writeFileSync(outside, SOURCE);
   f.history.relink(f.record.id, outside); const before = fs.readFileSync(f.store, 'utf8');
-  const {prep} = preparation(t); await assert.rejects(handlers(f, prep).retryPreparation(f.record.id), /existing managed file/);
+  const {prep} = preparation(t); await assert.rejects(handlers(f, prep).retryPreparation(f.record.id), /Convert again needs a saved file/);
   assert.equal(fs.readFileSync(outside, 'utf8'), SOURCE); assert.equal(fs.readFileSync(f.store, 'utf8'), before);
   assert.equal(f.history.resolve(f.record.id).path, outside); assert.equal(f.history.get(f.record.id).preparationFailed.profile, 'fast');
 });

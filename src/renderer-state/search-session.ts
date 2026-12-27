@@ -1,4 +1,5 @@
 import { isStock, type PexelsKind, type Provider, type ResultSelection, type StagedSelection, type StockProvider } from './output-model';
+import { SEARCH_MIN_CHARS_MESSAGE, SEARCH_MAX_CHARS_MESSAGE, STOCK_CONNECTED_SAVED_MESSAGE, STOCK_EXISTING_CONNECTION_KEPT, classifyStockConnectFailure, stockConnectErrorMessageBase, stockConnectErrorKeepsExisting, stockValidKeyMessage, stockRejectedKeyReason, stockServiceErrorReason, stockUnreachableReason } from '../messages';
 import {
   resultKeyFor,
   type PexelsAsset,
@@ -260,26 +261,26 @@ export function stockLabel(source: StockProvider): string {
 }
 
 // Keep the host's real cause, never the typed key, another credential or a raw path/stack.
-// The host separates no-response failures ("request failed.", "request timed out.") from
-// service answers ("request failed (500).", quota, invalid data, too large).
+// Shared classification keeps the writer and this reader on the same messages.
 function stockConnectFailureReason(source: StockProvider, key: string, error: unknown): string {
   const label = stockLabel(source);
   let raw = errorMessage(error).trim();
   if (key) raw = raw.split(key).join('[redacted]');
-  const serviceError = `${label} couldn't complete the connection check. Try again later.`;
-  if (/rejected/i.test(raw)) return `${label} rejected the API key. Check the key and try again.`;
-  if (/valid[^.]*api key|api key[^.]*valid|\bempty\b/i.test(raw)) return `Enter a valid ${label} API key.`;
-  if (/could not save/i.test(raw)) return raw.replace(/[A-Za-z0-9_-]{20,}/g, '[redacted]').replace(/^Error:\s*/i, '');
-  if (/request failed\s*\(\d+\)|quota|rate limit|invalid api data|too large|request cancelled/i.test(raw)) return serviceError;
-  if (/timed? ?out|request failed\.?$|\bnetwork\b|failed to fetch|\bfetch\b|offline|unreachable|could not be reached/i.test(raw)) return `${label} could not be reached. Check your internet connection and try again.`;
-  return serviceError;
+  switch (classifyStockConnectFailure(label, raw)) {
+    case 'rejected': return stockRejectedKeyReason(label);
+    case 'invalid': return stockValidKeyMessage(label);
+    case 'save': return raw.replace(/[A-Za-z0-9_-]{20,}/g, '[redacted]').replace(/^Error:\s*/i, '');
+    case 'service': return stockServiceErrorReason(label);
+    case 'unreachable': return stockUnreachableReason(label);
+    default: return stockServiceErrorReason(label);
+  }
 }
 
 function stockConnectErrorMessage(source: StockProvider, reason: string, existingConnection: boolean): string {
   const label = stockLabel(source);
-  const base = `Couldn't connect to ${label}: ${reason}`;
-  if (!existingConnection || /existing connection was kept/i.test(reason)) return base;
-  return `${base} Your existing connection was kept.`;
+  const base = stockConnectErrorMessageBase(label, reason);
+  if (!existingConnection || stockConnectErrorKeepsExisting(reason)) return base;
+  return `${base} ${STOCK_EXISTING_CONNECTION_KEPT}`;
 }
 
 export function stockStatusView(
@@ -292,7 +293,7 @@ export function stockStatusView(
   if (!status) return { text: 'Checking…', state: 'checking' };
   if (!status.connected) return { text: status.message || 'Disconnected', state: 'disconnected' };
   return status.persisted
-    ? { text: 'Connected · saved securely', state: 'connected' }
+    ? { text: STOCK_CONNECTED_SAVED_MESSAGE, state: 'connected' }
     : { text: 'Connected for this session', state: 'session' };
 }
 
@@ -801,7 +802,7 @@ export class SearchSession {
       const trimmed = query.trim();
       if (trimmed.length < 2 || trimmed.length > 100) {
         this.#beginSearchTransition();
-        const message = trimmed.length < 2 ? 'Enter at least 2 characters.' : 'Enter at most 100 characters.';
+        const message = trimmed.length < 2 ? SEARCH_MIN_CHARS_MESSAGE : SEARCH_MAX_CHARS_MESSAGE;
         this.#searchError = message;
         this.#searchValidation = true;
         this.#searchBusy = false;
@@ -872,7 +873,7 @@ export class SearchSession {
 
     if (active === 'youtube') {
       if (this.#metadataBusy) {
-        this.#emit({ kind: 'status-message', text: 'Wait for the current source to finish loading.' });
+        this.#emit({ kind: 'status-message', text: 'Wait for this clip to finish loading.' });
         return;
       }
       this.#beginSearchTransition();
@@ -935,13 +936,13 @@ export class SearchSession {
     this.#metadataBusy = true;
     const record = this.#record('youtube');
     record.youtube = null;
-    this.#emit({ kind: 'metadata-start', provider: 'youtube', url: target, statusText: 'Loading video…' });
+    this.#emit({ kind: 'metadata-start', provider: 'youtube', url: target, statusText: 'Loading the clip…' });
     try {
       const metadata = await this.#adapter.loadYoutube(target);
       if (this.#metadataGuard.isStale(request)) return;
       record.youtube = { ...metadata, thumbnailUrl: metadata.thumbnailUrl ?? posterDataUrl };
       this.#loadedLinks.set('youtube', target.trim());
-      this.#emit({ kind: 'metadata-loaded', provider: 'youtube', statusText: 'Choose a quality and download.' });
+      this.#emit({ kind: 'metadata-loaded', provider: 'youtube', statusText: 'Clip loaded.' });
     } catch (err) {
       if (this.#metadataGuard.isStale(request)) return;
       record.youtube = null;
@@ -964,7 +965,7 @@ export class SearchSession {
     const record = this.#record('social');
     record.social = null;
     this.#socialPlatform = detectSocialPlatform(url);
-    this.#emit({ kind: 'metadata-start', provider: 'social', url, statusText: 'Loading public social video…' });
+    this.#emit({ kind: 'metadata-start', provider: 'social', url, statusText: 'Loading the clip…' });
     try {
       const metadata = await this.#adapter.loadSocial(url);
       if (this.#metadataGuard.isStale(request) || this.#provider !== 'social') return;
@@ -976,7 +977,7 @@ export class SearchSession {
         this.#emit({ kind: 'social-thumbnail' });
       }).catch(() => {});
       this.#socialPlatform = metadata.platform;
-      this.#emit({ kind: 'metadata-loaded', provider: 'social', statusText: `Detected ${socialPlatformLabel(metadata.platform)}. Choose a quality and download.` });
+      this.#emit({ kind: 'metadata-loaded', provider: 'social', statusText: `Detected ${socialPlatformLabel(metadata.platform)}. Clip loaded.` });
     } catch (err) {
       if (this.#metadataGuard.isStale(request)) return;
       record.social = null;
@@ -1009,7 +1010,7 @@ export class SearchSession {
       this.#emit({
         kind: 'metadata-loaded',
         provider: 'pinterest',
-        statusText: metadata.items.length > 1 ? 'Carousel loaded. Download queues each item separately.' : 'Pin loaded. Choose an output intent and download.',
+        statusText: metadata.items.length > 1 ? 'Carousel loaded. Each clip downloads separately.' : 'Pin loaded. Choose settings below.',
       });
     } catch (err) {
       if (this.#metadataGuard.isStale(request)) return;
@@ -1034,12 +1035,12 @@ export class SearchSession {
     this.#metadataBusy = true;
     const record = this.#record(source, kind);
     record.stock = null;
-    this.#emit({ kind: 'metadata-start', provider: source, statusText: `Loading ${stockLabel(source)} media…` });
+    this.#emit({ kind: 'metadata-start', provider: source, statusText: `Loading ${stockLabel(source)} clip…` });
     try {
       const result = await this.#adapter.loadStock(source, kind, id);
       if (this.#metadataGuard.isStale(request) || this.#provider !== source) return;
       record.stock = result;
-      this.#emit({ kind: 'metadata-loaded', provider: source, statusText: 'Choose a source size and download.' });
+      this.#emit({ kind: 'metadata-loaded', provider: source, statusText: 'Clip loaded.' });
     } catch (err) {
       if (this.#metadataGuard.isStale(request)) return;
       this.#emit({ kind: 'metadata-failed', provider: source, message: errorMessage(err) });
@@ -1102,7 +1103,7 @@ export class SearchSession {
         ...this.#stockConnections[source],
         status: null,
         connecting: this.#stockConnections[source].connecting,
-        error: `Could not check ${stockLabel(source)} connection.`,
+        error: `Couldn't check the ${stockLabel(source)} connection.`,
       };
       this.#emit({ kind: 'stock-connection', source });
       this.#emit({ kind: 'stock-setup', source, open: true });
@@ -1173,7 +1174,7 @@ export class SearchSession {
       this.#emit({ kind: 'stock-connection', source });
       if (!status.connected) this.#emit({ kind: 'stock-setup', source, open: true });
     } catch {
-      await this.#retainStockConnection(source, `Could not disconnect ${stockLabel(source)}. The saved credential was not removed.`);
+      await this.#retainStockConnection(source, `Couldn't disconnect ${stockLabel(source)}. The saved key was not removed.`);
     }
   }
 }

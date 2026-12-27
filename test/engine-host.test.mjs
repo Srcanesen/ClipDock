@@ -136,10 +136,10 @@ test('discovery failure is the one startup error for every engine entry point, b
   const f = fixture(t), discovery = deferred();
   const starting = f.host.start(discovery.promise);
   const pending = f.host.provider('pinterest').search('cats', 1);
-  const rejected = assert.rejects(pending, {message: 'Download services could not start: discovery failed'});
+  const rejected = assert.rejects(pending, {message: "Couldn't start downloads: discovery failed"});
   discovery.reject(new Error('discovery failed')); await starting; await rejected;
   const error = await f.host.ready().catch(error => error);
-  assert.equal(error.message, 'Download services could not start: discovery failed');
+  assert.equal(error.message, "Couldn't start downloads: discovery failed");
   for (const operation of [() => f.host.ready(), () => f.host.provider('youtube').load('url'), () => startDownload(f.host, 'youtube'), () => f.host.credential('pexels', () => 'unexpected')]) {
     await assert.rejects(operation(), actual => actual === error);
   }
@@ -151,7 +151,7 @@ test('discovery failure is the one startup error for every engine entry point, b
 
 test('a partial worker construction failure is shared and all constructed workers are disposed', async t => {
   const f = fixture(t, {failRole: 'youtube-search'}); await f.start();
-  await assert.rejects(f.host.ready(), {message: 'Download services could not start: cannot create youtube-search'});
+  await assert.rejects(f.host.ready(), {message: "Couldn't start downloads: cannot create youtube-search"});
   await f.host.dispose();
   assert.deepEqual(f.order, ['youtube', 'social', 'pinterest', 'pinterest-metadata', 'pinterest-search']);
 });
@@ -159,7 +159,7 @@ test('a partial worker construction failure is shared and all constructed worker
 test('invalid folder recovers through a committed re-point; later transient errors clear only on the captured identity', async t => {
   const f = fixture(t, {invalidFolder: true}); await f.start();
   assert.equal(await f.host.ready(), engines);
-  await assert.rejects(startDownload(f.host, 'youtube'), /Choose a usable download folder/);
+  await assert.rejects(startDownload(f.host, 'youtube'), /Choose a download folder ClipDock can use/);
   assert.equal(fs.readFileSync(f.folder, 'utf8'), 'keep');
   const next = ManagedRoot.prepare(path.join(f.directory, 'next'));
   const persistence = [];
@@ -179,7 +179,7 @@ test('invalid folder recovers through a committed re-point; later transient erro
 test('folder changes roll back adapters and preserve the root on persistence failure', async t => {
   const f = fixture(t); await f.start();
   const next = ManagedRoot.prepare(path.join(f.directory, 'next'));
-  await assert.rejects(f.host.changeFolder(async () => next.verify(), () => next, () => { throw new Error('save failed'); }), {message: 'Could not change the download folder: save failed'});
+  await assert.rejects(f.host.changeFolder(async () => next.verify(), () => next, () => { throw new Error('save failed'); }), {message: "Couldn't change the download folder: save failed"});
   assert.equal(f.host.activeRoot().verify(), f.folder);
   for (const provider of ['youtube', 'social', 'pinterest', 'pexels', 'pixabay']) assert.equal(f.workers.get(provider).root, path.join(f.folder, provider));
   assert.equal((await startDownload(f.host, 'youtube')).fileName, 'job.mp4');
@@ -193,10 +193,10 @@ for (const provider of ['youtube', 'social', 'pinterest', 'pexels', 'pixabay']) 
     worker.download = async function (...args) { entered.resolve(); await release.promise; return originalDownload.apply(this, args); };
     worker.cancel = () => { cancelled.resolve(); return cancelled.promise; };
     const pending = startDownload(f.host, provider);
-    const rejected = assert.rejects(pending, {message: 'Download cancelled.'});
+    const rejected = assert.rejects(pending, {message: 'Download stopped.'});
     await entered.promise;
     assert.equal(f.host.isBusy(), true);
-    await assert.rejects(f.host.withFolderChange(async () => 'changed'), {message: 'Wait for active downloads or media preparation to finish.'});
+    await assert.rejects(f.host.withFolderChange(async () => 'changed'), {message: 'Wait for active downloads or conversions to finish.'});
     assert.equal(f.host.provider(provider).cancel(null), false);
     assert.equal(f.host.provider(provider).cancel('missing'), false);
     assert.equal(f.host.provider(provider).cancel('job'), true);
@@ -204,7 +204,7 @@ for (const provider of ['youtube', 'social', 'pinterest', 'pexels', 'pixabay']) 
     release.resolve(); await rejected;
     assert.deepEqual(f.published, []);
     assert.equal(fs.existsSync(path.join(worker.root, provider === 'pinterest' ? 'job.jpg' : 'job.mp4')), false);
-    assert.deepEqual(f.events.filter(update => update.state === 'cancelled').map(({provider, state, message}) => ({provider, state, message})), [{provider, state: 'cancelled', message: 'Download cancelled.'}]);
+    assert.deepEqual(f.events.filter(update => update.state === 'cancelled').map(({provider, state, message}) => ({provider, state, message})), [{provider, state: 'cancelled', message: 'Download stopped.'}]);
   });
 }
 
@@ -252,13 +252,13 @@ test('dispose initiates workers in role order, waits for workers and native hand
   assert.equal(f.host.dispose(), pending);
   assert.deepEqual(f.order, ['youtube', 'social', 'pinterest', 'pinterest-metadata', 'pinterest-search', 'youtube-search', 'youtube-metadata', 'social-metadata', 'youtube-subtitles', 'pexels', 'pixabay', 'media-prep']);
   for (const operation of [() => f.host.ready(), () => f.host.run(() => 'status', 'immediate'), () => f.host.provider('pinterest').search('cats', 1), () => startDownload(f.host, 'youtube'), () => f.host.handoff(() => 'transfer')]) {
-    await assert.rejects(operation(), {message: 'Download services are shutting down.'});
+    await assert.rejects(operation(), {message: 'ClipDock is closing.'});
   }
-  await assert.rejects(f.host.changeFolder(async () => 'next', () => { throw new Error('must not prepare'); }), {message: 'Wait for active downloads or media preparation to finish.'});
+  await assert.rejects(f.host.changeFolder(async () => 'next', () => { throw new Error('must not prepare'); }), {message: 'Wait for active downloads or conversions to finish.'});
   assert.equal(disposed, false); workerRelease.resolve(); await tick(); assert.equal(disposed, false);
   handoffRelease.resolve('imported'); assert.equal(await handoff, 'imported'); await pending;
   assert.equal(disposed, true); assert.equal(f.host.mediaInUse(), false);
-  await assert.rejects(f.host.changeFolder(async () => 'next', () => { throw new Error('must not prepare'); }), {message: 'Download services are shutting down.'});
+  await assert.rejects(f.host.changeFolder(async () => 'next', () => { throw new Error('must not prepare'); }), {message: 'ClipDock is closing.'});
 });
 
 test('quit during discovery constructs no workers; an unstarted second instance disposes without discovery', async t => {
@@ -267,10 +267,10 @@ test('quit during discovery constructs no workers; an unstarted second instance 
   let done = false; pending.then(() => { done = true; }); await tick(); assert.equal(done, false);
   discovery.resolve(engines); await starting; await pending;
   assert.equal(done, true); assert.equal(f.workers.size, 0);
-  await assert.rejects(f.host.ready(), {message: 'Download services are shutting down.'});
+  await assert.rejects(f.host.ready(), {message: 'ClipDock is closing.'});
   const second = fixture(t); await second.host.dispose();
   assert.equal(second.workers.size, 0); assert.deepEqual(second.order, []);
-  await assert.rejects(second.host.ready(), {message: 'Download services are shutting down.'});
+  await assert.rejects(second.host.ready(), {message: 'ClipDock is closing.'});
 });
 
 
@@ -306,11 +306,11 @@ test('new YouTube search cancels collection and waits for the previous owning jo
   };
   worker.cancel = id => {
     cancels.push(id);
-    if (collecting) work.reject(new Error('Could not search YouTube.'));
+    if (collecting) work.reject(new Error("Couldn't search YouTube."));
     return null;
   };
   const first = f.host.provider('youtube').search('first', 1, page => snapshots.push(page));
-  const rejected = assert.rejects(first, {message: 'Could not search YouTube.'});
+  const rejected = assert.rejects(first, {message: "Couldn't search YouTube."});
   await tick();
   const second = f.host.provider('youtube').search('second', 1);
   await tick();
@@ -326,7 +326,7 @@ test('YouTube cancellation during engine readiness prevents queued search admiss
   const f = fixture(t); const discovery = deferred();
   const start = f.host.start(discovery.promise);
   const search = f.host.provider('youtube').search('cancel before ready', 1);
-  const rejected = assert.rejects(search, {message: 'Could not search YouTube.'});
+  const rejected = assert.rejects(search, {message: "Couldn't search YouTube."});
   const cancelled = f.host.provider('youtube').cancelSearch();
   discovery.resolve(engines); await start;
   let searches = 0; f.workers.get('youtube-search').search = () => { searches++; };

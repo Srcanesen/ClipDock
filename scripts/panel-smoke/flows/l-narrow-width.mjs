@@ -28,13 +28,13 @@ export default {
         if (titleId) expectEqual(`title ${titleId}`, title, await driver.text(titleId));
         if (surface === '#library-surface') {
           historyEmptyText = await driver.text('#history-empty-state');
-          expectIncludes('narrow History empty title', 'Nothing downloaded yet.', historyEmptyText);
-          expectIncludes('narrow History empty hint', 'Downloads you finish will appear here.', historyEmptyText);
+          expectIncludes('narrow History empty title', 'No downloads saved yet.', historyEmptyText);
+          expectIncludes('narrow History empty hint', 'Clips you download will be listed here.', historyEmptyText);
           expectTrue('narrow History empty state shows', await driver.eval(`!document.querySelector('#history-empty-state')?.hidden`));
           historyShot = await ctx.screenshot('02b-narrow-history-empty.png');
         }
       }
-      return { expected: { width: 560, tabsClickable: 4, historyEmptyText: 'Nothing downloaded yet. Downloads you finish will appear here.' }, actual: { width, tabsClickable: 4, historyEmptyText }, screenshots: [shot, historyShot] };
+      return { expected: { width: 560, tabsClickable: 4, historyEmptyText: 'No downloads saved yet. Clips you download will be listed here.' }, actual: { width, tabsClickable: 4, historyEmptyText }, screenshots: [shot, historyShot] };
     });
 
     await ctx.step('search, open a result, scroll to the main download button and click it', async () => {

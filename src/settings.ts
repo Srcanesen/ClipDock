@@ -69,12 +69,12 @@ export function claimDownloadFolder(root: ManagedRoot, defaultFolder?: string): 
   let createdMarker = false;
   try {
     if (!ownedDownloadFolder(root.verify())) {
-      if (!isDefault && readdirSync(root.verify()).some((name) => !name.startsWith('.'))) throw new Error('The selected folder must be empty or already owned by ClipDock.');
+      if (!isDefault && readdirSync(root.verify()).some((name) => !name.startsWith('.'))) throw new Error('Choose an empty folder, or a folder ClipDock already uses.');
       root.verify();
       writeFileSync(marker, MARKER_CONTENT, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
       createdMarker = true;
       if (!isDefault && readdirSync(root.verify()).some((name) => name !== DOWNLOAD_FOLDER_MARKER && !name.startsWith('.'))) {
-        throw new Error('The selected folder changed while ClipDock was preparing it.');
+        throw new Error('The selected folder changed while ClipDock was checking it.');
       }
     }
     const probe = join(root.verify(), `.clipdock-write-test-${randomUUID()}.tmp`);
@@ -106,11 +106,11 @@ export function loadDownloadFolder(file: string, downloadsPath: string): Downloa
 
 /** Persist an owned folder atomically (temp file + rename). */
 export function saveDownloadFolder(file: string, folder: ManagedRoot | string): void {
-  if (typeof folder === 'string' && !ownedDownloadFolder(folder)) throw new Error('The selected download folder is not safely owned by ClipDock.');
+  if (typeof folder === 'string' && !ownedDownloadFolder(folder)) throw new Error("ClipDock can't safely use the selected download folder. Choose another folder.");
   const root = typeof folder === 'string' ? ManagedRoot.capture(folder) : folder;
   root.verify();
   const safe = ownedDownloadFolder(typeof folder === 'string' ? folder : root.verify());
-  if (!safe) throw new Error('The selected download folder is not safely owned by ClipDock.');
+  if (!safe) throw new Error("ClipDock can't safely use the selected download folder. Choose another folder.");
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${randomUUID()}.tmp`;
   try {

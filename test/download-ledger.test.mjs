@@ -128,7 +128,7 @@ test('session ownership outlives history retention and failed metadata recording
   const unrecorded = file('unrecorded.mp4'), subtitle = file('unrecorded.srt', 'captions');
   const add = history.add; history.add = () => { throw new Error('disk full'); };
   const result = ledger.record({ ...input(unrecorded), subtitle: { filePath: subtitle } }); history.add = add;
-  assert.deepEqual(result, { record: null, warning: 'Download history could not be updated.' });
+  assert.deepEqual(result, { record: null, warning: 'History could not be updated.' });
   const id = ledger.register({ path: unrecorded }, root);
   assert.deepEqual(new Set(ledger.protectedPaths()), new Set([unrecorded, subtitle]));
   assert.equal(ledger.deleteCard(id).deleted, true); assert.equal(fs.existsSync(unrecorded), false); assert.equal(fs.existsSync(subtitle), false);
@@ -168,7 +168,7 @@ test('healthy historical media stays resolvable and deletable when the current r
   const next = ManagedRoot.prepare(path.join(dir, 'next')); selection.change(next, []);
   assert.equal(history.resolve(record.id)?.path, media);
   fs.renameSync(next.verify(), path.join(dir, 'unavailable'));
-  assert.throws(() => selection.current(), /Managed root.*safety check/);
+  assert.throws(() => selection.current(), /can't safely use its download folder/);
   assert.equal(root.resolve(media), media);
   const resolved = history.resolve(record.id), companion = history.resolveSubtitle(record.id);
   const available = history.get(record.id).available, deletion = ledger.deleteHistory(record.id);
@@ -183,7 +183,7 @@ test('relinking identical historical media keeps managed provenance when the cur
   const record = history.add({ ...input(media), subtitle: { filePath: subtitle } });
   const next = ManagedRoot.prepare(path.join(dir, 'next')); history.setManagedRoot(next);
   const nextPath = next.verify(), moved = path.join(dir, 'unavailable'); fs.renameSync(nextPath, moved);
-  assert.throws(() => next.verify(), /Managed root.*safety check/);
+  assert.throws(() => next.verify(), /can't safely use its download folder/);
   assert.equal(root.resolve(media), media);
   const relinked = history.relink(record.id, media), store = path.join(dir, 'history.json');
   const persisted = JSON.parse(fs.readFileSync(store, 'utf8')).records.find(hit => hit.id === record.id);

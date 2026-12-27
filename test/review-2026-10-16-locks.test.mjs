@@ -25,7 +25,7 @@ test('history refuses an aged live writer and retry preserves both successful ad
   await new Promise(resolve => worker.once('message', resolve));
   const other = new DownloadHistory(f.store, f.root);
   const old = new Date(Date.now() - 120_000); fs.utimesSync(f.store + '.lock', old, old);
-  try { assert.throws(() => other.add({...historyInput(f.file), title: 'B'}), /locked by another writer/); }
+  try { assert.throws(() => other.add({...historyInput(f.file), title: 'B'}), /History is busy in another window/); }
   finally {Atomics.store(state, 0, 1); Atomics.notify(state, 0); await exit;}
   other.add({...historyInput(f.file), title: 'B'});
   assert.deepEqual(new DownloadHistory(f.store, f.root).list().map(x => x.title), ['B', 'A']);
@@ -82,7 +82,7 @@ test('Keychain recovery contenders cannot erase a successful save through a stal
     Atomics.store(state, 0, 1); Atomics.notify(state, 0);
     assert.deepEqual(await a.done, {value: true});
     Atomics.store(state, 1, 1); Atomics.notify(state, 1);
-    assert.deepEqual(await b.done, {error: 'Could not save the Pexels credential securely.'});
+    assert.deepEqual(await b.done, {error: 'Could not save the Pexels API key securely.'});
     assert.equal(fs.existsSync(saved), true, 'a successful secure save must remain persisted');
     assert.equal(fs.readFileSync(saved, 'utf8'), 'A'.repeat(20));
     assert.equal(fs.existsSync(lock), false);

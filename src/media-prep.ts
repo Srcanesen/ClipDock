@@ -6,6 +6,7 @@ import { absoluteForPlatform, discoverBinary, installCandidates, spawnBounded, t
 import { ProviderJobRunner, missingFfmpegMessage, requireFfprobe, type ProviderJobContext } from './provider-job';
 import { ManagedRoot } from './managed-root';
 import { AnchoredDir, SafeFsError, captureFile, createPrivateDir, publishNoReplace, removeOwned, removePrivateDir, verifyFile, type OwnedFile } from './safe-fs';
+import { CONVERTED_FILE_SAFETY_ERROR, CONVERTING_FOR_RESOLVE_MESSAGE } from './messages';
 
 export type MediaProfile = 'fast' | 'editing';
 export type MediaPrepEvent = { jobId: string; state: 'processing' | 'cancelled'; percent: number | null; message: string };
@@ -38,7 +39,7 @@ function finite(value: unknown): number | null { const n = typeof value === 'num
 function signed(value: unknown): number | null { const n = typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN; return Number.isFinite(n) ? n : null; }
 export function parseFfprobe(text: string): Probe {
   let raw: Record<string, unknown>;
-  try { raw = JSON.parse(text) as Record<string, unknown>; } catch { throw new Error('ffprobe returned invalid media data.'); }
+  try { raw = JSON.parse(text) as Record<string, unknown>; } catch { throw new Error('ffprobe returned invalid file data.'); }
   const streams = Array.isArray(raw.streams) ? raw.streams as Stream[] : [];
   const video = streams.find((stream) => stream.codec_type === 'video');
   if (!video) throw new Error('The downloaded file has no video stream.');
@@ -73,7 +74,7 @@ function outputName(input: string, profile: MediaProfile, index: number): string
 }
 function verifySource(source: OwnedFile): string {
   try { return verifyFile(source); }
-  catch (error) { if (error instanceof SafeFsError) throw new Error('Media source was replaced or its directory changed; replacement preserved.'); throw error; }
+  catch (error) { if (error instanceof SafeFsError) throw new Error('The downloaded file or its folder changed; the new file was kept.'); throw error; }
 }
 function decision(probe: Probe, profile: MediaProfile): MediaPrepResult['action'] {
   if (profile === 'editing') return 'transcode';
@@ -119,7 +120,7 @@ export function createMediaPrep(options: Options = {}) {
   const spawn = options.spawn ?? nodeSpawn as Spawn;
   const processSpawn = options.processSpawn ?? nodeSpawn as Spawn;
   const killGraceMs = options.killGraceMs ?? 3_000;
-  const jobs = new ProviderJobRunner({cancelledMessage: 'Media preparation cancelled.', busyMessage: 'Another media preparation job is already active.', disposedMessage: 'Media preparation is shut down.'});
+  const jobs = new ProviderJobRunner({cancelledMessage: 'Conversion stopped.', busyMessage: 'Another conversion is already running.', disposedMessage: 'Conversion is not available.'});
 
   async function run(context: ProviderJobContext, binary: string, args: string[], progress?: (chunk: string) => void, stallMs?: () => number): Promise<{ stdout: string; stderr: string; overflow: boolean }> {
     context.check();
@@ -146,20 +147,20 @@ export function createMediaPrep(options: Options = {}) {
     const result = await context.wait(bounded).finally(() => bounded.child.stderr?.removeListener('data', onProgress));
     const stderr = progress ? stderrTail.split(/\r?\n/).slice(stderrTruncated ? 1 : 0)
       .filter(line => !/^(?:frame|fps|stream_\d+_\d+_q|bitrate|total_size|out_time(?:_us|_ms)?|dup_frames|drop_frames|speed|progress)=/.test(line)).join('\n').trim() : result.stderr;
-    if (result.timedOut) throw new Error('Media tool timed out.');
-    if (result.stdoutTruncated && !progress) throw new Error('ffprobe output exceeded the 2 MB limit.');
-    if (result.stdoutTruncated || result.code !== 0) throw new Error(stderr || 'Media tool failed.');
+    if (result.timedOut) throw new Error('The media tool timed out.');
+    if (result.stdoutTruncated && !progress) throw new Error('The file details were too large to read.');
+    if (result.stdoutTruncated || result.code !== 0) throw new Error(stderr || 'The media tool could not read this file.');
     return {stdout: result.stdout, stderr, overflow: result.stdoutTruncated};
   }
   async function probe(context: ProviderJobContext, file: string): Promise<Probe> {
     const result = await run(context, ffprobe!, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file]);
-    if (result.overflow) throw new Error('ffprobe output exceeded the 2 MB limit.');
+    if (result.overflow) throw new Error('The file details were too large to read.');
     return parseFfprobe(result.stdout);
   }
   async function prepare(request: { jobId: string; inputPath: string; allowedRoot: string | ManagedRoot; source?: OwnedFile; /** History retries retain the source until their metadata commit. */ preserveSource?: boolean; profile: MediaProfile; emit: (event: MediaPrepEvent) => void }): Promise<MediaPrepResult> {
-    if ((request.profile !== 'fast' && request.profile !== 'editing')) throw new Error('Invalid media preparation request.');
+    if ((request.profile !== 'fast' && request.profile !== 'editing')) throw new Error('Invalid conversion request.');
     let input: string, ownedSource: OwnedFile;
-    const preparing = 'Preparing for Resolve…';
+    const preparing = CONVERTING_FOR_RESOLVE_MESSAGE;
     return await jobs.run<MediaPrepResult>(request.jobId, async context => {
       request.emit({ jobId: request.jobId, state: 'processing', percent: 0, message: preparing });
       const source = await probe(context, verifySource(ownedSource));
@@ -188,7 +189,7 @@ export function createMediaPrep(options: Options = {}) {
         await run(context, ffmpeg!, ffmpegArgs(attempt, request.profile, input, temporary, source.video), progress, stallMs);
         if (pending) progressLine(pending);
         const prepared = captureFile(privateDir, temporary);
-        if (statSync(verifyFile(prepared)).size === 0) throw new Error('Media file failed the safety check.');
+        if (statSync(verifyFile(prepared)).size === 0) throw new Error('The file failed the safety check.');
         const output = await probe(context, verifyFile(prepared));
         verifyFile(prepared); verifySource(ownedSource);
         return validated(source, output, request.profile, attempt) ? prepared : null;
@@ -196,7 +197,7 @@ export function createMediaPrep(options: Options = {}) {
         let final = action;
         let prepared = await convert(action);
         if (!prepared && action !== 'transcode') prepared = await convert(final = 'transcode');
-        if (!prepared) throw new Error('Prepared media failed validation.');
+        if (!prepared) throw new Error(CONVERTED_FILE_SAFETY_ERROR);
         let published: OwnedFile;
         for (let index = 1;; index++) {
           try { published = publishNoReplace(prepared, parent, outputName(input, request.profile, index)); break; }
@@ -205,12 +206,12 @@ export function createMediaPrep(options: Options = {}) {
         context.register(published);
         context.publish(published.path, () => {
           verifySource(ownedSource);
-          if (!request.preserveSource && removeOwned(ownedSource) !== 'removed') throw new Error('Media source was replaced; replacement preserved.');
+          if (!request.preserveSource && removeOwned(ownedSource) !== 'removed') throw new Error('The downloaded file changed; the new file was kept.');
         });
         return { filePath: published.path, fileName: basename(published.path), action: final };
       } finally { removePrivateDir(privateDir); }
     }, {
-      invalidMessage: 'Invalid media preparation request.',
+      invalidMessage: 'Invalid conversion request.',
       prerequisites: () => {
         if (!ffmpeg || !absoluteForPlatform(ffmpeg, platform)) throw new Error(missingFfmpegMessage('ffmpeg', platform));
         requireFfprobe(ffprobe && absoluteForPlatform(ffprobe, platform), missingFfmpegMessage('ffprobe', platform));
@@ -224,10 +225,10 @@ export function createMediaPrep(options: Options = {}) {
             ownedSource = captureFile(AnchoredDir.capture(root.verify(), root), inputPath);
           }
           input = verifyFile(ownedSource);
-          if (statSync(input).size === 0) throw new Error('Empty source.');
-        } catch { throw new Error('Media file failed the safety check.'); }
+          if (statSync(input).size === 0) throw new Error('The downloaded file is empty.');
+        } catch { throw new Error('The file failed the safety check.'); }
       },
-      mapError: error => error.message === 'Prepared media failed validation.' ? error : new Error(`Media preparation failed: ${error.message}`),
+      mapError: error => error.message === CONVERTED_FILE_SAFETY_ERROR ? error : new Error(`Conversion failed: ${error.message}`),
     });
   }
   function isActive(): boolean { return jobs.isActive(); }

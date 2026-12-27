@@ -29,8 +29,8 @@ test('MAIN-1: restoring the captured folder clears its error and resumes downloa
   fs.rmdirSync(path.join(unsafe.root, 'youtube')); fs.symlinkSync(outside, path.join(unsafe.root, 'youtube'));
   discovery.resolve({ffmpegPath: null, ffprobePath: null, ytdlpPath: null, galleryDlPath: null});
   await new Promise(resolve => setImmediate(resolve));
-  assert.match((await unsafe.invoke('downloadFolderStatus')).error, /Choose a usable/);
-  await assert.rejects(download(unsafe), /Choose a usable/);
+  assert.match((await unsafe.invoke('downloadFolderStatus')).error, /Choose a download folder ClipDock can use/);
+  await assert.rejects(download(unsafe), /Choose a download folder ClipDock can use/);
   assert.deepEqual(fs.readdirSync(outside), []);
 });
 
@@ -54,8 +54,8 @@ test('MAIN-2: shutdown refuses new handoffs and waits for both pending native tr
   f.quit(); f.quit();
   await pause(20);
   assert.equal(f.lifecycle.cleanups, 0);
-  await assert.rejects(f.invoke('importToMediaPool', cardId, 'active'), /shutting down/);
-  await assert.rejects(f.invoke('addToTimeline', cardId, 'active', 'end'), /shutting down/);
+  await assert.rejects(f.invoke('importToMediaPool', cardId, 'active'), /ClipDock is closing/);
+  await assert.rejects(f.invoke('addToTimeline', cardId, 'active', 'end'), /ClipDock is closing/);
   assert.equal(calls, 2);
   imports.resolve({ok: true, kind: 'imported'});
   assert.equal((await importing).ok, true);
@@ -143,7 +143,7 @@ test('MAIN-4: status, history, pin and workspace IPC answer while engine discove
 
 test('MAIN-5: failed engine discovery yields a clear service error and folder changes write nothing', async t => {
   const f = await mainFixture(t, {discovery: Promise.reject(new Error('discovery crashed'))});
-  const expected = 'Download services could not start: Initialization failed.';
+  const expected = "Couldn't start downloads: Setup failed.";
   assert.equal((await f.invoke('downloadFolderStatus')).error, expected);
   const chosen = path.join(f.dir, 'chosen'); fs.mkdirSync(chosen);
   f.controls.dialog = async () => ({canceled: false, filePaths: [chosen]});
@@ -175,7 +175,7 @@ test('MAIN-6: a failed folder change rolls back even after cleanup pruned the pr
   const chosen = path.join(f.dir, 'chosen'); fs.mkdirSync(chosen);
   fs.mkdirSync(path.join(f.userData, 'clipdock-settings.json'));
   f.controls.dialog = async () => ({canceled: false, filePaths: [chosen]});
-  await assert.rejects(f.invoke('chooseDownloadFolder'), /Could not change the download folder/);
+  await assert.rejects(f.invoke('chooseDownloadFolder'), /Couldn't change the download folder/);
   assert.equal((await f.invoke('downloadFolderStatus')).error, undefined);
   assert.equal((await f.invoke('downloadFolderStatus')).folder, f.root);
   assert.deepEqual(f.workers.map(worker => worker.root), before);
@@ -245,7 +245,7 @@ test('MAIN-9: malformed Resolve project or timeline names produce bridge-error s
       const status = await f.invoke('getStatus');
       assert.equal(status.phase, 'bridge-error');
       assert.equal(status.bridge.connected, false);
-      assert.equal(status.bridge.error, `Resolve API call failed: Resolve returned an invalid ${field} name.`);
+      assert.equal(status.bridge.error, `Resolve call failed: Resolve returned an invalid ${field} name.`);
       assert.equal(status[field].name, null);
     }
   }

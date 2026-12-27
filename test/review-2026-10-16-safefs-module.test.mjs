@@ -203,6 +203,6 @@ test('directory admission creates missing components once and rejects an existin
   assert.equal(prepareDirectory(target).verify(), target);
   if (process.platform !== 'win32') assert.equal(fs.statSync(target).mode & 0o777, 0o700);
   fs.symlinkSync(target, path.join(base, 'link'));
-  assert.throws(() => prepareDirectory(path.join(base, 'link')), /safety check/);
+  assert.throws(() => prepareDirectory(path.join(base, 'link')), /can't safely use its download folder/);
   assert.equal(prepareDirectory(path.join(base, 'link', 'child')).verify(), path.join(target, 'child'));
 });

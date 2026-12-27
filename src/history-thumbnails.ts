@@ -87,7 +87,7 @@ export class HistoryThumbnails {
       const seek = !image && Number.isFinite(duration) && duration > 0 ? ['-ss', String(Math.min(30, duration * 0.1))] : [];
       // Decode one frame only, with input seeking for videos; output and stderr are bounded.
       const bytes = await this.run(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-threads', '1', '-protocol_whitelist', 'file,pipe', ...seek, '-i', verifyFile(input), '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=224:126:force_original_aspect_ratio=increase,crop=224:126,setsar=1', '-threads', '1', '-c:v', 'mjpeg', '-q:v', '4', '-f', 'image2pipe', 'pipe:1'], MAX_BYTES);
-      if (!isJpeg(bytes)) throw new Error('History thumbnail generation failed.');
+      if (!isJpeg(bytes)) throw new Error("Couldn't create the History thumbnail.");
       if (this.disposed || !retained() || source()?.path !== input.path) return null;
       verifyFile(input);
       const directory = this.directory ??= ensureDirectory(this.store, 'history-thumbnails');
@@ -116,7 +116,7 @@ export class HistoryThumbnails {
     });
     try {
       const result = await process;
-      if (result.code !== 0 || result.timedOut || result.stdoutTruncated || size > maxBytes) throw new Error('History thumbnail generation failed.');
+      if (result.code !== 0 || result.timedOut || result.stdoutTruncated || size > maxBytes) throw new Error("Couldn't create the History thumbnail.");
       return Buffer.concat(chunks);
     } finally { this.active = null; }
   }

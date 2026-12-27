@@ -66,7 +66,7 @@ test('preload strips only the exact wrapper for the invoked channel and one erro
   const unwrapped = [
     ['Error: Download failed.', 'Download failed.'],
     ['TypeError: Bad option.', 'Bad option.'],
-    ['ProviderJobCancelledError: Download cancelled.', 'Download cancelled.'],
+    ['ProviderJobCancelledError: Download stopped.', 'Download stopped.'],
     ['SafeFsError: File safety check failed: ENOENT.', 'File safety check failed: ENOENT.'],
     ['Download failed.', 'Download failed.'],
     ['Error: Download failed: keep inner label', 'Download failed: keep inner label'],

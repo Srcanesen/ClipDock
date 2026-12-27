@@ -50,7 +50,7 @@ export function createHarness({ eventsOnly = false, preferencesInit = {}, previe
   elements.get('more-options').tagName = 'DETAILS';
   elements.get('more-options').open = false;
   for (const fmt of ['wav', 'mp3', 'm4a']) { const chip = makeElement('button'); chip.dataset.audioFormat = fmt; elements.get('audio-format-chips').append(chip); }
-  for (const [intent, label] of [['download', 'Download only'], ['import', 'Add to Media Pool'], ['playhead', 'At playhead'], ['end', 'Timeline end']]) {
+  for (const [intent, label] of [['download', 'Download only'], ['import', 'Add to Media Pool'], ['playhead', 'At playhead'], ['end', 'Add at end of timeline']]) {
     const item = makeElement('button'); item.dataset.intent = intent; item.className = 'mi'; item.textContent = label; item.tabIndex = -1;
     item.setAttribute('role', 'menuitemradio'); item.setAttribute('aria-checked', String(intent === 'download')); intentMenu.append(item);
   }

@@ -119,7 +119,7 @@ test('a silent ffmpeg conversion is stopped after its stall window and keeps the
   t.mock.timers.tick(4 * MINUTE); await turn();
   assert.equal(settled, false);
   t.mock.timers.tick(2 * MINUTE); await until(() => settled);
-  await assert.rejects(pending, {message: 'Media preparation failed: Media tool timed out.'});
+  await assert.rejects(pending, {message: 'Conversion failed: The media tool timed out.'});
   assert.deepEqual(ffmpeg[0].child.signals, ['SIGTERM']);
   assert.equal(readFileSync(input, 'utf8'), 'source');
 });
@@ -156,7 +156,7 @@ test('a small output that goes silent is still stopped by the stall floor', asyn
   t.mock.timers.tick(4 * MINUTE); await turn();
   assert.equal(settled(), false);
   t.mock.timers.tick(2 * MINUTE); await until(settled);
-  await assert.rejects(pending, {message: 'Media preparation failed: Media tool timed out.'});
+  await assert.rejects(pending, {message: 'Conversion failed: The media tool timed out.'});
   assert.deepEqual(ffmpeg[0].child.signals, ['SIGTERM']);
   assert.equal(readFileSync(input, 'utf8'), 'source');
 });

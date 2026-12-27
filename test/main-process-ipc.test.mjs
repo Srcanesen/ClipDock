@@ -7,10 +7,10 @@ import {providerIpcFixture} from './helpers/provider-ipc.mjs';
 // Captured by running these real main/preload/provider flows at c3b9fe0.
 // These literals describe the IPC contract, independently of which module emits.
 const event = (state, message, percent = null) => ({state, message, percent});
-const completed = event('completed', 'Ready for Resolve.', 100);
-const cancelled = event('cancelled', 'Download cancelled.');
+const completed = event('completed', 'Download complete.', 100);
+const cancelled = event('cancelled', 'Download stopped.');
 const ytdlpStart = event('downloading', 'Starting download…');
-const ytdlpCancel = event('cancelling', 'Cancelling download…');
+const ytdlpCancel = event('cancelling', 'Stopping download…');
 const pexelsStart = event('downloading', 'Downloading from Pexels…', 0);
 const pinStart = event('downloading', 'Downloading from Pinterest (progress unavailable)…');
 
@@ -37,7 +37,7 @@ test('opaque Pinterest IPC keeps exact media targets main-only through search, s
     assert.equal(JSON.stringify(completed).includes(media), false);
     const record = f.controls.history.list()[0];
     assert.equal(record.source, source);
-    await assert.rejects(f.api.historySource(record.id), /Search again to find its source/);
+    await assert.rejects(f.api.historySource(record.id), /Search again to find it/);
   } finally {await f.stop();}
 });
 
@@ -59,15 +59,15 @@ const cases = {
   pinterest: {
     success: [pinStart, event('downloading', 'Pinterest download complete.', 100), completed],
     failure: [pinStart, event('failed', 'Pinterest download failed.')], failureMessage: 'Pinterest download failed.',
-    before: [cancelled], mid: [pinStart, event('downloading', 'Cancelling download…'), cancelled],
-    busy: 'Provider job job is already active.', disposed: 'Pinterest worker is shut down.',
+    before: [cancelled], mid: [pinStart, event('downloading', 'Stopping download…'), cancelled],
+    busy: 'Provider job job is already active.', disposed: 'Pinterest is not available.',
   },
   pexels: {
     success: [pexelsStart, event('downloading', 'Downloading from Pexels…', 99.9), event('downloading', 'Downloading from Pexels…', 100), completed],
     // Ordinary Pexels failures reject the invoke; only its timeouts emitted failed.
-    failure: [pexelsStart], failureMessage: 'Pexels media request failed.',
+    failure: [pexelsStart], failureMessage: 'Pexels download failed.',
     before: [cancelled], mid: [pexelsStart, cancelled],
-    busy: 'Provider job job is already active.', disposed: 'Pexels client is shut down.',
+    busy: 'Provider job job is already active.', disposed: 'Pexels is not available.',
   },
 };
 for (const [provider, expected] of Object.entries(cases)) {
@@ -107,7 +107,7 @@ for (const [provider, expected] of Object.entries(cases)) {
           assert.deepEqual(result, {error: expected.disposed, name: 'Error'});
           assert.deepEqual(f.events(), []);
         } else if (['before start', 'mid-download'].includes(scenario)) {
-          assert.deepEqual(result, {error: 'Download cancelled.', name: 'ProviderJobCancelledError'});
+          assert.deepEqual(result, {error: 'Download stopped.', name: 'ProviderJobCancelledError'});
           assert.deepEqual(f.events(), scenario === 'before start' ? expected.before : expected.mid);
         } else {
           assert.deepEqual(result, {ok: true});
@@ -133,8 +133,8 @@ for (const [provider, expected] of Object.entries(cases)) {
 }
 
 for (const [provider, message] of [
-  ['youtube', 'Could not load video metadata.'],
-  ['social', 'Could not load public social video metadata. Only permitted public video posts are supported.'],
+  ['youtube', "Couldn't load the video details."],
+  ['social', "Couldn't load this social video. Only public video posts are supported."],
   ['pinterest', 'Could not load this Pinterest Pin.'],
   ['pexels', 'Pexels request failed (500).'],
 ]) {
@@ -158,7 +158,7 @@ for (const provider of ['youtube', 'social', 'pinterest']) {
         : provider === 'social' ? worker.metadataSocial('https://www.instagram.com/reel/other')
         : worker.metadata('https://www.pinterest.com/pin/456/')).catch(error => error.message);
       await f.metadataEntered.promise;
-      await assert.rejects(f.start(), {name: 'Error', message: provider === 'pinterest' ? 'Another Pinterest job is already active.' : 'Another ClipDock URL job is already active.'});
+      await assert.rejects(f.start(), {name: 'Error', message: provider === 'pinterest' ? 'Another Pinterest download is already running.' : 'Another ClipDock URL job is already active.'});
       assert.deepEqual(f.events(), []);
       assert.equal(await f.cancel('job'), false);
     } finally {await f.stop(); await blocked;}
@@ -174,12 +174,12 @@ test('Pexels IPC timeout retains its failed notification as well as the invoke r
   let pending;
   try {
     pending = f.start();
-    const rejection = assert.rejects(pending, {name: 'Error', message: 'Pexels media download timed out.'});
+    const rejection = assert.rejects(pending, {name: 'Error', message: 'Pexels download timed out.'});
     await f.downloadEntered.promise;
     const idle = [...timers.values()].find(timer => timer.delay === 30000);
     assert.equal(typeof idle?.callback, 'function'); idle.callback();
     await rejection;
-    assert.deepEqual(f.events(), [pexelsStart, event('failed', 'Pexels media download timed out.')]);
+    assert.deepEqual(f.events(), [pexelsStart, event('failed', 'Pexels download timed out.')]);
     assert.equal(await f.cancel('job'), false);
   } finally {await f.stop(); await pending?.catch(() => {});}
 });
@@ -188,9 +188,9 @@ test('Pexels IPC timeout retains its failed notification as well as the invoke r
 for (const [method, args, message] of [
   ['searchYoutube', ['safe query', 1], process.platform === 'win32'
     ? 'yt-dlp was not found. Run winget install --id yt-dlp.yt-dlp --exact --scope user or set CLIPDOCK_YTDLP_PATH to an absolute executable path.'
-    : 'Could not search YouTube.'],
-  ['loadYoutube', ['https://www.youtube.com/watch?v=dQw4w9WgXcQ'], 'Could not load video metadata.'],
-  ['loadSocial', ['https://www.instagram.com/reel/abc'], 'Could not load public social video metadata.'],
+    : "Couldn't search YouTube."],
+  ['loadYoutube', ['https://www.youtube.com/watch?v=dQw4w9WgXcQ'], "Couldn't load the video details."],
+  ['loadSocial', ['https://www.instagram.com/reel/abc'], "Couldn't load this social video."],
 ]) {
   test(`yt-dlp diagnostics: missing binary preserves ${method} rejection`, async t => {
     const f = await providerIpcFixture(t, 'youtube', {ytdlpPath: null});
@@ -206,7 +206,7 @@ test('yt-dlp diagnostics: missing ffprobe preserves failed IPC payload, log and 
   const f = await providerIpcFixture(t, 'youtube', {ffprobePath: null});
   const message = process.platform === 'win32'
     ? 'ffprobe was not found. Run winget install --id Gyan.FFmpeg --exact --scope user or set CLIPDOCK_FFPROBE_PATH to an absolute executable path.'
-    : 'ffprobe was not found. Install ffprobe to validate downloaded media.';
+    : 'ffprobe was not found. Install ffprobe to check the downloaded file.';
   try {
     await assert.rejects(f.start(), {name: 'Error', message});
     assert.deepEqual(f.events(), [ytdlpStart, event('failed', message)]);
@@ -226,7 +226,7 @@ for (const [provider, phase, expected] of [
     const f = await providerIpcFixture(t, provider, {holdDownload: phase === 'download', holdMetadata: phase === 'metadata'});
     let pending;
     try {
-      pending = f.start(); const rejection = assert.rejects(pending, {message: 'Download cancelled.'});
+      pending = f.start(); const rejection = assert.rejects(pending, {message: 'Download stopped.'});
       await (phase === 'download' ? f.downloadEntered.promise : f.metadataEntered.promise);
       assert.equal(await f.cancel('job'), true);
       f.releaseDownload.resolve(); f.releaseMetadata.resolve();
@@ -249,7 +249,7 @@ test('provider-originated Pexels preflight cancellation normalizes the invoke re
     // Browse aborts no longer reach a download's metadata step; cancel it inside the provider.
     assert.notEqual(f.workers.pexels.cancel('job'), null);
     f.releaseMetadata.resolve();
-    assert.equal(await result, 'Download cancelled.');
+    assert.equal(await result, 'Download stopped.');
     assert.deepEqual(f.events(), [cancelled]);
     assert.equal(await f.cancel('job'), false);
     assert.deepEqual(readdirSync(join(f.root, 'pexels')), []);

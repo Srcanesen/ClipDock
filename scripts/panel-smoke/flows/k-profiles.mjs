@@ -3,7 +3,7 @@ import { assertMedia, expectEqual, expectTrue, mediaFiles, searchAndOpen, setPro
 
 export default {
   id: 'K',
-  title: 'Output profiles: Best quality keeps the source, Fast makes H.264/AAC MP4 and Edit-ready makes ProRes/PCM MOV',
+  title: 'Output formats: Original keeps the source, Fast makes H.264/AAC MP4 and Edit-ready makes ProRes/PCM MOV',
   async run(ctx) {
     const { driver } = ctx;
 
@@ -18,7 +18,7 @@ export default {
           const warning = await driver.text('#prores-warning');
           const hidden = await driver.eval(`document.querySelector('#prores-warning')?.classList.contains('hidden')`);
           expectEqual('Edit-ready warning visible', false, hidden);
-          expectEqual('Edit-ready warning text', 'Edit-ready files are large and take longer to prepare.', warning);
+          expectEqual('Edit-ready warning text', 'Edit-ready creates a large ProRes 422 LT MOV and takes longer.', warning);
         }
         await driver.click('#download-youtube-btn');
         count += 1;
@@ -29,7 +29,7 @@ export default {
       expectEqual('queue card output summaries', [
         'Edit-ready · 360p · Add to Media Pool · Source: YouTube · Creator: ClipDock Fixtures',
         'Fast · 360p · Add to Media Pool · Source: YouTube · Creator: ClipDock Fixtures',
-        'Best quality · 360p · Add to Media Pool · Source: YouTube · Creator: ClipDock Fixtures',
+        'Original · 360p · Add to Media Pool · Source: YouTube · Creator: ClipDock Fixtures',
       ], metas);
       return { expected: { metas }, actual: { metas }, screenshot: await ctx.screenshot('02-three-profiles-ready.png') };
     });

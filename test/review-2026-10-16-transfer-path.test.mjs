@@ -47,7 +47,7 @@ for (const action of ['import', 'end', 'playhead']) {
       });
       const result = action === 'import' ? await transfer.importToMediaPool(file, 'active') : await transfer.addToTimeline(file, 'active', action);
       assert.deepEqual([result.ok, result.kind, calls.imports, calls.appends], [false, 'import-failed', 0, 0]);
-      assert.match(result.message, /trusted path boundary/);
+      assert.match(result.message, /failed the safety check/);
       assert.ok(calls.validations > 0);
       assert.equal(boundary.resolve(file), null);
     });

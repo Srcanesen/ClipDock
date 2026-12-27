@@ -18,9 +18,9 @@ export default {
       await driver.waitFor(`(() => { const card = document.querySelector('#youtube-download-queue .download-card'); return !!card && card.dataset.state === 'cancelled'; })()`, { equals: true, timeoutMs: 10000, label: 'download cancelled' });
       const card = await driver.eval(`(() => { const card = document.querySelector('#youtube-download-queue .download-card'); return { state: card.dataset.state, status: card.querySelector('[data-field="status"]')?.textContent ?? '', hasRetry: Array.from(card.querySelectorAll('button')).some((button) => button.textContent.trim() === 'Retry') }; })()`);
       expectEqual('card state', 'cancelled', card.state);
-      expectEqual('card status', 'Cancelled.', card.status);
+      expectEqual('card status beside the Stopped badge', '', card.status);
       expectTrue('Retry button shown', card.hasRetry);
-      return { expected: { state: 'cancelled', status: 'Cancelled.', retry: true }, actual: card, screenshot: await ctx.screenshot('02-cancelled.png') };
+      return { expected: { state: 'cancelled', status: '', retry: true }, actual: card, screenshot: await ctx.screenshot('02-cancelled.png') };
     });
 
     await ctx.step('cancelling left no media or partial files behind', async () => {
@@ -36,12 +36,12 @@ export default {
       await driver.waitFor(`Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).some((card) => card.dataset.state === 'completed')`, { equals: true, timeoutMs: 20000, label: 'retried download completed' });
       const statuses = await driver.eval(`Array.from(document.querySelectorAll('#youtube-download-queue .download-card')).map((card) => ({ state: card.dataset.state, status: card.querySelector('[data-field="status"]')?.textContent ?? '' }))`);
       const completed = statuses.find((entry) => entry.state === 'completed');
-      expectEqual('completed card status', 'Imported 1 clip to the Media Pool.', completed?.status);
+      expectEqual('completed card status', 'Added 1 clip to the Media Pool.', completed?.status);
       const files = mediaFiles(ctx.downloadFolder);
       expectEqual('downloaded file count', 1, files.length);
       expectEqual('downloaded file name', 'Slow Stop Clip [ytstop00001].mp4', path.basename(files[0]));
       assertMedia(ctx, files[0], { duration: 4, containerIncludes: 'mp4', videoCodec: 'h264', pixFmt: 'yuv420p', audioCodec: 'aac' });
-      return { expected: { status: 'Imported 1 clip to the Media Pool.', file: 'Slow Stop Clip [ytstop00001].mp4' }, actual: { statuses, file: path.basename(files[0]) }, screenshot: await ctx.screenshot('04-retry-finished.png') };
+      return { expected: { status: 'Added 1 clip to the Media Pool.', file: 'Slow Stop Clip [ytstop00001].mp4' }, actual: { statuses, file: path.basename(files[0]) }, screenshot: await ctx.screenshot('04-retry-finished.png') };
     });
   },
 };

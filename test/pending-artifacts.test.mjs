@@ -294,7 +294,7 @@ for (const mode of ['finished', 'failed', 'cancelled']) {
     if (mode === 'finished') assert.equal((await d.start('original')).cardId, 'card');
     if (mode === 'failed') await assert.rejects(d.start('fast'), /fixture preparation failed/);
     if (mode === 'cancelled') {
-      const operation = d.start('original'); const rejected = assert.rejects(operation, /Download cancelled/);
+      const operation = d.start('original'); const rejected = assert.rejects(operation, /Download stopped/);
       await entered.promise; assert.equal(d.api.cancel('job'), true); await rejected;
     }
     assert.equal(d.observations.length, 1);
@@ -464,6 +464,6 @@ for (const state of ['unchanged', 'replaced']) {
     assert.equal(result.deleted, true);
     assert.equal(fs.existsSync(f.source), false);
     assert.equal(content(subtitle), state === 'unchanged' ? null : 'UNRELATED USER FILE');
-    assert.equal(result.warning, state === 'unchanged' ? undefined : 'Media deleted, but its subtitle could not be deleted.');
+    assert.equal(result.warning, state === 'unchanged' ? undefined : 'File deleted, but its subtitle file could not be deleted.');
   });
 }

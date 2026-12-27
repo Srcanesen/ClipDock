@@ -74,7 +74,7 @@ test('the key travels only in the query string and never reaches an error, asset
   const error = await client.load('video', 8).catch(error => error);
   assert.equal(error.message, 'Pixabay request failed.');
   await assert.rejects(client.search('photo', 'ocean', 1), {message: 'Invalid Pixabay media type.'});
-  await assert.rejects(client.load('photo', 7), {message: 'Invalid Pixabay asset.'});
+  await assert.rejects(client.load('photo', 7), {message: 'Invalid Pixabay clip.'});
 });
 
 test('a 400 means a rejected key only while validating one', async t => {
@@ -90,17 +90,17 @@ test('the query limit counts characters, not URL-encoded bytes', async t => {
   const turkish = 'ğüşıöç'.repeat(10);
   assert.equal((await client.search('video', turkish, 1)).totalResults, 0);
   assert.deepEqual(queries, [turkish]);
-  await assert.rejects(client.search('video', 'a'.repeat(101), 1), {message: 'Enter 2–100 characters to search Pixabay.'});
+  await assert.rejects(client.search('video', 'a'.repeat(101), 1), {message: 'Enter 2 to 100 characters to search Pixabay.'});
   assert.equal(queries.length, 1);
 });
 
 test('a 429 cools down for the relative X-RateLimit-Reset seconds', async t => {
   let now = 1_000_000, fetches = 0;
   const {client} = fixture(t, async () => { fetches += 1; return fetches === 1 ? new Response('Too many requests', {status: 429, headers: {'x-ratelimit-reset': '120', 'content-type': 'text/plain'}}) : json({totalHits: 0, hits: []}); }, () => now);
-  await assert.rejects(client.search('video', 'ocean', 1), {message: 'Pixabay quota reached. Try again after the provider rate limit resets.'});
+  await assert.rejects(client.search('video', 'ocean', 1), {message: 'Pixabay rate limit reached. Try again later.'});
   // An absolute reading would fall back to the 60 s default; relative means 120 s.
   now += 90_000;
-  await assert.rejects(client.search('video', 'ocean', 1), {message: 'Pixabay quota reached. Try again after the provider rate limit resets.'});
+  await assert.rejects(client.search('video', 'ocean', 1), {message: 'Pixabay rate limit reached. Try again later.'});
   assert.equal(fetches, 1);
   now += 31_000;
   assert.equal((await client.search('video', 'ocean', 1)).totalResults, 0);
@@ -147,7 +147,7 @@ test('cancelling a Pixabay download removes the partial file', async t => {
   await ready; await new Promise(resolve => setTimeout(resolve, 20));
   assert.notEqual(readdirSync(directory).length, 0);
   await client.cancel('job');
-  await assert.rejects(download, {message: 'Download cancelled.'});
+  await assert.rejects(download, {message: 'Download stopped.'});
   assert.deepEqual(readdirSync(directory), []);
 });
 

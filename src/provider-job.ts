@@ -2,6 +2,7 @@ import { closeSync, lstatSync } from 'node:fs';
 import { ManagedRoot } from './managed-root';
 import { AnchoredDir, SafeFsError, captureFile, createDirectory, openExclusive, prepareDirectory, removeOwned, removePrivateDir, verifyFile, type OwnedFile } from './safe-fs';
 import { basename, dirname, isAbsolute, relative, sep } from 'node:path';
+import { DOWNLOAD_DISK_FULL_MESSAGE, DOWNLOAD_FOLDER_GONE_MESSAGE, DOWNLOAD_WRITE_BLOCKED_MESSAGE, missingToolPrefix } from './messages';
 
 export function downloadFileSystemMessage(error: unknown): string | undefined {
   const {code, syscall} = (error ?? {}) as NodeJS.ErrnoException;
@@ -10,12 +11,12 @@ export function downloadFileSystemMessage(error: unknown): string | undefined {
     case 'EACCES':
     case 'EPERM':
     case 'EROFS':
-      return 'Could not write the downloaded media. Check the download folder permissions and try again.';
+      return DOWNLOAD_WRITE_BLOCKED_MESSAGE;
     case 'ENOSPC':
     case 'EDQUOT':
-      return 'There is not enough disk space to finish the download.';
+      return DOWNLOAD_DISK_FULL_MESSAGE;
     case 'ENOENT':
-      return 'The download folder changed or became unavailable. Choose the download folder again to restore access.';
+      return DOWNLOAD_FOLDER_GONE_MESSAGE;
   }
 }
 
@@ -47,7 +48,7 @@ export type ProviderCancellation = Promise<void> | null;
 
 export function missingFfmpegMessage(tool: 'ffmpeg' | 'ffprobe', platform = process.platform): string {
   const install = platform === 'win32' ? 'Run winget install --id Gyan.FFmpeg --exact --scope user' : `Install ${tool}`;
-  return `${tool} was not found. ${install} or set CLIPDOCK_${tool.toUpperCase()}_PATH to an absolute executable path.`;
+  return `${missingToolPrefix(tool)}${install} or set CLIPDOCK_${tool.toUpperCase()}_PATH to an absolute executable path.`;
 }
 
 /** The shared prerequisite message remains independent of provider error mapping. */

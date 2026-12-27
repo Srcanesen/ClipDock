@@ -114,12 +114,12 @@ test('cleanup completion survives inventory refresh until its bounded display wi
   let scans = 0;
   const h = await boot({ workspaceStatus: async () => { scans += 1; return { fileCount: 1, totalBytes: 100, cleanupFileCount: scans === 1 ? 2 : 0, cleanupBytes: 200 }; }, cleanupWorkspace: async () => ({ deletedFileCount: 2, deletedBytes: 200, fileCount: 1, totalBytes: 100 }) });
   h.elements.get('cleanup-workspace-btn').click(); await h.flush();
-  for (const id of ['workspace-status', 'settings-workspace-status']) assert.equal(h.elements.get(id).textContent, 'Deleted 2 files · 200 B freed');
+  for (const id of ['workspace-status', 'settings-workspace-status']) assert.equal(h.elements.get(id).textContent, 'Deleted 2 files · freed 200 B');
   assert.equal(h.elements.get('cleanup-workspace-btn').disabled, true, 'inventory controls still refresh');
   t.mock.timers.tick(8_000); h.test.setSurface('settings'); await h.flush();
-  assert.equal(h.elements.get('settings-workspace-status').textContent, 'Deleted 2 files · 200 B freed');
+  assert.equal(h.elements.get('settings-workspace-status').textContent, 'Deleted 2 files · freed 200 B');
   t.mock.timers.tick(1_000); await h.flush();
-  for (const id of ['workspace-status', 'settings-workspace-status']) assert.equal(h.elements.get(id).textContent, '1 stored files · 100 B');
+  for (const id of ['workspace-status', 'settings-workspace-status']) assert.equal(h.elements.get(id).textContent, 'ClipDock folder: 1 file · 100 B');
 });
 
 test('A: changing subtitle language during cue load paints current cues instead of staying Searching subtitles…', async () => {
@@ -128,9 +128,9 @@ test('A: changing subtitle language during cue load paints current cues instead 
   h.elements.get('search-subtitles-btn').click();
   assert.equal(h.elements.get('subtitle-results').textContent, 'Searching subtitles…');
   change(h, 'youtube-subtitle-language', 'tr');
-  assert.equal(h.elements.get('subtitle-results').textContent, 'No subtitle cues.');
+  assert.equal(h.elements.get('subtitle-results').textContent, 'No subtitle lines.');
   resolve([{ start: 2, end: 4, text: 'Stale English cue' }]); await h.flush();
-  assert.equal(h.elements.get('subtitle-results').textContent, 'No subtitle cues.');
+  assert.equal(h.elements.get('subtitle-results').textContent, 'No subtitle lines.');
 });
 
 test('B: filtering cues while a reload is pending renders matching rows from the previous cue list', async () => {
@@ -149,11 +149,11 @@ test('B: filtering cues while a reload is pending renders matching rows from the
   assert.deepEqual(h.elements.get('subtitle-results').children.map((row) => row.dataset.cueIndex), ['0']);
 });
 
-test('C: typing a cue filter after a failed cue load clears the error text to No subtitle cues.', async () => {
+test('C: typing a cue filter after a failed cue load clears the error text to No subtitle lines.', async () => {
   const h = await boot({ searchSubtitles: async () => { throw new Error('No captions here'); } });
   await loadCues(h);
   assert.equal(h.elements.get('subtitle-results').textContent, 'No captions here');
   const query = h.elements.get('subtitle-search-query');
   query.value = 'x'; fire(query, 'input');
-  assert.equal(h.elements.get('subtitle-results').textContent, 'No subtitle cues.');
+  assert.equal(h.elements.get('subtitle-results').textContent, 'No subtitle lines.');
 });

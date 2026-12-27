@@ -52,7 +52,7 @@ for (const options of [
       assert.deepEqual([result.ok, result.kind, calls.appends], [false, 'playhead-unsupported', []]);
     } else {
       assert.equal(result.kind, 'timeline-appended');
-      assert.match(result.message, /markers unavailable/);
+      assert.match(result.message, /Markers could not be added/);
       assert.equal(calls.appends.length, 1);
     }
   });

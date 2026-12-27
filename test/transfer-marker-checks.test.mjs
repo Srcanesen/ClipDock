@@ -46,12 +46,12 @@ function host({ switchAtMarker = null, change = 'project', switchDuringFolderLoo
 
 const chapters = Array.from({ length: 40 }, (_, index) => ({ start: index, end: index + 1, title: `Chapter ${index + 1}` }));
 const automation = { provider: 'youtube', source: 'source', selection: null, chapters };
-const switched = 'Added to the captured timeline. Resolve destination changed after the append. ClipDock color/marker updates may be incomplete.';
+const switched = 'Added to the end of the timeline. Resolve changed the active timeline during the transfer. Markers may be incomplete.';
 
 test('markers: a 40-chapter append runs one identity pass per marker instead of a full destination check', async () => {
   const { transfer, calls } = host();
   const result = await transfer.addToTimeline('/clip.mp4', 'active', 'end', automation);
-  assert.deepEqual([result.ok, result.kind, result.message], [true, 'timeline-appended', 'Added to the active timeline.']);
+  assert.deepEqual([result.ok, result.kind, result.message], [true, 'timeline-appended', 'Added to the end of the timeline.']);
   assert.equal(calls.markers.length, 40);
   assert.deepEqual(calls.markers.slice(0, 3).map(marker => marker.frame), [0, 30, 60]);
   // A full check per marker made 584 calls; one 7-call identity pass per marker makes 396.

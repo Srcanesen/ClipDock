@@ -27,10 +27,10 @@ test('the final shared subscriber evicts its request synchronously before cancel
   const shared = new SharedProviderOperation({ result: new Promise(() => {}), cancel() { events.push('cancel'); return cleanup; } }, () => events.push('evict'));
   const controller = new AbortController();
   const result = shared.subscribe(controller.signal).catch(error => error.message);
-  controller.abort(new Error('Cancelled.'));
+  controller.abort(new Error('Stopped.'));
   assert.deepEqual(events, ['evict', 'cancel']);
   finish();
-  assert.equal(await result, 'Cancelled.');
+  assert.equal(await result, 'Stopped.');
 });
 
 for (const scenario of ['replacement', 'protected media']) {
@@ -45,7 +45,7 @@ for (const scenario of ['replacement', 'protected media']) {
     const record = history.add({ ...historyInput(media), subtitle: { filePath: subtitle } });
     if (scenario === 'replacement') { fs.renameSync(media, `${media}.original`); fs.writeFileSync(media, 'replacement'); }
     const result = history.delete(record.id, scenario === 'protected media' ? [media] : []);
-    assert.deepEqual(result, { deleted: false, removed: true, ...(scenario === 'replacement' ? { warning: 'Media changed or was replaced; preserved.' } : {}) });
+    assert.deepEqual(result, { deleted: false, removed: true, ...(scenario === 'replacement' ? { warning: 'The file changed or was replaced, so it was kept.' } : {}) });
     assert.equal(fs.readFileSync(media, 'utf8'), scenario === 'replacement' ? 'replacement' : 'original media');
     assert.equal(fs.readFileSync(subtitle, 'utf8'), 'captions');
   });
@@ -116,7 +116,7 @@ test('explicit relink admits the selected media inode while preserving the origi
   const record = history.add({ ...historyInput(media), subtitle: { filePath: subtitle } });
   for (const file of [media, subtitle]) { fs.renameSync(file, `${file}.original`); fs.writeFileSync(file, 'replacement'); }
   assert.equal(history.relink(record.id, media).available, true);
-  assert.deepEqual(history.delete(record.id, []), { deleted: true, removed: true, warning: 'Media deleted, but its subtitle could not be deleted.' });
+  assert.deepEqual(history.delete(record.id, []), { deleted: true, removed: true, warning: 'File deleted, but its subtitle file could not be deleted.' });
   assert.equal(fs.existsSync(media), false);
   assert.equal(fs.readFileSync(subtitle, 'utf8'), 'replacement');
 });

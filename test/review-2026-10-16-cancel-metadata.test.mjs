@@ -48,7 +48,7 @@ for (const social of [false, true]) {
       if (action === 'cancel') void subscriber.cancel('joined');
       else void subscriber.dispose();
       await tick();
-      assert.equal(outcome, 'Download cancelled.');
+      assert.equal(outcome, 'Download stopped.');
       assert.deepEqual(f.children[0].signals, []);
       const retry = action === 'cancel' ? f.load(subscriber, 'retry') : null;
       f.release();
@@ -67,7 +67,7 @@ for (const social of [false, true]) {
     // Observe rejection even on the unfixed implementation before asserting.
     void joined.catch(() => {});
     await owner.dispose();
-    assert.equal(await first, 'Download cancelled.');
+    assert.equal(await first, 'Download stopped.');
     assert.deepEqual(f.children[0].signals, []);
     f.release();
     assert.equal((await joined).title, 'Clip');
@@ -79,7 +79,7 @@ for (const social of [false, true]) {
     const first = f.load(owner, 'owner').catch(error => error.message);
     const joined = f.load(subscriber, 'joined').catch(error => error.message);
     await Promise.all([owner.dispose(), subscriber.dispose()]);
-    assert.deepEqual(await Promise.all([first, joined]), ['Download cancelled.', 'Download cancelled.']);
+    assert.deepEqual(await Promise.all([first, joined]), ['Download stopped.', 'Download stopped.']);
     assert.deepEqual(f.children[0].signals, ['SIGTERM']);
     for (const dir of fs.readdirSync(f.root)) {
       assert.deepEqual(fs.readdirSync(path.join(f.root, dir)).filter(name => name.startsWith('metadata-')), []);
@@ -107,10 +107,10 @@ for (const social of [false, true]) {
     const cancelled = owner.cancel('joined');
     assert.equal(cancelled instanceof Promise, true);
     await cancelled;
-    assert.equal(await joined, 'Download cancelled.');
+    assert.equal(await joined, 'Download stopped.');
     const replacement = f.load(owner, 'replacement').catch(error => error.message);
     await owner.dispose();
-    assert.deepEqual(await Promise.all([first, replacement]), ['Download cancelled.', 'Download cancelled.']);
+    assert.deepEqual(await Promise.all([first, replacement]), ['Download stopped.', 'Download stopped.']);
     assert.deepEqual(f.children[0].signals, []);
     f.release();
     assert.equal((await survivor).title, 'Clip');
@@ -128,9 +128,9 @@ test('Stop settles the download invoke and emits one cancelled terminal while pr
     await tick();
     assert.equal(await f.cancel('joined'), true);
     await tick();
-    assert.equal(outcome, 'Download cancelled.');
+    assert.equal(outcome, 'Download stopped.');
     assert.deepEqual(f.events('joined').filter(event => ['completed', 'failed', 'cancelled'].includes(event.state)), [
-      {state: 'cancelled', message: 'Download cancelled.', percent: null},
+      {state: 'cancelled', message: 'Download stopped.', percent: null},
     ]);
     assert.deepEqual(f.children[0].signals, []);
     assert.equal(f.requests.metadata, 1);

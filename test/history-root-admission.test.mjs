@@ -46,7 +46,7 @@ for (const kind of ['active', 'default', 'marked', 'unmarked']) {
 test('forged unmarked root refuses retry before preparation and keeps the source', async t => {
   const f = fixture(t, 'unmarked'); let calls = 0;
   const handler = createHistoryPreparationHandlers({ history: f.history, prepareMedia: async () => { calls++; const filePath = path.join(f.folder, 'converted.mp4'); fs.writeFileSync(filePath, 'converted'); return { filePath, fileName: 'converted.mp4' }; }, cancelMediaPreparation: () => null, replaced() {} });
-  await assert.rejects(handler.retryPreparation(f.record.id), /existing managed file/);
+  await assert.rejects(handler.retryPreparation(f.record.id), /Convert again needs a saved file/);
   assert.equal(calls, 0);
   assert.equal(fs.readFileSync(f.file, 'utf8'), 'victim');
   assert.equal(fs.readFileSync(f.store, 'utf8'), f.before);

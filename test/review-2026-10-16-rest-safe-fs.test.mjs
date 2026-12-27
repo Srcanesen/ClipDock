@@ -37,7 +37,7 @@ test('entry removal deletes the captured symlink and preserves its target and re
   assert.throws(() => removeEntry(replaced), /replaced/); assert.equal(fs.readFileSync(path.join(dir, 'link'), 'utf8'), 'replacement');
 });
 
-test('metadata replacement refuses a destination changed after capture', t => {
+test('metadata replacement refuses a Resolve changed the active after capture', t => {
   const {dir} = fixture(t), anchor = prepareDirectory(dir), source = writeExclusive(anchor, 'temp', 'new metadata'), target = writeExclusive(anchor, 'store', 'old metadata');
   const lstat = fs.lstatSync; let visits = 0;
   t.mock.method(fs, 'lstatSync', (name, ...args) => {

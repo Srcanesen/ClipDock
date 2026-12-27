@@ -52,7 +52,7 @@ test('media preparation rejects a root replaced during the decision probe withou
 test('media preparation preserves and reports a source replaced during output validation', async t => {
   const f = fixture(t);
   const service = prep(t, count => {if (count === 2) {fs.renameSync(f.input, `${f.input}.original`); fs.writeFileSync(f.input, 'unrelated replacement');}});
-  await assert.rejects(service.prepare(request(f)), /source.*(?:changed|replaced)/i);
+  await assert.rejects(service.prepare(request(f)), /downloaded file.*(?:changed|replaced)/i);
   assert.equal(fs.readFileSync(f.input, 'utf8'), 'unrelated replacement');
   assert.equal(fs.readFileSync(`${f.input}.original`, 'utf8'), 'source');
   assert.equal(fs.readdirSync(f.root.verify()).some(name => name.endsWith('.resolve.mp4')), false);
@@ -101,7 +101,7 @@ for (const replacement of ['parent symlink', 'regular file']) {
   test(`provider cancellation preserves a replacement ${replacement}`, async t => {
     const f = fixture(t), directory = path.join(f.root.verify(), 'job'); fs.mkdirSync(directory);
     const output = path.join(directory, 'clip.mp4'); fs.writeFileSync(output, 'owned output');
-    const jobs = new ProviderJobRunner({cancelledMessage: 'Download cancelled.', disposedMessage: 'Disposed.'});
+    const jobs = new ProviderJobRunner({cancelledMessage: 'Download stopped.', disposedMessage: 'Disposed.'});
     await assert.rejects(jobs.run('job', async context => {
       context.register(output);
       if (replacement === 'parent symlink') {
@@ -109,13 +109,13 @@ for (const replacement of ['parent symlink', 'regular file']) {
         fs.renameSync(directory, `${directory}-original`); fs.symlinkSync(outside, directory);
       } else {fs.renameSync(output, `${output}.original`); fs.writeFileSync(output, 'irreplaceable');}
       jobs.cancel('job'); return 'late';
-    }), /Download cancelled/);
+    }), /Download stopped/);
     assert.equal(fs.readFileSync(output, 'utf8'), 'irreplaceable');
   });
 }
 
 test('provider publication through a canonical alias releases the same captured file', async t => {
-  const f = fixture(t), jobs = new ProviderJobRunner({cancelledMessage: 'Cancelled.', disposedMessage: 'Disposed.'});
+  const f = fixture(t), jobs = new ProviderJobRunner({cancelledMessage: 'Stopped.', disposedMessage: 'Disposed.'});
   const alias = `${f.root.verify()}/./clip.mkv`;
   const result = await jobs.run('alias', async context => {
     context.register(alias); context.register(f.input); context.publish(f.input); return 'published';
@@ -125,7 +125,7 @@ test('provider publication through a canonical alias releases the same captured 
 });
 
 test('provider registration cannot adopt a replacement through a new pathname spelling', async t => {
-  const f = fixture(t), jobs = new ProviderJobRunner({cancelledMessage: 'Cancelled.', disposedMessage: 'Disposed.'});
+  const f = fixture(t), jobs = new ProviderJobRunner({cancelledMessage: 'Stopped.', disposedMessage: 'Disposed.'});
   await assert.rejects(jobs.run('alias', async context => {
     context.register(f.input);
     fs.renameSync(f.input, `${f.input}.original`); fs.writeFileSync(f.input, 'replacement');

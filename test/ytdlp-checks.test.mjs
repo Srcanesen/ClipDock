@@ -107,7 +107,7 @@ test('social and YouTube URL/process/search/download/cancel boundaries', async (
     expect('social authoritative metadata preflight cancel matches job id', worker.cancel('social-preflight-job') instanceof Promise, true);
     expect('social authoritative metadata preflight cancel terminates child', calls[0].child.kills, ['SIGTERM']);
     calls[0].child.emit('close', null);
-    await rejected('social authoritative metadata preflight remains cancelled', pending, 'Download cancelled.');
+    await rejected('social authoritative metadata preflight remains cancelled', pending, 'Download stopped.');
   }
   {
     const entries = [
@@ -179,7 +179,7 @@ test('social and YouTube URL/process/search/download/cancel boundaries', async (
     expect('search first entry carries narrow numerics and strict verified', [first.results[0].viewCount, first.results[0].publishedAt, first.results[0].channelVerified], [10000, 1700000001, false]);
     const third = await worker.search('CAFÉ SEARCH', 3);
     expect('search cache pages 10/10/3 without respawn', [third.results.length, third.hasPrevious, third.hasNext, calls.length, third.totalResults, third.pageCount], [3, true, false, 1, 23, 3]);
-    now = 300001; await rejected('search cache expires and respawns', worker.search('café search', 1), 'Could not search YouTube.');
+    now = 300001; await rejected('search cache expires and respawns', worker.search('café search', 1), "Couldn't search YouTube.");
   }
   {
     const entries = [
@@ -201,8 +201,8 @@ test('social and YouTube URL/process/search/download/cancel boundaries', async (
     expect('search page exposes filtered totals and page count', [page.totalResults, page.pageCount, page.hasNext, page.results.length], [6, 1, false, 6]);
   }
   for (const [label, run, message] of [
-    ['search invalid JSON is controlled', closeWith('{bad'), 'Could not search YouTube.'],
-    ['search nonzero is controlled', closeWith('', 1), 'Could not search YouTube.'],
+    ['search invalid JSON is controlled', closeWith('{bad'), "Couldn't search YouTube."],
+    ['search nonzero is controlled', closeWith('', 1), "Couldn't search YouTube."],
     ['search oversized stdout is controlled', closeWith('x'.repeat(2 * 1024 * 1024 + 1)), 'Search results were too large.'],
   ]) {
     const worker = new YtdlpWorker('/fake/yt-dlp', queuedSpawn([run]), undefined, { sessionDir: path.join(phase3Root, `search-${label.replaceAll(' ', '-')}`) });
@@ -212,7 +212,7 @@ test('social and YouTube URL/process/search/download/cancel boundaries', async (
     const calls = []; const worker = new YtdlpWorker('/fake/yt-dlp', queuedSpawn([null], calls), undefined, { sessionDir: path.join(phase3Root, 'search-dispose'), platform: 'darwin' });
     const pending = worker.search('safe query', 1);
     worker.dispose(); expect('search dispose TERM leaves no orphan', calls[0].child.kills[0], 'SIGTERM');
-    calls[0].child.emit('close', null); await rejected('search dispose is controlled', pending, 'Could not search YouTube.');
+    calls[0].child.emit('close', null); await rejected('search dispose is controlled', pending, "Couldn't search YouTube.");
   }
 
   {
@@ -239,7 +239,7 @@ test('social and YouTube URL/process/search/download/cancel boundaries', async (
     const cancelled = worker.cancel('youtube-search');
     calls[0].child.stdout.emit('data', searchJson([searchEntry(11)]));
     calls[0].child.emit('close', 0);
-    await rejected('cancel after first page rejects owning search', pending, 'Could not search YouTube.');
+    await rejected('cancel after first page rejects owning search', pending, "Couldn't search YouTube.");
     await cancelled;
     expect('cancel terminates child and never caches partial results', [calls[0].child.kills, snapshots.length, worker.isActive(), !!worker.searchCache.get('["cancel query","videos"]')], [['SIGTERM'], 1, false, false]);
     expect('cancelled query is fetched afresh', (await worker.search('cancel query', 1)).totalResults, 1);
@@ -256,12 +256,12 @@ test('social and YouTube URL/process/search/download/cancel boundaries', async (
     const entries = Array.from({length: 30}, (_, i) => searchEntry(i + 1));
     const worker = new YtdlpWorker('/fake/yt-dlp', queuedSpawn([closeWith(searchJson(entries.slice(0, 10)), 1, 'ERROR: [youtube:search] query: Unable to extract initial data\n'), closeWith(searchJson(entries))], calls), undefined, {sessionDir: path.join(phase3Root, 'search-published-fallback')});
     const outcome = await worker.search('published query', 1, page => snapshots.push(page)).then(page => ({totalResults: page.totalResults}), error => ({error: error.message}));
-    expect('extraction failure after publication does not retry or publish a replacement page', [calls.length, snapshots.length, snapshots[0]?.results.length, snapshots[0]?.results[0].id, outcome, !!worker.searchCache.get('["published query","videos"]')], [1, 1, 10, 'search00001', {error: 'Could not search YouTube.'}, false]);
+    expect('extraction failure after publication does not retry or publish a replacement page', [calls.length, snapshots.length, snapshots[0]?.results.length, snapshots[0]?.results[0].id, outcome, !!worker.searchCache.get('["published query","videos"]')], [1, 1, 10, 'search00001', {error: "Couldn't search YouTube."}, false]);
   }
   for (const stderr of ['ERROR: HTTP Error 429: Too Many Requests', 'ERROR: [youtube:search] query: Unable to extract initial data']) {
     const calls = [];
     const worker = new YtdlpWorker('/fake/yt-dlp', queuedSpawn([closeWith('', 1, stderr), closeWith('', 1, stderr)], calls), undefined, {sessionDir: path.join(phase3Root, `search-fallback-limit-${stderr.includes('429')}`)});
-    await rejected('failed search stays an error', worker.search('failed query', 1), 'Could not search YouTube.');
+    await rejected('failed search stays an error', worker.search('failed query', 1), "Couldn't search YouTube.");
     expect('only extraction errors retry and retry is bounded', calls.length, stderr.includes('429') ? 1 : 2);
   }
   {
@@ -270,7 +270,7 @@ test('social and YouTube URL/process/search/download/cancel boundaries', async (
     const pending = worker.search('late error', 1, page => snapshots.push(page));
     calls[0].child.stdout.emit('data', searchJson(Array.from({length: 10}, (_, i) => searchEntry(i + 1))));
     calls[0].child.emit('close', 1);
-    await rejected('error after snapshot rejects owning search', pending, 'Could not search YouTube.');
+    await rejected('error after snapshot rejects owning search', pending, "Couldn't search YouTube.");
     expect('error after snapshot never caches results', [snapshots.length, !!worker.searchCache.get('["late error","videos"]')], [1, false]);
   }
 
@@ -363,7 +363,7 @@ test('social and YouTube URL/process/search/download/cancel boundaries', async (
   // Controlled parser/process failures and safe final-path enforcement.
   {
     const worker = new YtdlpWorker('/fake/yt-dlp', queuedSpawn([closeWith('{bad json')]), undefined, { sessionDir: path.join(phase3Root, 'bad-json') });
-    await rejected('malformed metadata JSON is controlled', worker.metadata(canonical), 'yt-dlp returned invalid metadata.');
+    await rejected('malformed metadata JSON is controlled', worker.metadata(canonical), 'The video details were not in the expected format.');
   }
   focusedExpect('download errors map known yt-dlp failures to fixed safe messages', [
     downloadFailureMessage('ERROR: Private video. Sign in if you have access.'),
@@ -401,7 +401,7 @@ test('social and YouTube URL/process/search/download/cancel boundaries', async (
       proc.stdout.emit('data', Buffer.from(`P|${output}\n`)); proc.emit('close', 0);
     };
     const worker = new YtdlpWorker('/fake/yt-dlp', queuedSpawn([run]), undefined, { ...fakeTools, sessionDir: path.join(phase3Root, `path-${kind}`) });
-    await rejected(`download rejects ${kind} final path`, worker.download(canonical, 'best', `job-path-${kind}`, () => undefined), 'Downloaded file failed the safety check.');
+    await rejected(`download rejects ${kind} final path`, worker.download(canonical, 'best', `job-path-${kind}`, () => undefined), 'The downloaded file failed the safety check.');
     expect(`download cleans ${kind} job directory`, existsSync(jobDir), false);
   }
 
@@ -413,7 +413,7 @@ test('social and YouTube URL/process/search/download/cancel boundaries', async (
     expect('cancel matching job id is true', worker.cancel('job-unix') instanceof Promise, true);
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect('cancel Unix TERM then KILL', calls[0].child.kills, ['SIGTERM', 'SIGKILL']);
-    calls[0].child.emit('close', null); await rejected('cancel Unix completion is controlled', pending, 'Download cancelled.');
+    calls[0].child.emit('close', null); await rejected('cancel Unix completion is controlled', pending, 'Download stopped.');
     expect('cancel close clears active worker', (await worker.metadata(canonical)).id, 'dQw4w9WgXcQ');
   }
   {
@@ -421,7 +421,7 @@ test('social and YouTube URL/process/search/download/cancel boundaries', async (
     const worker = new YtdlpWorker('/fake/yt-dlp', spawn, undefined, { ...fakeTools, sessionDir: path.join(phase3Root, 'cancel-close'), platform: 'darwin', killGraceMs: 5 });
     const pending = worker.download(canonical, 'best', 'job-close', () => undefined);
     worker.cancel('job-close'); calls[0].child.emit('close', null);
-    await rejected('cancel close before grace is controlled', pending, 'Download cancelled.');
+    await rejected('cancel close before grace is controlled', pending, 'Download stopped.');
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect('cancel close clears kill timer', calls[0].child.kills, ['SIGTERM']);
   }
@@ -433,21 +433,21 @@ test('social and YouTube URL/process/search/download/cancel boundaries', async (
     calls[0].child.pid = 4100; // Windows-only PID; taskkill uses the injected process spawner.
     expect('cancel Windows matching job', worker.cancel('job-win') instanceof Promise, true);
     expect('cancel Windows process tree argv', treeCalls.map(({ binary, args, options }) => [binary, args, options]), [['taskkill', ['/PID', '4100', '/T', '/F'], { shell: false }]]);
-    calls[0].child.emit('close', null); await rejected('cancel Windows completion is controlled', pending, 'Download cancelled.');
+    calls[0].child.emit('close', null); await rejected('cancel Windows completion is controlled', pending, 'Download stopped.');
   }
   {
     const calls = [], spawn = queuedSpawn([null, closeWith(metadataJson())], calls);
     const worker = new YtdlpWorker('/fake/yt-dlp', spawn, undefined, { sessionDir: path.join(phase3Root, 'dispose') });
     const pending = worker.metadata(canonical);
     worker.dispose(); expect('dispose kills active metadata child', calls[0].child.kills[0], 'SIGTERM');
-    calls[0].child.emit('close', null); await rejected('disposed metadata is controlled', pending, 'Could not load video metadata.');
+    calls[0].child.emit('close', null); await rejected('disposed metadata is controlled', pending, "Couldn't load the video details.");
   }
   {
     const calls = [], spawn = queuedSpawn([null], calls);
     const worker = new YtdlpWorker('/fake/yt-dlp', spawn, undefined, { ...fakeTools, sessionDir: path.join(phase3Root, 'dispose-download') });
     const pending = worker.download(canonical, 'best', 'job-dispose', () => undefined);
     worker.dispose(); expect('dispose kills active download child', calls[0].child.kills[0], 'SIGTERM');
-    calls[0].child.emit('close', null); await rejected('disposed download is controlled', pending, 'Download cancelled.');
+    calls[0].child.emit('close', null); await rejected('disposed download is controlled', pending, 'Download stopped.');
   }
 
   // Spawn errors are controlled and cannot reflect a supplied URL/token to the user.
@@ -460,7 +460,7 @@ test('social and YouTube URL/process/search/download/cancel boundaries', async (
       if (kind === 'metadata') await worker.metadata(canonical);
       else await worker.download(canonical, 'best', 'job-spawn-error', () => undefined);
     } catch (error) { message = error.message; }
-    expect(`${kind} spawn error is controlled`, message, kind === 'metadata' ? 'Could not load video metadata.' : 'Download failed.');
+    expect(`${kind} spawn error is controlled`, message, kind === 'metadata' ? "Couldn't load the video details." : 'Download failed.');
     const log = readFileSync(path.join(sessionDir, 'clipdock.log'), 'utf8');
     expect(`${kind} spawn log strips URL/token`, [log.includes('https://'), log.includes('SPAWN_SECRET')], [false, false]);
   }

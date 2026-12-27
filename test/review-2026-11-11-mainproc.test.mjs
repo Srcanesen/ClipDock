@@ -74,7 +74,7 @@ test('healthy preparation survives eight hours and more than 16 MiB of processed
       assert.equal(result.action, 'remux');
       assert.equal(fs.readFileSync(result.filePath, 'utf8'), 'prepared');
     } else {
-      await assert.rejects(pending, {message: 'Media preparation failed: Conversion fixture failed.'});
+      await assert.rejects(pending, {message: 'Conversion failed: Conversion fixture failed.'});
       assert.equal(fs.readFileSync(input, 'utf8'), 'downloaded');
     }
     assert.deepEqual(ffmpeg[0].child.signals, []);
@@ -89,7 +89,7 @@ test('Matroska timestamp endpoints are compared as elapsed spans and truncation 
     const {root, input} = fixture(t);
     const {prep, ffmpeg} = preparation(t, inputProbe, probe({duration}), true);
     const pending = prep.prepare({jobId: 'shifted', inputPath: input, allowedRoot: root, profile: 'fast', emit: () => {}});
-    const expected = valid ? pending : assert.rejects(pending, {message: 'Prepared media failed validation.'});
+    const expected = valid ? pending : assert.rejects(pending, {message: 'The converted file failed the safety check.'});
     void pending.catch(() => {});
     const result = await expected;
     if (valid) {
@@ -138,9 +138,9 @@ test('live history corruption is quarantined under the writer lock and failed qu
   assert.equal(history.list().length, 1);
 
   fs.writeFileSync(store, '{broken again'); deny = true;
-  assert.throws(() => history.delete(history.list()[0].id, []), /could not be quarantined/);
-  assert.throws(() => history.add(historyInput(media)), /could not be quarantined/);
-  assert.throws(() => history.clear(), /could not be quarantined/);
+  assert.throws(() => history.delete(history.list()[0].id, []), /couldn't read or repair its History file/);
+  assert.throws(() => history.add(historyInput(media)), /couldn't read or repair its History file/);
+  assert.throws(() => history.clear(), /couldn't read or repair its History file/);
   assert.equal(fs.readFileSync(store, 'utf8'), '{broken again');
   assert.equal(fs.readFileSync(media, 'utf8'), 'downloaded');
   assert.equal(fs.existsSync(`${store}.lock`), false);
@@ -181,7 +181,7 @@ function preparationDownload(t, historyFails = false) {
 test('a preparation stall keeps the original in History, reports failure, and leaves it listable and deletable', async t => {
   t.mock.timers.enable({apis: ['setTimeout']});
   const f = preparationDownload(t);
-  const rejection = assert.rejects(f.start(), {message: 'Media preparation failed: Media tool timed out. The original download was kept in History.'});
+  const rejection = assert.rejects(f.start(), {message: 'Conversion failed: The media tool timed out. The original download was kept in History.'});
   await until(() => f.ffmpeg.length === 1);
   assert.equal(fs.existsSync(f.ffmpeg[0].output), true);
   t.mock.timers.tick(6 * MINUTE);
@@ -206,7 +206,7 @@ test('a preparation stall keeps the original in History, reports failure, and le
 test('a preparation stall deletes the original when History cannot record it and does not claim retention', async t => {
   t.mock.timers.enable({apis: ['setTimeout']});
   const f = preparationDownload(t, true);
-  const rejection = assert.rejects(f.start(), {message: 'Media preparation failed: Media tool timed out.'});
+  const rejection = assert.rejects(f.start(), {message: 'Conversion failed: The media tool timed out.'});
   await until(() => f.ffmpeg.length === 1);
   t.mock.timers.tick(6 * MINUTE);
   await rejection;
@@ -223,7 +223,7 @@ test('user cancellation during preparation still deletes the original without re
   const f = preparationDownload(t);
   const rejection = assert.rejects(f.start(), error => {
     assert.ok(error instanceof ProviderJobCancelledError);
-    assert.equal(error.message, 'Download cancelled.');
+    assert.equal(error.message, 'Download stopped.');
     return true;
   });
   await until(() => f.ffmpeg.length === 1);
@@ -236,5 +236,5 @@ test('user cancellation during preparation still deletes the original without re
   assert.deepEqual(f.ledger.protectedPaths(), []);
   assert.deepEqual(f.ffmpeg[0].child.signals, ['SIGTERM']);
   assert.equal(f.events.at(-1).state, 'cancelled');
-  assert.equal(f.events.at(-1).message, 'Media preparation cancelled.');
+  assert.equal(f.events.at(-1).message, 'Conversion stopped.');
 });

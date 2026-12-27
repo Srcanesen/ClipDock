@@ -43,7 +43,7 @@ test('transaction reloads and relinking another record never admit restored medi
   fs.writeFileSync(media, 'restored a'); fs.writeFileSync(other, 'restored b');
   assert.equal(history.reuse(b.id).record.available, true);
   assert.equal(history.relink(a.id, media).available, true);
-  assert.deepEqual(history.delete(b.id, [], false, true), {deleted: false, removed: false, warning: 'Media changed or was replaced; preserved.'});
+  assert.deepEqual(history.delete(b.id, [], false, true), {deleted: false, removed: false, warning: 'The file changed or was replaced, so it was kept.'});
   assert.equal(fs.readFileSync(other, 'utf8'), 'restored b');
   assert.deepEqual(history.delete(a.id, [], false, true), {deleted: true, removed: true});
 });
@@ -58,6 +58,6 @@ test('explicit media relink does not refresh a replaced subtitle companion', t =
   fs.writeFileSync(media, 'restored media');
   fs.renameSync(subtitle, `${subtitle}.original`); fs.writeFileSync(subtitle, 'unrelated subtitle');
   assert.equal(history.relink(record.id, media).available, true);
-  assert.deepEqual(history.delete(record.id, [], false, true), {deleted: true, removed: true, warning: 'Media deleted, but its subtitle could not be deleted.'});
+  assert.deepEqual(history.delete(record.id, [], false, true), {deleted: true, removed: true, warning: 'File deleted, but its subtitle file could not be deleted.'});
   assert.equal(fs.readFileSync(subtitle, 'utf8'), 'unrelated subtitle');
 });

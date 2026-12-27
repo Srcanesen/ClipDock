@@ -18,6 +18,7 @@ import {ProviderJobRejectedError, ProviderJobRunner, ProviderJobCancelledError, 
 import type {TimelineAutomation, Transfer, TransferResult} from './transfer';
 import type {DownloadEvent, DownloadOptions, Quality, YtdlpWorker} from './ytdlp';
 import {PINTEREST_OPAQUE_VIDEO_ERROR, type GalleryDlWorker, type PinterestDownloadEvent} from './gallerydl';
+import { WAITING_TO_CONVERT_MESSAGE } from './messages';
 import type {StockAsset, StockClient, StockEvent} from './stock';
 
 /** Own the entire admitted operation, including provider preflight and host waits. */
@@ -26,12 +27,12 @@ export class ManagedOperations {
   private exclusive = false;
   isBusy(): boolean { return this.active > 0 || this.exclusive; }
   async run<T>(operation: () => Promise<T>): Promise<T> {
-    if (this.exclusive) throw new Error('Wait for the download folder operation to finish.');
+    if (this.exclusive) throw new Error('Wait for the download folder change to finish.');
     this.active += 1;
     try { return await operation(); } finally { this.active -= 1; }
   }
   async changeFolder<T>(operation: () => Promise<T>): Promise<T> {
-    if (this.isBusy()) throw new Error('Wait for active downloads or media preparation to finish.');
+    if (this.isBusy()) throw new Error('Wait for active downloads or conversions to finish.');
     this.exclusive = true;
     try { return await operation(); } finally { this.exclusive = false; }
   }
@@ -229,8 +230,8 @@ export function createMainTransferHandlers(deps: MainTransferHandlerDependencies
   async function importToMediaPool(event: unknown, cardId: unknown, targetBin: unknown): Promise<MainTransferResult> {
     deps.requireSender(event);
     const card = deps.resolveCard(cardId);
-    if (!card) return {ok: false, kind: 'invalid-card', message: 'No valid media card selected.'};
-    if (isInvalidTargetBin(targetBin)) return {ok: false, kind: 'bin-error', message: 'Invalid destination bin.'};
+    if (!card) return {ok: false, kind: 'invalid-card', message: 'Select a clip first.'};
+    if (isInvalidTargetBin(targetBin)) return {ok: false, kind: 'bin-error', message: 'Choose a valid destination bin.'};
     const result = await runTransfer(card, () => deps.transfer.importToMediaPool(card.path, targetBin as TargetBin));
     if (result.ok) noteResolveUse(cardId, 'import');
     return result;
@@ -239,9 +240,9 @@ export function createMainTransferHandlers(deps: MainTransferHandlerDependencies
   async function addToTimeline(event: unknown, cardId: unknown, targetBin: unknown, placement: unknown): Promise<MainTransferResult> {
     deps.requireSender(event);
     const card = deps.resolveCard(cardId);
-    if (!card) return {ok: false, kind: 'invalid-card', message: 'No valid media card selected.'};
-    if (isInvalidTargetBin(targetBin)) return {ok: false, kind: 'bin-error', message: 'Invalid destination bin.'};
-    if (isInvalidTimelinePlacement(placement)) return {ok: false, kind: 'playhead-unsupported', message: 'Invalid timeline position.'};
+    if (!card) return {ok: false, kind: 'invalid-card', message: 'Select a clip first.'};
+    if (isInvalidTargetBin(targetBin)) return {ok: false, kind: 'bin-error', message: 'Choose a valid destination bin.'};
+    if (isInvalidTimelinePlacement(placement)) return {ok: false, kind: 'playhead-unsupported', message: 'Choose where to add the clip on the timeline.'};
     const result = await runTransfer(card, () => deps.transfer.addToTimeline(card.path, targetBin as TargetBin, placement as TimelinePlacement, card.automation));
     if (result.ok) noteResolveUse(cardId, 'timeline');
     return result;
@@ -401,7 +402,7 @@ async function prepareRequestedProfile(
   deps: Pick<ArtifactCompletionDependencies, 'isSafeMediaFile' | 'prepareMedia'>,
 ): Promise<ResolvedArtifact> {
   const prepared = await deps.prepareMedia(request);
-  if (!deps.isSafeMediaFile(prepared.filePath)) throw new Error('Prepared file is no longer available.');
+  if (!deps.isSafeMediaFile(prepared.filePath)) throw new Error('The converted file is no longer available.');
   return {filePath: prepared.filePath, fileName: prepared.fileName, profile: request.profile, warning: downloaded.warning, subtitle: downloaded.subtitle};
 }
 
@@ -430,7 +431,7 @@ export function createArtifactCompletionService(deps: ArtifactCompletionDependen
       });
       throw failure;
     }
-    if (!deps.isSafeMediaFile(final.filePath)) throw new Error('Prepared file is no longer available.');
+    if (!deps.isSafeMediaFile(final.filePath)) throw new Error('The converted file is no longer available.');
     await deps.refreshHistoryProject();
     // The runner fills this same result object during its synchronous commit,
     // before the public handler resolves; no staged card id reaches IPC.
@@ -455,7 +456,7 @@ export function createArtifactCompletionService(deps: ArtifactCompletionDependen
       Object.assign(result, {cardId, subtitle, warning, ...(quality ? {quality} : {})});
       deps.emitCompleted({
         jobId, state: 'completed', percent: 100,
-        message: warning ? 'Ready for Resolve with a warning.' : 'Ready for Resolve.',
+        message: warning ? 'Download complete with a warning.' : 'Download complete.',
         cardId, fileName: final.fileName, subtitle, warning, ...(quality ? {quality} : {}),
       });
     };
@@ -488,14 +489,14 @@ export function serializeMediaPreparation(worker: ReturnType<typeof createMediaP
     })();
   }
   function prepare(request: Request): Promise<Result> {
-    if (disposed) return Promise.reject(new ProviderJobRejectedError('disposed', 'Media preparation is shut down.'));
-    if (current?.request.jobId === request.jobId || waiting.some(entry => entry.request.jobId === request.jobId)) return Promise.reject(new ProviderJobRejectedError('busy', 'This media preparation job is already active.'));
+    if (disposed) return Promise.reject(new ProviderJobRejectedError('disposed', 'Conversion is not available.'));
+    if (current?.request.jobId === request.jobId || waiting.some(entry => entry.request.jobId === request.jobId)) return Promise.reject(new ProviderJobRejectedError('busy', 'This conversion is already running.'));
     return new Promise((resolve, reject) => {
       let finish!: () => void;
       const done = new Promise<void>(settled => { finish = settled; });
       const entry = { request, resolve, reject, done, finish };
       if (current) {
-        try { request.emit({ jobId: request.jobId, state: 'processing', percent: null, message: 'Waiting for media preparation…' }); }
+        try { request.emit({ jobId: request.jobId, state: 'processing', percent: null, message: WAITING_TO_CONVERT_MESSAGE }); }
         catch (error) { reject(error); return; }
       }
       waiting.push(entry); pump();
@@ -505,13 +506,13 @@ export function serializeMediaPreparation(worker: ReturnType<typeof createMediaP
     const index = waiting.findIndex(entry => entry.request.jobId === jobId);
     if (index < 0) return current?.request.jobId === jobId ? worker.cancel(jobId) : null;
     const [entry] = waiting.splice(index, 1);
-    entry.reject(new ProviderJobCancelledError('Media preparation cancelled.')); entry.finish();
+    entry.reject(new ProviderJobCancelledError('Conversion stopped.')); entry.finish();
     return Promise.resolve();
   }
   function dispose(): Promise<void> {
     if (disposal) return disposal;
     disposed = true;
-    for (const entry of waiting.splice(0)) { entry.reject(new ProviderJobCancelledError('Media preparation cancelled.')); entry.finish(); }
+    for (const entry of waiting.splice(0)) { entry.reject(new ProviderJobCancelledError('Conversion stopped.')); entry.finish(); }
     const pending = current?.done;
     disposal = Promise.resolve(worker.dispose()).then(async () => { await pending; });
     return disposal;
@@ -587,8 +588,8 @@ const validPinterestItemIndex = (value: unknown): value is number => typeof valu
 /** Create the provider download handlers; trusted-sender validation remains main's IPC adapter. */
 export function createProviderDownloadHandlers(deps: ProviderDownloadDependencies): ProviderDownloadHandlers {
   const jobs = new ProviderJobRunner({
-    cancelledMessage: 'Download cancelled.',
-    disposedMessage: 'Download services are shutting down.',
+    cancelledMessage: 'Download stopped.',
+    disposedMessage: 'ClipDock is closing.',
   });
   const registerArtifact = (job: ProviderJobContext, artifact: {filePath: string; subtitlePath?: string}) => {
     job.register(artifact.filePath);
@@ -625,7 +626,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
         let interrupt!: (reason: Error) => void;
         const interrupted = new Promise<never>((_, reject) => { interrupt = reject; });
         return job.wait(Object.assign(Promise.race([deps.completion.refreshHistoryProject(), interrupted]), {
-          cancel: async () => { interrupt(new ProviderJobCancelledError('Download cancelled.')); },
+          cancel: async () => { interrupt(new ProviderJobCancelledError('Download stopped.')); },
         }));
       },
       emitCompleted: completed => { completedEvent = completed; },
@@ -668,7 +669,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
           ? {start: selected.start, end: selected.end, label: typeof selected.label === 'string' ? selected.label.slice(0, 80) : 'Range'}
           : null;
       })();
-      if (rawSelection && !selection) throw new Error('Invalid In/Out range.');
+      if (rawSelection && !selection) throw new Error('Invalid In and Out trim.');
       const source = `https://www.youtube.com/watch?v=${metadata.id}`;
       const automation: TimelineAutomation = {provider: 'youtube', source, selection, chapters: metadata.chapters};
       const history: Omit<HistoryInput, 'filePath'> = {
@@ -683,7 +684,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
         emit as (update: DownloadEvent) => void,
         {...downloadOptions, selection, preferH264: profile === 'fast'} as DownloadOptions,
       ), () => deps.youtube.worker.cancel(jobId), artifact => registerDownload(job, jobId, artifact, {...history, ...(artifact.quality ? {quality: artifact.quality} : {})}, downloadOptions.mediaMode === 'audio' ? 'original' : profile));
-      if (!deps.completion.isSafeMediaFile(downloaded.filePath)) throw new Error('Downloaded file is no longer available.');
+      if (!deps.completion.isSafeMediaFile(downloaded.filePath)) throw new Error('The downloaded file is no longer available.');
       const subtitlePath = downloaded.subtitlePath && downloaded.subtitleFileName && deps.completion.isSafeMediaFile(downloaded.subtitlePath)
         ? downloaded.subtitlePath
         : undefined;
@@ -714,7 +715,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
       const metadata = await job.perform(
         () => deps.social.worker.metadataSocial(valid.url, {jobId, emit: emit as (update: DownloadEvent) => void}),
         () => deps.social.worker.cancel(jobId));
-      if (metadata.source !== valid.url || metadata.platform !== valid.platform) throw new Error('Social metadata did not match the requested source.');
+      if (metadata.source !== valid.url || metadata.platform !== valid.platform) throw new Error('The social video details did not match this link.');
       const automation: TimelineAutomation = {provider: 'social', source: metadata.source, selection: null, chapters: []};
       const history: Omit<HistoryInput, 'filePath'> = {
         provider: 'social', source: metadata.source, assetId: `${metadata.platform}:${metadata.id}`,
@@ -724,7 +725,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
       const downloaded = await job.perform(
         () => deps.social.worker.downloadSocial(valid.url, quality as Quality, jobId, emit as (update: DownloadEvent) => void),
         () => deps.social.worker.cancel(jobId), artifact => registerDownload(job, jobId, artifact, history, profile));
-      if (!deps.completion.isSafeMediaFile(downloaded.filePath)) throw new Error('Downloaded file is no longer available.');
+      if (!deps.completion.isSafeMediaFile(downloaded.filePath)) throw new Error('The downloaded file is no longer available.');
       return artifactCompletion.completeDownload({
         jobId, job,
         automation,
@@ -749,7 +750,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
         deps.pinterest.snapshots.remember(metadata);
       }
       const item = metadata.items.find((candidate) => candidate.index === itemIndex);
-      if (!item) throw new Error('The selected Pinterest carousel item is no longer available. Reload the Pin, then retry.');
+      if (!item) throw new Error('The selected clip in this Pinterest Pin is no longer available. Reload the Pin, then retry.');
       if (valid.pinId.startsWith('e1_') && item.kind === 'video') throw new Error(PINTEREST_OPAQUE_VIDEO_ERROR);
       if (item.kind === 'image' && profile !== 'original') throw new Error('Pinterest images are Original-only.');
       if (item.kind === 'video' && profile !== 'original') requireFfprobe(deps.ffprobeAvailable);
@@ -764,7 +765,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
       const downloaded = await job.perform(
         () => deps.pinterest.worker.download(valid.url, item.index, item.kind, jobId, emit as (update: PinterestDownloadEvent) => void),
         () => deps.pinterest.worker.cancel(jobId), artifact => registerDownload(job, jobId, artifact, history, requestedProfile));
-      if (downloaded.kind !== item.kind) throw new Error('Pinterest media type changed while downloading. Reload the Pin, then retry.');
+      if (downloaded.kind !== item.kind) throw new Error('The Pinterest clip type changed while downloading. Reload the Pin, then retry.');
       return artifactCompletion.completeDownload({
         jobId, job,
         automation,
@@ -798,7 +799,7 @@ export function createProviderDownloadHandlers(deps: ProviderDownloadDependencie
       const downloaded = await job.perform(
         () => adapter.worker.download(jobId, selected, emit as (update: StockEvent) => void),
         () => adapter.worker.cancel(jobId), artifact => registerDownload(job, jobId, artifact, history, authoritative.kind === 'photo' ? 'original' : profile));
-      if (!deps.completion.isSafeMediaFile(downloaded.filePath)) throw new Error('Downloaded file is no longer available.');
+      if (!deps.completion.isSafeMediaFile(downloaded.filePath)) throw new Error('The downloaded file is no longer available.');
       return artifactCompletion.completeDownload({
         jobId, job,
         automation,

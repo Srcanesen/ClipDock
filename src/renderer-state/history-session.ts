@@ -1,6 +1,7 @@
 import { createGenerationGuard } from './search-session';
 import { profileLabel } from './item-output-session';
 import type { MediaCard, MediaProfile, Provider, YoutubeChapter, YoutubeSelection } from './queue-model';
+import { HISTORY_DELETE_FILE_WARNING, HISTORY_NOT_UPDATED_WARNING } from '../messages';
 
 export const HISTORY_BATCH_SIZE = 20;
 
@@ -175,9 +176,10 @@ export function filterHistoryRecords(
 }
 
 export function historyStatusCopy(total: number, matches: number, visible: number): string {
-  if (total === 0) return 'No downloads in history yet.';
-  if (matches === 0) return 'No history entries match the current search or filters.';
-  return `Showing ${visible} of ${matches} download${matches === 1 ? '' : 's'}.`;
+  if (total === 0) return 'No downloads saved yet.';
+  if (matches === 0) return 'No clips match the current search or filters.';
+  if (visible === matches) return `${matches} clip${matches === 1 ? '' : 's'} in History.`;
+  return `Showing ${visible} of ${matches} clips in History.`;
 }
 
 export function historyFileSignature(records: readonly HistoryRecord[]): string {
@@ -429,7 +431,7 @@ export class HistorySession {
       this.#selectedIds.clear();
       this.#selectionAnchor = null;
       this.#feedback.clear();
-      const message = `Cleared ${count} history ${count === 1 ? 'entry' : 'entries'}. Downloaded files were kept.`;
+      const message = `Cleared ${count} History clip${count === 1 ? '' : 's'}. Downloaded files were kept.`;
       this.#emit({ kind: 'action-message', message, ok: true });
       await this.refresh(false);
       return { ok: true, message };
@@ -458,11 +460,11 @@ export class HistorySession {
     const wasMissing = this.record(id)?.available === false;
     const result = await this.#deleteRecord(id);
     const outcome = result.deleted
-      ? result.removed ? 'Removed from history and deleted the managed file.' : 'The managed file was deleted. The history entry was kept.'
+      ? result.removed ? 'Removed from History and deleted the file.' : 'Deleted the file; kept its History entry.'
       : result.removed
-        ? wasMissing ? 'Removed from history. The file was already missing.' : 'Removed from history. The file was kept.'
+        ? wasMissing ? 'Removed from History. The file was already missing.' : 'Removed from History. The file was kept.'
         : wasMissing ? 'Nothing was removed. The file was already missing.' : 'Nothing was removed. The file was kept.';
-    const message = [result.historyWriteFailed ? 'File deleted, but download history could not be updated.' : outcome, result.warning]
+    const message = [result.historyWriteFailed ? HISTORY_DELETE_FILE_WARNING : outcome, result.warning]
       .filter(Boolean)
       .join(' ');
     const ok = result.deleted && result.removed && !result.historyWriteFailed && !result.warning;
@@ -481,8 +483,8 @@ export class HistorySession {
     const known = available.filter(record => record.bytes > 0);
     const knownBytes = known.reduce((total, record) => total + record.bytes + (record.subtitle?.bytes ?? 0), 0);
     const size = known.length ? ` (${formatHistoryBytes(knownBytes)}${known.length < available.length ? ' known size' : ''})` : '';
-    const filesCopy = available.length ? ` Up to ${available.length} available file${available.length === 1 ? '' : 's'}${size} may be deleted from disk.` : '';
-    const missingCopy = missing ? ` ${missing} missing entr${missing === 1 ? 'y will' : 'ies will'} only be removed from History.` : '';
+    const filesCopy = available.length ? ` Up to ${available.length} file${available.length === 1 ? '' : 's'}${size} may be deleted from your computer.` : '';
+    const missingCopy = missing ? ` ${missing} missing clip${missing === 1 ? ' will' : 's will'} only be removed from History.` : '';
     const sentCount = records.filter(record => record.sentToResolve).length;
     const sentCopy = sentCount === 1
       ? ' 1 of these was sent to DaVinci Resolve. Deleting its file takes that clip offline there.'
@@ -499,8 +501,8 @@ export class HistorySession {
       sentCount,
       titles: records.slice(0, 5).map(record => record.title),
       remainingTitleCount: Math.max(0, records.length - 5),
-      confirmLabel: available.length ? 'Delete files' : 'Remove entries',
-      summaryText: `Remove ${records.length} History entr${records.length === 1 ? 'y' : 'ies'}?${filesCopy}${missingCopy}${sentCopy}`,
+      confirmLabel: available.length ? 'Delete files' : 'Remove from History',
+      summaryText: `Remove ${records.length} clip${records.length === 1 ? '' : 's'} from History?${filesCopy}${missingCopy}${sentCopy}`,
     };
   }
 
@@ -528,11 +530,11 @@ export class HistorySession {
         else if (result.removed) removed += 1;
         else {
           failed += 1;
-          firstReason ||= result.warning || 'The file could not be deleted safely.';
+          firstReason ||= result.warning || "The file couldn't be deleted safely.";
         }
         const warning = [
-          result.historyWriteFailed ? 'Download history could not be updated.' : '',
-          result.warning || (result.deleted && !result.removed ? 'The file was deleted, but its history entry was kept.' : ''),
+          result.historyWriteFailed ? HISTORY_NOT_UPDATED_WARNING : '',
+          result.warning || (result.deleted && !result.removed ? 'The file was deleted, but its History entry was kept.' : ''),
         ].filter(Boolean).join(' ');
         if ((result.deleted || result.removed) && warning) {
           warnings += 1;
@@ -605,7 +607,7 @@ export class HistorySession {
       try {
         const cancelled = await this.#adapter.cancelPreparation(id);
         if (run.restored) {
-          if (cancelled) this.#emit({ kind: 'action-message', message: 'Conversion cancelled.' });
+          if (cancelled) this.#emit({ kind: 'action-message', message: 'Conversion stopped.' });
           await this.refresh(false);
         }
       } catch (error) {
@@ -620,7 +622,7 @@ export class HistorySession {
     try {
       const result = await this.#adapter.retryPreparation(id);
       if (result.cancelled) {
-        this.#emit({ kind: 'action-message', message: 'Conversion cancelled.' });
+        this.#emit({ kind: 'action-message', message: 'Conversion stopped.' });
       } else {
         this.#forgetThumbnail(id);
         this.#emit({

@@ -177,7 +177,7 @@ test('untouched fields on both inputs keep a full clip selection and its single 
   for (const [triggerName, trigger] of Object.entries(TRIGGERS)) {
     const h = await boot();
     const before = uiState(h);
-    assert.equal(before.mode, 'Full clip');
+    assert.equal(before.mode, 'Whole clip');
     for (const fieldId of ['range-in', 'range-out']) {
       const prevented = trigger(h, fieldId);
       if (triggerName === 'enter') assert.equal(prevented, true);
@@ -232,7 +232,7 @@ for (const { trigger, fieldId, value, fieldAfter, selection } of changedCases) {
     if (trigger === 'enter') assert.equal(prevented, true);
 
     const after = uiState(h);
-    assert.equal(after.mode, 'Custom range');
+    assert.equal(after.mode, 'Custom trim');
     assert.equal(h.elements.get(fieldId).value, fieldAfter);
     assert.deepEqual(after.chapters, [false, false, false]);
     assert.deepEqual(await queueCurrent(h), [selection]);
@@ -246,13 +246,13 @@ test('typing then restoring the old field text stays a manual range while editin
   start.focus();
   start.value = '5';
   fire(start, 'input');
-  assert.equal(uiState(h).mode, 'Custom range');
+  assert.equal(uiState(h).mode, 'Custom trim');
   assert.deepEqual(uiState(h).chapters, [false, false, false]);
 
   start.value = '0:00';
   fire(start, 'input');
   assert.equal(h.elements.get('range-in').value, '0:00');
-  assert.equal(uiState(h).mode, 'Custom range');
+  assert.equal(uiState(h).mode, 'Custom trim');
   assert.deepEqual(uiState(h).chapters, [false, false, false]);
   assert.deepEqual(await queueCurrent(h), [{ start: 0, end: 120, label: 'Custom range' }]);
 });

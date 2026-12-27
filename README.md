@@ -10,15 +10,15 @@ ClipDock runs as a Workflow Integration panel inside DaVinci Resolve Studio.
 ![macOS tested](https://img.shields.io/badge/macOS-tested-lightgrey)
 ![Windows tested](https://img.shields.io/badge/Windows-tested-lightgrey)
 
-![ClipDock adding a YouTube range to the Resolve timeline](docs/demo.gif)
+![ClipDock adding a trimmed YouTube clip to the Resolve timeline](docs/demo.gif)
 
 ## What it does
 
 - Find media through YouTube, Pinterest, Pexels and Pixabay search, or paste a supported link.
-- Download a whole YouTube video or pick an In/Out range before downloading.
+- Download a whole YouTube video or trim it with In and Out points before downloading.
 - Choose video quality, or download YouTube audio only and optional SRT subtitles
   when available. Keep the original video (trimmed clips become MP4) or prepare a Fast (H.264 MP4) or Edit-ready (ProRes 422 LT MOV) version.
-- Send files to the Media Pool, the playhead or the timeline end. The main button
+- Send files to the Media Pool, the playhead or the end of the timeline. The main button
   adds to the Media Pool while a project is open (with or without a timeline), and
   saves the file only when no project is open or Resolve is not connected. Choose
   the active bin or a ClipDock bin, or pick **Download only** in the action menu.
@@ -29,13 +29,13 @@ ClipDock runs as a Workflow Integration panel inside DaVinci Resolve Studio.
 
 | Source | What you get | Needs |
 |---|---|---|
-| YouTube | Search and single-video links; full clips, ranges, audio and subtitles | yt-dlp, ffmpeg, ffprobe and a supported JavaScript runtime |
+| YouTube | Search and single-video links; whole clips, trims, audio and subtitles | yt-dlp, ffmpeg, ffprobe and a supported JavaScript runtime |
 | Pexels | Search stock photos and videos | A free [Pexels API key](https://www.pexels.com/api/); paste it on the Search page or in Settings; saved in macOS Keychain |
 | Pixabay | Search stock videos (no photos) | A free [Pixabay API key](https://pixabay.com/api/docs/); paste it on the Search page or in Settings; saved in macOS Keychain |
-| Pinterest | Search or public Pin links; images, videos and carousel items | gallery-dl 1.28+; videos also need the yt-dlp Python module and ffmpeg |
+| Pinterest | Search or public Pin links; images, videos and carousel clips | gallery-dl 1.28+; videos also need the yt-dlp Python module and ffmpeg |
 | Instagram / X / Facebook | Public video links | yt-dlp, ffmpeg and ffprobe |
 
-Pinterest boards, profiles and private Pins are not supported.
+Pinterest boards, accounts and private Pins are not supported.
 Social sources accept links; they do not have search in ClipDock.
 Pexels and Pixabay share the **Stock** tab; switch between them with its source toggle.
 
@@ -148,11 +148,11 @@ and is not included in this repository.
    supported YouTube, Pinterest and social links; Pinterest and Social also keep their own link
    boxes. On the first screen, the destination card shows the open Resolve project, timeline and
    current default target.
-4. For YouTube, set an In/Out range or toggle **Audio only** if needed. Choose quality and
+4. For YouTube, set In and Out points to trim or toggle **Audio only** if needed. Choose quality and
    output format (**Original** — source, or MP4 when trimmed; **Fast** H.264 MP4; or **Edit-ready** ProRes 422 LT MOV)
    where available; open **More options** for chapters, subtitles and the target bin.
-5. Click **Add to Media Pool** to import into the active bin, or choose **At playhead**,
-   **Timeline end** or **Download only** in the action menu. With no project open or
+5. Click **Add to Media Pool** to import into the active bin, or choose **Add at playhead**,
+   **Add at end of timeline** or **Download only** in the After download menu. With no project open or
    Resolve not connected, the button defaults to **Download only**.
 
 Completed files appear in the panel and can be reused from **History**.

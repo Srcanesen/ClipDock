@@ -35,7 +35,7 @@ test('opaque Pinterest history survives restart for local reuse but source openi
   assert.equal(restarted.get(record.id).available, true);
   assert.equal(restarted.resolve(record.id).path, filePath);
   assert.equal(safeHistorySource('pinterest', source), null);
-  assert.throws(() => historySourceUrl('pinterest', source), /Search again to find its source/);
+  assert.throws(() => historySourceUrl('pinterest', source), /Search again to find it/);
   assert.equal(historySourceUrl('pinterest', 'https://pinterest.com/pin/123/'), 'https://www.pinterest.com/pin/123/');
 });
 

@@ -3,7 +3,7 @@
 // renderer follow-ups that do not belong in the status-refresh contract file:
 //   - Audio mode hides the video output-profile control.
 //   - Returning to video mode restores the prior visible video profile.
-//   - History subtitle companions expose a Reveal subtitle action ONLY while the
+//   - History subtitle companions expose a Show subtitle in folder action ONLY while the
 //     companion is available, and the action dispatches to historyRevealSubtitle.
 import assert from 'node:assert/strict';
 import { createFakeDom } from './helpers/fake-dom.mjs';
@@ -355,7 +355,7 @@ test('returning to video mode restores the prior visible video profile and keeps
   assert.equal(h.queue()[0].profile, 'editing');                        // video jobs keep the choice
 });
 
-test('a History record with an available subtitle companion gets a Reveal subtitle action dispatching to historyRevealSubtitle', async () => {
+test('a History record with an available subtitle companion gets a Show subtitle in folder action dispatching to historyRevealSubtitle', async () => {
   const h = createHarness();
   h.api.historyList = async () => [historyRecord()];
   await h.refreshHistory();
@@ -363,23 +363,23 @@ test('a History record with an available subtitle companion gets a Reveal subtit
   const more = row.children[1];
   more.click(); // open the More menu
   const labels = row.children[2].children.map((item) => item.textContent);
-  assert.ok(labels.includes('Reveal in Finder')); // existing media reveal stays
-  assert.ok(labels.includes('Reveal subtitle'));  // companion action present
-  const item = row.children[2].children.find((entry) => entry.textContent === 'Reveal subtitle');
+  assert.ok(labels.includes('Show in folder')); // existing media reveal stays
+  assert.ok(labels.includes('Show subtitle in folder'));  // companion action present
+  const item = row.children[2].children.find((entry) => entry.textContent === 'Show subtitle in folder');
   item.click();
   await h.flush();
   assert.deepEqual(h.revealSubtitleCalls, ['r1']);
   assert.deepEqual(h.revealCalls, []); // media reveal not triggered
 });
 
-test('the Reveal subtitle action is omitted when the companion is missing or unavailable', async () => {
+test('the Show subtitle in folder action is omitted when the companion is missing or unavailable', async () => {
   const h = createHarness();
   h.api.historyList = async () => [historyRecord({ subtitle: { fileName: 'clip.en.srt', bytes: 0, available: false } })];
   await h.refreshHistory();
   const row = h.el('history-list').children[0];
   row.children[1].click();
   const labels = row.children[2].children.map((item) => item.textContent);
-  assert.ok(!labels.includes('Reveal subtitle'));
+  assert.ok(!labels.includes('Show subtitle in folder'));
 
   const h2 = createHarness();
   h2.api.historyList = async () => [historyRecord({ subtitle: undefined })];
@@ -387,9 +387,9 @@ test('the Reveal subtitle action is omitted when the companion is missing or una
   const row2 = h2.el('history-list').children[0];
   row2.children[1].click();
   const labels2 = row2.children[2].children.map((item) => item.textContent);
-  assert.ok(!labels2.includes('Reveal subtitle'));
+  assert.ok(!labels2.includes('Show subtitle in folder'));
   assert.ok(labels2.includes('Relink…')); // other actions remain intact
-  assert.ok(labels2.includes('Reveal in Finder'));
+  assert.ok(labels2.includes('Show in folder'));
 });
 
 // ---- Pinterest search renderer follow-ups ------------------------------------
@@ -517,7 +517,7 @@ test('Pinterest advanced action reuses loadPinterest with the canonical URL and 
   await h.flush();
   assert.equal(h.getPinterest().pinId, '9000000003');
   assert.equal(h.el('youtube-thumbnail').src, PINTEREST_THUMB);
-  assert.equal(h.el('youtube-duration').textContent, '1 item · Video');
+  assert.equal(h.el('youtube-duration').textContent, '1 clip · Video');
 });
 
 test('Pinterest search state is captured and restored per provider', async () => {
@@ -830,7 +830,7 @@ test('STATE RND-3: inspector reports invalid range input', async () => {
   h.selectManualRange();
   h.enqueue('download');
   assert.equal(h.queue().length, 0);
-  assert.equal(h.el('youtube-status').textContent, 'In/Out must be a valid range within the source duration.');
+  assert.equal(h.el('youtube-status').textContent, 'In and Out must be within the clip, with In before Out.');
 });
 
 test('STATE RND-4: applying best defaults to height-only detail keeps a supported quality', async () => {
