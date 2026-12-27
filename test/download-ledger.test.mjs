@@ -50,6 +50,7 @@ test('register, resolve, protect and delete use opaque cards and reject outside,
   assert.equal(ledger.deleteCard(external).deleted, false); assert.equal(fs.readFileSync(outside, 'utf8'), 'outside');
   fs.renameSync(media, `${media}.original`); fs.symlinkSync(outside, media);
   assert.equal(ledger.resolve(card), null); assert.equal(ledger.deleteCard(card).deleted, false); assert.equal(history.get(record.id).available, false);
+  assert.deepEqual(history.delete(record.id, [], false, true), { deleted: false, removed: false, reason: 'replaced', warning: 'The file changed or was replaced, so it was kept.' });
   fs.rmSync(media); fs.renameSync(`${media}.original`, media);
   assert.deepEqual(ledger.deleteCard(card), { deleted: true, message: 'File deleted.' });
   assert.equal(fs.existsSync(media), false); assert.equal(ledger.resolve(card), null); assert.equal(history.get(record.id), null);

@@ -73,6 +73,8 @@ async function openProblemsDrawer(h) {
 
 test('a passing message with live queue counts goes away when the waiting clip is removed', async () => {
   const h = createHarness();
+  let ytEvent = null;
+  h.api.onYoutubeEvent = (cb) => { ytEvent = cb; return () => { ytEvent = null; }; };
   await h.fireReady();
   const rows = await search(h);
   cardAction(rows[0], 'enqueue').click();
@@ -83,6 +85,10 @@ test('a passing message with live queue counts goes away when the waiting clip i
   const initial = messageState(h);
   assert.equal(initial.visible, true);
   assert.equal(initial.text, 'Added 1 clip to Downloads. 1 downloading, 1 waiting. It waits behind the active download.');
+  ytEvent?.({ jobId: h.downloads[0].jobId, state: 'downloading', percent: 50, message: 'Downloading…' });
+  await h.flush();
+  assert.equal(messageState(h).visible, true, 'progress with unchanged counts keeps the passing message');
+  assert.equal(messageState(h).text, initial.text);
   h.elements.get('surface-nav-queue').click();
   await h.flush();
   const remove = find(h.elements.get('youtube-download-queue'), (el) => el.tagName === 'BUTTON' && el.textContent === 'Remove from list');
@@ -94,6 +100,43 @@ test('a passing message with live queue counts goes away when the waiting clip i
   await h.flush();
   const after = messageState(h);
   assert.equal(after.visible, false, 'a message with stale counts does not stay');
+});
+
+test('Dismiss all clears visible problems while keeping any error currently covered by the narrow clip panel', async () => {
+  {
+    const h = createHarness();
+    await h.fireReady();
+    await openProblemsDrawer(h);
+    h.elements.get('search-problems-dismiss').click();
+    await h.flush();
+    assert.equal(problemState(h).visible, false);
+    assert.equal(problemState(h).count, 0);
+  }
+  {
+    const h = problemHarness(560);
+    await h.fireReady();
+    const rows = await search(h);
+    h.api.loadYoutube = async (url) => {
+      throw new Error(url.includes('aaaaaaaaaaa') ? 'Clip A blocked' : 'Clip B missing');
+    };
+    cardAction(rows[1], 'advanced').click();
+    await settle(h);
+    h.elements.get('back-to-results').click();
+    await h.flush();
+    cardAction(h.elements.get('youtube-search-results').children[0], 'enqueue').click();
+    await settle(h);
+    assert.equal(problemState(h).count, 2);
+    cardAction(h.elements.get('youtube-search-results').children[0], 'advanced').click();
+    await settle(h);
+    assert.equal(problemState(h).count, 1, 'only B is visible while narrow panel covers A');
+    h.elements.get('search-problems-dismiss').click();
+    await h.flush();
+    assert.equal(problemState(h).visible, false, 'visible problem B is dismissed');
+    h.elements.get('back-to-results').click();
+    await h.flush();
+    assert.equal(problemState(h).count, 1, 'covered problem A returns without B');
+    assert.equal(problemState(h).heading, 'A');
+  }
 });
 
 test('Try again and the close button in the problem list keep keyboard focus off the page body', async () => {

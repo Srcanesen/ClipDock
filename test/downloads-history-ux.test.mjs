@@ -70,6 +70,16 @@ test('History has no duplicate This session block, and a history-write failure s
   assert.equal(queueRows(h).length, 1, 'the failed-history download remains visible in Downloads');
 });
 
+test('Clear finished also keeps a row when History write failure is combined with a subtitle warning', async () => {
+  const h = createHarness();
+  await h.fireReady();
+  queue(h, 'aaaaaaaaaaa');
+  h.downloads[0].resolve({ cardId: 'card-1', fileName: 'clip.mp4', warning: 'No subtitles were available. History could not be updated.' });
+  await h.flush(); await h.flush();
+  h.elements.get('clear-finished-btn').click(); await h.flush();
+  assert.equal(queueRows(h).length, 1, 'Clear finished keeps an unrecorded row even with another warning prepended');
+});
+
 test('Downloads order: running first, waiting in run order, finished newest first', async () => {
   const h = createHarness(); await h.fireReady();
   queue(h, 'aaaaaaaaaaa'); queue(h, 'bbbbbbbbbbb'); queue(h, 'ccccccccccc');

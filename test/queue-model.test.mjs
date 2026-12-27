@@ -113,6 +113,18 @@ test('single Pinterest video retains automatic handoff intent', async () => {
   assert.deepEqual([f.queue.items[0].status, f.queue.items[0].profile], ['completed', 'editing']);
 });
 
+test('two-item Pinterest Pin forces download-only intent instead of auto-transferring', async () => {
+  const f = fixture();
+  assert.equal(f.queue.add(input('pinterest', pinterest(2), { profile: 'editing', intent: 'import' })).added, 2);
+  assert.deepEqual(f.queue.items.map(item => [item.videoId, item.intent, item.placement]), [
+    ['99:0', 'download', 'end'],
+    ['99:1', 'download', 'end'],
+  ]);
+  await complete(f, 0);
+  await complete(f, 1);
+  assert.deepEqual(f.transfers, []);
+});
+
 test('priority batches preserve member order; later priority adds stack after active and do not preempt', async () => {
   const f = fixture();
   f.queue.add(input('youtube', youtube('active'))); f.queue.add(input('youtube', youtube('tail')));

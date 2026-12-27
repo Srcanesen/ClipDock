@@ -523,3 +523,16 @@ test('SearchSession: setProvider cancels YouTube stream before emitting provider
   pending[0].reject(new Error('cancelled'));
   await p;
 });
+
+test('SearchSession: connectStock redacts a short or punctuated typed key even when save error echoes it', async () => {
+  const shortKey = 'key.short_123';
+  const session = new SearchSession(makeAdapter({
+    stockKeyStatus: async () => ({ connected: true, persisted: true, message: 'Connected' }),
+    setStockKey: async () => { throw new Error(`Couldn't save the new Pexels API key securely (${shortKey}).`); },
+  }));
+  const ok = await session.connectStock('pexels', shortKey);
+  assert.equal(ok, false);
+  const error = session.view.stockConnections.pexels.error;
+  assert.equal(error.includes(shortKey), false, 'typed key is never echoed in the UI error');
+  assert.equal(error, "Couldn't connect to Pexels: Couldn't save the new Pexels API key securely ([redacted]). Your existing connection was kept.");
+});
