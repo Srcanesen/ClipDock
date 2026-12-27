@@ -57,7 +57,7 @@ test('M02: one clip quality edit leaves other cards, card actions, bulk enqueue 
   assert.equal(h.elements.get('youtube-quality').value, '2160p');
   change(h, 'youtube-quality', '720p');
 
-  assert.equal(h.elements.get('common-output-summary').textContent, 'Best quality · Best available · Download only · Active bin');
+  assert.equal(h.elements.get('common-output-summary').textContent, 'Original · Best available · Download only');
   assert.equal(field(rows()[0], 'quality').value, '720p');
   assert.equal(field(rows()[1], 'quality').value, 'best');
   assert.equal(field(rows()[1], 'output-line').textContent, 'Best available · Original · Active bin');
@@ -188,8 +188,8 @@ test('M03: a multi-item Pin says Download only with a reason on the button, menu
   assert.match(effective.textContent, /Download only/);
   assert.doesNotMatch(effective.textContent, /several items|Add to Media Pool|timeline/i);
   const common = h.elements.get('common-output-summary').textContent;
-  assert.match(common, /Download only/);
-  assert.doesNotMatch(common, /several items|Add to Media Pool|timeline/i);
+  assert.match(common, /Add to Media Pool/);
+  assert.doesNotMatch(common, /several items|Download only|timeline/i);
 
   h.elements.get('download-youtube-btn').click();
   await h.flush();

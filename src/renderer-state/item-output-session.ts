@@ -485,6 +485,12 @@ export class ItemOutputSession {
     }
   }
 
+  reset(key: string): void {
+    const stage = this.stages.get(key);
+    if (stage) { stage.overrides = {}; stage.snapshot = this.defaults; }
+    this.cards.delete(key);
+  }
+
   // The sole composition path for stored values, also used by staging. Provider
   // capabilities and fallbacks belong exclusively to output(), never here.
   private requested(key?: string): OutputDefaults {

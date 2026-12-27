@@ -221,7 +221,7 @@ test('picking Download only in card options keeps that action when a project ope
   assert.equal(intent.children[0].textContent, 'Download only (default)');
   intent.value = 'download';
   fire(intent, 'change');
-  assert.equal(find(card, (el) => el.dataset.field === 'output-source').textContent, 'Common');
+  assert.equal(find(card, (el) => el.dataset.field === 'output-source').textContent, 'Default');
 
   h.api.getStatus = async () => readyStatus();
   h.elements.get('refresh-btn').click();

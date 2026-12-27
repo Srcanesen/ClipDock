@@ -223,7 +223,7 @@ test('Finding 7: at zero selections Clear is hidden and Enqueue is visible-disab
   assert.equal(enqueue.getAttribute('aria-hidden'), 'false');
   assert.equal(enqueue.disabled, true);
   assert.equal(enqueue.getAttribute('aria-disabled'), 'true');
-  assert.match(enqueue.textContent, /Enqueue selected/);
+  assert.equal(enqueue.textContent, 'Download only');
 
   // Select all remains reachable (not hidden)
   assert.equal(selectAll.hidden, false);
@@ -258,7 +258,7 @@ test('Finding 7: when staged count >0 count chip appears and Clear/Enqueue reapp
 
   assert.equal(enqueue.hidden, false, 'Enqueue visible when >0');
   assert.equal(enqueue.classList.contains('hidden'), false);
-  assert.equal(enqueue.textContent, 'Enqueue selected (1)');
+  assert.equal(enqueue.textContent, 'Download 1 clip');
   assert.equal(enqueue.disabled, false);
 
   // Adding second increases count text
@@ -270,7 +270,7 @@ test('Finding 7: when staged count >0 count chip appears and Clear/Enqueue reapp
   });
   h.p3.renderSelectionToolbar();
   assert.equal(countEl.textContent, '2 selected');
-  assert.equal(enqueue.textContent, 'Enqueue selected (2)');
+  assert.equal(enqueue.textContent, 'Download 2 clips');
 
   // Clearing returns to collapsed state but Enqueue stays visible disabled
   h.p3.session.unstage();
@@ -363,10 +363,10 @@ test('ClipDock feed collapse fix: the contact sheet owns scrolling and cannot co
   assert.match(css, /\.feed-pane > \.sheet-scroll\s*\{[^}]*flex:\s*1 1 auto/, 'sheet takes the remaining height');
 });
 
-test('Staged selection bar keeps its status on one visible line (audit bug 2)', () => {
-  assert.match(css, /\.selection-status\s*\{[^}]*white-space:\s*nowrap/, 'status single-line nowrap');
-  assert.match(css, /\.selection-status\s*\{[^}]*overflow:\s*hidden/, 'status overflow hidden');
-  assert.match(css, /\.selection-status\s*\{[^}]*text-overflow:\s*ellipsis/, 'status ellipsis');
+test('Staged selection bar wraps its values instead of cutting them', () => {
+  assert.match(css, /\.selection-status\s*\{[^}]*white-space:\s*normal/, 'status wraps values');
+  assert.match(css, /\.selection-status\s*\{[^}]*overflow:\s*visible/, 'status never clips');
+  assert.match(css, /\.selection-status\s*\{[^}]*text-overflow:\s*clip/, 'status has no ellipsis');
   assert.doesNotMatch(css, /\.selection-status\s*\{[^}]*display:\s*none/, 'status never display:none');
   assert.match(css, /\.selection-toolbar\s*\{[^}]*flex-wrap:\s*wrap/, 'bar wraps instead of stacking a blank column');
 });
@@ -377,7 +377,7 @@ test('Results toolbar wraps its controls instead of overflowing a 320px feed col
 });
 
 test('Responsive cascade: one fluid contact sheet; detail beside it at 760px and over it below', () => {
-  assert.match(css, /#youtube-search-results\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*repeat\(auto-fill,\s*minmax\(176px,\s*1fr\)\)/, 'results are a fluid grid at every width');
+  assert.match(css, /#youtube-search-results\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*repeat\(auto-fill,\s*minmax\(max\(200px,\s*calc\(\(100% - 28px\) \/ 3\)\),\s*1fr\)\)/, 'result columns follow the result area width with a 200px minimum');
   assert.doesNotMatch(css, /#youtube-search-results\s*\{[^}]*display:\s*block/, 'results never fall back to block');
   assert.match(css, /@media\s*\(min-width:\s*760px\)\s*\{[\s\S]*?\.workspace\.inspector-open\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--detail-w\)/, 'detail sits beside the sheet at 760px+');
   assert.match(css, /@media\s*\(max-width:\s*759px\)\s*\{[\s\S]*?\.inspector-pane\s*\{[^}]*position:\s*absolute;\s*inset:\s*0/, 'detail covers the sheet below 760px');

@@ -81,7 +81,7 @@ test('bug 3: full and cleared manual ranges follow later common defaults', async
   assert.equal(Object.keys(h.test.cardOutputOverrides('youtube:aaaaaaaaaaa')).length, 0);
   change(h, 'common-intent', 'import');
   assert.equal(h.test.cardEffectiveOutput('youtube:aaaaaaaaaaa').intent, 'import');
-  assert.equal(field(rows(h)[0], 'output-source').textContent, 'Common');
+  assert.equal(field(rows(h)[0], 'output-source').textContent, 'Default');
 });
 
 test('bug 4: URL edits clear visible chapter selection along with range state', async () => {
@@ -119,7 +119,7 @@ test('bug 6: a clip quality stays on that clip while card, bulk and inspector st
   change(h, 'youtube-quality', '720p');
   assert.equal(field(rows(h)[0], 'quality').value, '720p');
   assert.equal(field(rows(h)[1], 'quality').value, 'best');
-  assert.equal(h.elements.get('common-output-summary').textContent, 'Best quality · Best available · Add to Media Pool · Active bin');
+  assert.equal(h.elements.get('common-output-summary').textContent, 'Original · Best available · Add to Media Pool');
   fire(action(rows(h)[1], 'enqueue'), 'click'); await h.flush();
   assert.equal(h.test.queue()[0].quality, '1080p');
   await open(h, 1);
@@ -207,14 +207,13 @@ test('bug 10: stale YouTube and Pexels clicks cannot open an inspector during se
 test('bug 11: result actions and accessible names use English', async () => {
   const h = await boot(); await search(h);
   const first = rows(h)[0];
-  assert.equal(action(first, 'options').textContent, 'Download options');
-  assert.equal(action(first, 'enqueue').textContent, 'Add to queue');
-  assert.equal(action(first, 'enqueue').getAttribute('aria-label'), 'Add to queue: A');
-  assert.equal(action(first, 'now').textContent, 'Download now');
-  assert.equal(action(first, 'now').getAttribute('aria-label'), 'Download now: A');
+  assert.equal(action(first, 'options').textContent, 'Options');
+  assert.equal(action(first, 'enqueue').textContent, '+ Add to Media Pool');
+  assert.equal(action(first, 'enqueue').getAttribute('aria-label'), '+ Add to Media Pool: A');
+  assert.equal(action(first, 'now'), null, 'one main action replaces the hover-only quick actions');
   fire(action(first, 'enqueue'), 'click'); await h.flush();
-  assert.equal(action(rows(h)[1], 'now').textContent, 'Download next');
-  assert.equal(action(rows(h)[1], 'now').getAttribute('aria-label'), 'Download next: B');
+  assert.equal(action(rows(h)[1], 'enqueue').textContent, '+ Add to Media Pool');
+  assert.equal(action(rows(h)[1], 'enqueue').getAttribute('aria-label'), '+ Add to Media Pool: B');
 });
 
 test('bug 12: history deletion invalidates matching session downloads and handoff actions', async () => {

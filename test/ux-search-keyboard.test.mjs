@@ -281,7 +281,8 @@ test('M23: the Pinterest link-box summary accepts pointer clicks', () => {
   assert.doesNotMatch(rule[1], /pointer-events\s*:\s*none/);
 });
 
-test('M39: a second press on Mark all clears the selected results', async () => {
+test('M39: a second press on Select all (Clear selection) clears the selected results', async () => {
+  assert.match(readFileSync(new URL('../static/index.html', import.meta.url), 'utf8'), /id="select-all-results-btn"[^>]*>Select all</);
   const h = createHarness();
   await h.fireReady();
   await search(h);

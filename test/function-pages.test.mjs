@@ -37,7 +37,7 @@ test('result-card card-thumb CSS preserves aspect ratio without stretching the g
     assert.doesNotMatch(rule, /position\s*:\s*absolute/i, `${label} must not be absolute positioned`);
     assert.doesNotMatch(rule, /inset\s*:\s*0/i, `${label} must not be inset-stretched`);
   }
-  assert.match(styles, /\.result-card-thumbnail\.card-thumb\s+\.result-play-control[\s\S]*?position\s*:\s*absolute/i, 'play overlay stays absolute');
+  assert.match(styles, /\.youtube-search-result\s*>\s*\.result-play-control[\s\S]*?grid-row:\s*1[\s\S]*?align-self:\s*end/i, 'play control overlays the thumbnail cell');
   assert.match(styles, /\.result-card-thumbnail\.card-thumb\s+\.youtube-duration[\s\S]*?position\s*:\s*absolute/i, 'duration badge stays absolute');
 });
 
@@ -341,16 +341,16 @@ test('inline result cards keep per-card options/disclosure across rerenders and 
   const keyA = rowA.dataset.resultKey;
   assert.equal(rowA.dataset.cardPhoto, 'false');
 
-  // Always-visible card actions: enqueue/now live in a dedicated group that stays
-  // present even while the per-card options disclosure is closed.
+  // Always-visible card actions: one main action and Options live in a dedicated group
+  // that stays present even while the per-card options disclosure is closed.
   const actions = findDescendant(rowA, (el) => el.dataset?.field === 'card-actions');
   assert.ok(actions, 'card shows an always-rendered actions group');
   const enqueue = findDescendant(rowA, (el) => el.dataset?.cardAction === 'enqueue');
   const now = findDescendant(rowA, (el) => el.dataset?.cardAction === 'now');
-  assert.ok(enqueue && now, 'enqueue and now actions are always rendered');
-  assert.match(enqueue.getAttribute('aria-label'), /Add to queue: A/);
-  assert.equal(now.textContent, 'Download now');
-  assert.equal(now.getAttribute('aria-label'), 'Download now: A');
+  assert.ok(enqueue, 'the main action is always rendered');
+  assert.equal(now, null, 'the old hover-only Download now icon is gone');
+  assert.match(enqueue.getAttribute('aria-label'), /\+ Add to Media Pool: A/);
+  assert.equal(enqueue.textContent, '+ Add to Media Pool');
   const options = findDescendant(rowA, (el) => el.dataset?.field === 'options');
   assert.equal(options.hidden, true);
   assert.equal(options.getAttribute('aria-hidden'), 'true');
@@ -372,7 +372,7 @@ test('inline result cards keep per-card options/disclosure across rerenders and 
   profile.listeners.change({ stopPropagation() {} });
   assert.equal(h.test.cardOutputOverrides(keyA).profile, 'editing');
   assert.equal(findDescendant(rowA, (el) => el.dataset?.field === 'output-line').textContent, 'Best available · Edit-ready · Add to Media Pool · Active bin');
-  assert.equal(findDescendant(rowA, (el) => el.dataset?.field === 'output-source').textContent, 'Override');
+  assert.equal(findDescendant(rowA, (el) => el.dataset?.field === 'output-source').textContent, 'Custom');
 
   // A rerender (staging another card re-renders every row) keeps this card's
   // disclosure, output override, and select choices.
@@ -485,8 +485,8 @@ test('card enqueue keeps FIFO tail order and after-active priority inserts behin
   // Chip removed - verify pending count via queue model.
   assert.equal(h.test.queue().filter((item) => item.status === 'queued').length, 1);
 
-  // While a job is active the card now-button switches to the priority label.
-  assert.equal(findDescendant(rows()[0], (el) => el.dataset?.cardAction === 'now').textContent, 'Download next');
+  // The single main button keeps its effective action label while a job is active.
+  assert.equal(findDescendant(rows()[0], (el) => el.dataset?.cardAction === 'enqueue').textContent, '+ Add to Media Pool');
 
   // after-active insertion lands immediately behind the running job, ahead of the
   // FIFO tail, without canceling or re-queuing the active item.

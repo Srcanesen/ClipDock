@@ -36,6 +36,7 @@ export function createFakeDom({ onFocus = () => {}, onReplaceChildren = () => {}
     getAttribute(name) { return this.attributes[name] ?? null; },
     removeAttribute(name) { if (name === 'class') tokens.clear(); delete this.attributes[name]; },
     append(...children) { for (const child of children) { if (child && typeof child === 'object') child.parentElement = this; this.children.push(child); } },
+    insertBefore(newChild, reference) { const index = this.children.indexOf(reference); if (newChild && typeof newChild === 'object') newChild.parentElement = this; if (index < 0) this.children.push(newChild); else this.children.splice(index, 0, newChild); return newChild; },
     prepend(...children) { for (const child of children) if (child && typeof child === 'object') child.parentElement = this; this.children.unshift(...children); },
     replaceChildren(...children) { onReplaceChildren(this); this.children = []; this.append(...children); },
     remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((child) => child !== this); },

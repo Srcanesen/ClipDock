@@ -53,20 +53,19 @@ test('B — canonical UI contracts: valid Common output disclosure + thumbnail f
   const detailsTag = detailsTagMatch?.[0] ?? '';
   const hasOpenAttr = /\bopen\b/i.test(detailsTag);
   const hasSummary = hasDetails
-    ? /<details[^>]*\bid\s*=\s*["']common-output["'][\s\S]*?<summary[^>]*>[\s\S]*?common-output-title/i.test(html) ||
-      /<details[^>]*\bid\s*=\s*["']common-output["'][\s\S]*?<summary[^>]*>[\s\S]*?Common output/i.test(html)
+    ? /<details[^>]*\bid\s*=\s*["']common-output["'][\s\S]*?<summary[^>]*>[\s\S]*?common-output-title/i.test(html)
     : false;
   const hasSectionCommonOutput = /<section[^>]*\bid\s*=\s*["']common-output["']/i.test(html);
   const commonSummary = html.match(/<summary\s+class=["']common-output-heading["']>([\s\S]*?)<\/summary>/i)?.[1] ?? '';
   // Phase 2 copy consolidation: summary hint removed — single legend (common-output-legend)
   // directly under heading now carries the override model (common defaults apply to newly
   // staged items; item overrides win; defaults never change retroactively; handoff after download).
-  const hasPhrasingOnlyTitle = /<span\s+class=["']common-output-title-group["']>\s*<span\s+id=["']common-output-title["']\s+role=["']heading["']\s+aria-level=["']2["']>Common output<\/span>\s*<\/span>/.test(commonSummary);
+  const hasPhrasingOnlyTitle = /<span\s+class=["']common-output-title-group["']>\s*<span\s+id=["']common-output-title["']\s+role=["']heading["']\s+aria-level=["']2["']>New clip defaults<\/span>\s*<\/span>\s*<span\s+id=["']common-output-summary["']\s+class=["']common-output-summary["']\s+role=["']status["']>Original · Best available · Add to Media Pool<\/span>/.test(commonSummary);
   const hasNoSummaryHint = !/<span\s+class=["']hint["']>/.test(commonSummary);
   const legendMatch = html.match(/<p\s+class=["']hint\s+common-output-legend["'][^>]*>([\s\S]*?)<\/p>/i);
   const legendText = legendMatch?.[1] ?? '';
   const hasLegend = Boolean(legendMatch);
-  const legendCoversModel = /Common defaults.*newly staged/i.test(legendText) && /item overrides.*only that item/i.test(legendText) && /never change.*common defaults/i.test(legendText) && /Handoff.*after download/i.test(legendText);
+  const legendCoversModel = legendText.trim() === 'Used for new clips unless you change that clip.';
   const hasRedundantHints = /Applied to items staged from now on|Only this item|Common defaults stay unchanged/.test(html) && !legendCoversModel;
 
   if (!hasDetails || hasOpenAttr || !hasSummary || hasSectionCommonOutput || !hasPhrasingOnlyTitle || !hasNoSummaryHint || !hasLegend || !legendCoversModel || hasRedundantHints) {
@@ -75,16 +74,16 @@ test('B — canonical UI contracts: valid Common output disclosure + thumbnail f
       !hasDetails ? 'missing <details id="common-output">' : null,
       hasOpenAttr ? 'details has forbidden open attribute (must be default closed)' : null,
       !hasSummary ? 'missing <summary> with Common output title inside details' : null,
-      !hasPhrasingOnlyTitle ? 'summary must use phrasing-only spans with #common-output-title[role="heading"][aria-level="2"] (no hint inside summary)' : null,
+      !hasPhrasingOnlyTitle ? 'summary must use phrasing-only spans with #common-output-title (New clip defaults) and visible #common-output-summary values' : null,
       !hasNoSummaryHint ? 'summary must not contain a hint span (consolidated into legend)' : null,
       !hasLegend ? 'missing <p class="hint common-output-legend"> directly under heading' : null,
-      !legendCoversModel ? 'legend must cover: common defaults apply to newly staged items; item overrides win; defaults never change retroactively; handoff after download' : null,
+      !legendCoversModel ? 'legend must be the single sentence: Used for new clips unless you change that clip.' : null,
       hasRedundantHints ? 'redundant per-group hints still present (Applied to items / Only this item / Common defaults stay unchanged should be consolidated)' : null,
     ]
       .filter(Boolean)
       .join('; ');
     errors.push(
-      `Common output must be an accessible disclosure default closed: <details id="common-output"><summary>…Common output…</summary> with no open attribute — ${hint || 'contract not met'}; line 41 currently is <section id="common-output"> and always-visible (SHA 14254a…)`,
+      `New clip defaults must be an accessible disclosure default closed: <details id="common-output"><summary>…New clip defaults…</summary> with no open attribute — ${hint || 'contract not met'}; line 41 currently is <section id="common-output"> and always-visible (SHA 14254a…)`,
     );
   }
   // Phase 2: feed toolbar must have exactly one live status line (youtube-search-status)

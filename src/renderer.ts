@@ -249,20 +249,32 @@ searchSession.subscribe((event) => {
     updateControls(); updateInlineCardStates();
     if (view.metadataBusy && view.busyCardKeys.size > 0) setLoadingMessage('Loading clip details… Search and other cards wait until it finishes.');
     else if (!view.metadataBusy) setLoadingMessage(null);
+    if (pendingCardRetryFocusKey && event.key === pendingCardRetryFocusKey && !view.busyCardKeys.has(pendingCardRetryFocusKey)) {
+      const focusKey = pendingCardRetryFocusKey;
+      pendingCardRetryFocusKey = null;
+      restoreCardRetryFocus(focusKey);
+    }
   } else if (event.kind === 'status-message') {
     showYoutubeStatus(event.text, null, null, null, false);
     const key = event.clipKeys?.[0];
     if (event.tone === 'error') {
       const retryCard = key ? pendingCardRetries.get(key) : undefined;
-      addSearchProblem({
-        id: key ? `card:${key}` : `status:${Date.now()}`,
-        name: event.label || 'Clip',
-        reason: event.reason ?? event.text,
-        actionLabel: 'Try again',
-        runAction: retryCard ?? (() => { if (key) dismissSearchProblem(`card:${key}`); }),
-      });
+      if (key) {
+        setCardProblem(key, event.label || 'Clip', event.reason ?? event.text, retryCard);
+      } else {
+        addSearchProblem({
+          id: `status:${Date.now()}`,
+          name: event.label || 'Clip',
+          reason: event.reason ?? event.text,
+          actionLabel: 'Try again',
+          runAction: () => undefined,
+        });
+      }
     } else {
-      if (key && event.tone === 'success') resolveSearchProblem(`card:${key}`);
+      if (key) {
+        pendingCardRetries.delete(key);
+        resolveSearchProblem(`card:${key}`);
+      }
       postPassingMessage(event.text, event.tone === 'success' ? 'success' : 'info', event.action === 'show-downloads' ? SHOW_DOWNLOADS_ACTION : undefined);
     }
   }
@@ -337,6 +349,8 @@ downloadQueue.subscribe(({ item, progress, settled, action }) => {
 const outputSession = new ItemOutputSession();
 outputSession.setImportAvailable(false);
 const cardOptionsOpen = new Map<string, boolean>();
+const cardErrors = new Map<string, string>();
+let selectionStatusCustom = false;
 let selectedQueueLoadBusy = false;
 // Queue selection is cardId-only and session-only. Main still revalidates every
 // selected card at drag time; this set only controls the visible renderer rows.
@@ -374,6 +388,7 @@ let problemsDrawerOpen = false;
 let searchMessageAction: (() => void) | null = null;
 let searchProblemAction: (() => void) | null = null;
 const pendingCardRetries = new Map<string, () => void>();
+let pendingCardRetryFocusKey: string | null = null;
 const SHOW_DOWNLOADS_ACTION: SearchMessageAction = { label: 'Show in Downloads', run: (): void => { dismissPassingMessage(); setSurface('queue'); } };
 function showActionResult(text: string, ok?: boolean): void { actionResultUntil = Date.now() + ACTION_RESULT_MS; setText('message', text, ok); }
 let settingsOpen = false;
@@ -1034,15 +1049,49 @@ function cardOutput(key?: string, photo = false): OutputDefaults {
   const choices = clipQualityChoices(key);
   return outputSession.output(key, { photo, ...(choices ? { choices } : {}) });
 }
+function formatProfileLabel(profile: MediaProfile): string {
+  return profile === 'original' ? 'Original' : profileLabel(profile);
+}
+function cardActionText(intent: DownloadIntent): string {
+  return intent === 'import' ? 'Add to Media Pool' : intent === 'download' ? 'Download only' : intent === 'end' ? 'Add to timeline' : 'Add at playhead';
+}
+function audioFormatLabel(format: AudioFormat): string { return format === 'm4a' ? 'AAC (M4A)' : format.toUpperCase(); }
+const SUBTITLE_LANGUAGE_LABELS: Record<SubtitleLanguage, string> = { en: 'English', es: 'Spanish', fr: 'French', de: 'German', tr: 'Turkish' };
+function cardValuesLine(value: OutputDefaults, photo = false): string {
+  const after = cardActionText(value.intent);
+  if (photo) return `Original · ${after}`;
+  if (value.mediaMode === 'audio') return `${audioFormatLabel(value.audioFormat)} audio · ${after}`;
+  return `${formatProfileLabel(value.profile)} · ${cardQualityLabel(value.quality)} · ${after}`;
+}
+function isPinterestCarousel(key: string, photo = false): boolean {
+  if (photo) return false;
+  const item = searchSession.result(key) as PinterestSearchItem | undefined;
+  return !!item && 'kind' in item && item.kind === 'carousel';
+}
+function cardEffectiveIntent(key: string, photo = false): DownloadIntent {
+  const value = cardOutput(key, photo);
+  return isPinterestCarousel(key, photo) ? 'download' : value.intent;
+}
 function renderCommonOutputSummary(): void {
   const summary = document.getElementById('common-output-summary');
   if (!summary) return;
-  const multiPin = isMultiItemPinterest();
-  const quality = outputSession.defaults.quality;
-  const audio = outputSession.defaults.mediaMode === 'audio';
-  const mode = audio ? `${outputSession.defaults.audioFormat === 'm4a' ? 'AAC (M4A)' : outputSession.defaults.audioFormat.toUpperCase()} audio` : `${profileLabel(outputSession.defaults.profile)} · ${quality === 'best' ? 'Best available' : quality}`;
-  const intent = multiPin ? 'download' : outputSession.defaults.intent;
-  summary.textContent = `${mode} · ${intentLabel(intent)} · ${outputSession.defaults.targetBin === 'active' ? 'Active bin' : 'ClipDock bin'}`;
+  const view = searchSession.view;
+  const provider = view.provider;
+  const photo = provider === 'pexels' && view.pexelsKind === 'photo';
+  const defaults = outputSession.defaults;
+  const quality = defaults.quality;
+  const intent = defaults.intent;
+  const isYoutube = provider === 'youtube';
+  const audio = isYoutube && defaults.mediaMode === 'audio';
+  const effectiveProfile: MediaProfile = photo ? 'original' : defaults.profile;
+  const parts = audio
+    ? [`${audioFormatLabel(defaults.audioFormat)} audio`, cardActionText(intent)]
+    : photo
+      ? ['Original', cardActionText(intent)]
+      : [formatProfileLabel(effectiveProfile), ...(provider === 'pinterest' ? [] : [cardQualityLabel(quality)]), cardActionText(intent)];
+  if (defaults.targetBin === 'clipdock') parts.push('ClipDock bin');
+  if (isYoutube && defaults.subtitles) parts.push(`Subtitles (${SUBTITLE_LANGUAGE_LABELS[defaults.subtitleLanguage] ?? 'English'})`);
+  summary.textContent = parts.join(' · ');
   const qualitySelect = document.getElementById('common-quality') as HTMLSelectElement | null;
   if (qualitySelect && Array.from(qualitySelect.options ?? []).some((option) => option.value === quality)) qualitySelect.value = quality;
 }
@@ -1067,6 +1116,32 @@ function renderEffectiveOutputSummary(): void {
   summary.textContent = parts.join(' · ');
   summary.classList.remove('hidden'); (summary as HTMLElement).hidden = false; summary.setAttribute('aria-hidden', 'false');
 }
+function stageIsPhoto(stage: StagedSelection): boolean {
+  if (stage.pexelsKind === 'photo') return true;
+  if (stage.provider !== 'pinterest') return false;
+  const item = searchSession.result(stage.key) as PinterestSearchItem | undefined;
+  return item?.kind === 'image';
+}
+function selectionValuesText(): string {
+  const stages = [...outputSession.staged.values()];
+  const lines = stages.map((stage) => { const photo = stageIsPhoto(stage); const value = { ...cardOutput(stage.key, photo), intent: cardEffectiveIntent(stage.key, photo) }; return cardValuesLine(value, photo); });
+  const unique = [...new Set(lines)];
+  const custom = stages.some((stage) => Object.keys(outputSession.overrides(stage.key)).length > 0);
+  return `Using ${custom ? 'custom settings' : 'New clip defaults'} (${unique.join(' / ')})`;
+}
+function selectionActionText(count: number, intents: DownloadIntent[]): string {
+  const unique = [...new Set(intents)];
+  if (count === 0) return cardActionText(unique[0] ?? outputSession.defaults.intent);
+  if (unique.length === 1) {
+    const intent = unique[0];
+    if (intent === 'import') return `Add ${count} to Media Pool`;
+    if (intent === 'end') return `Add ${count} to timeline`;
+    if (intent === 'playhead') return `Add ${count} at playhead`;
+    return `Download ${count} clip${count === 1 ? '' : 's'}`;
+  }
+  if (!unique.includes('download')) return `Add ${count} clip${count === 1 ? '' : 's'}`;
+  return `Download ${count} clip${count === 1 ? '' : 's'}`;
+}
 function renderSelectionToolbar(): void {
   const count = outputSession.stagedCount;
   const toolbar = document.getElementById('selection-toolbar');
@@ -1075,11 +1150,17 @@ function renderSelectionToolbar(): void {
   else setOptionalText('selection-count', `${count} selected`);
   toolbar?.classList.toggle('has-selection', count > 0);
   toolbar?.setAttribute('data-has-selection', String(count > 0));
+  const stages = [...outputSession.staged.values()];
+  const intents = stages.map((stage) => cardEffectiveIntent(stage.key, stageIsPhoto(stage)));
+  if (!selectionStatusCustom) {
+    const statusEl = document.getElementById('selection-status');
+    if (statusEl) statusEl.textContent = count ? selectionValuesText() : SELECTION_PROMPT;
+  }
   const enqueueButton = document.getElementById('enqueue-selected-btn') as HTMLButtonElement | null;
   if (enqueueButton) {
     const disabled = count === 0 || selectedQueueLoadBusy;
     enqueueButton.disabled = disabled;
-    enqueueButton.textContent = count ? `Enqueue selected (${count})` : 'Enqueue selected';
+    enqueueButton.textContent = selectionActionText(count, intents);
     enqueueButton.classList.remove('hidden');
     (enqueueButton as HTMLElement).hidden = false;
     enqueueButton.setAttribute('aria-hidden', 'false');
@@ -1098,8 +1179,12 @@ function renderSelectionToolbar(): void {
   const selectAll = document.getElementById('select-all-results-btn') as HTMLButtonElement | null;
   const keys = currentResultKeys();
   const allSelected = keys.length > 0 && keys.every((key) => outputSession.isStaged(key));
-  if (selectAll) { selectAll.disabled = keys.length === 0 || selectedQueueLoadBusy; selectAll.setAttribute('aria-pressed', String(allSelected)); }
-  renderEffectiveOutputSummary(); refreshInlineResultCards();
+  if (selectAll) {
+    selectAll.disabled = keys.length === 0 || selectedQueueLoadBusy;
+    selectAll.setAttribute('aria-pressed', String(allSelected));
+    selectAll.textContent = allSelected ? 'Clear selection' : 'Select all';
+  }
+  renderEffectiveOutputSummary(); refreshInlineResultCards(); fitAllCardActionLabels();
 }
 function currentResultKeys(): string[] {
   return searchSession.resultKeys();
@@ -1406,6 +1491,7 @@ function addSearchProblem(problem: SearchProblem): void {
   renderSearchProblems();
 }
 function resolveSearchProblem(id: string): void {
+  if (id.startsWith('card:')) clearCardErrorState(id.slice(5));
   const next = searchProblems.filter((entry) => entry.id !== id);
   if (next.length === searchProblems.length) return;
   searchProblems = next;
@@ -1417,10 +1503,13 @@ function resolveSearchProblem(id: string): void {
 }
 function dismissSearchProblem(id?: string): void {
   if (id === undefined) {
-    if (!searchProblems.length) return;
+    if (!searchProblems.length && !cardErrors.size) return;
     searchProblems = [];
     problemsDrawerOpen = false;
     announceProblem(null);
+    const keys = [...cardErrors.keys()];
+    cardErrors.clear();
+    for (const key of keys) updateCardErrorDom(key);
     renderSearchProblems();
     return;
   }
@@ -1546,6 +1635,81 @@ function renderSearchProblems(): void {
     }
   }
 }
+function resultRowForKey(key: string): HTMLElement | null {
+  const list = document.getElementById('youtube-search-results');
+  if (!list) return null;
+  for (const row of Array.from(list.children) as HTMLElement[]) if (row.dataset?.resultKey === key) return row;
+  return null;
+}
+function updateCardErrorDom(key: string): void {
+  const row = resultRowForKey(key);
+  if (!row) return;
+  const reason = cardErrors.get(key);
+  row.classList.toggle('result-error', !!reason);
+  row.dataset.cardError = reason ? 'true' : 'false';
+  const box = findResultDescendant(row, (element) => element.dataset?.field === 'card-error');
+  if (!box) return;
+  box.hidden = !reason;
+  box.classList.toggle('hidden', !reason);
+  box.setAttribute('aria-hidden', String(!reason));
+  const text = findResultDescendant(box, (element) => element.dataset?.field === 'card-error-reason');
+  if (text) text.textContent = reason ?? '';
+  const main = findResultDescendant(row, (element) => element.dataset?.cardAction === 'enqueue') as HTMLButtonElement | null;
+  if (main) {
+    main.hidden = !!reason;
+    main.classList.toggle('hidden', !!reason);
+    main.setAttribute('aria-hidden', String(!!reason));
+  }
+}
+function clearCardErrorState(key: string): void {
+  if (!cardErrors.has(key)) return;
+  cardErrors.delete(key);
+  updateCardErrorDom(key);
+}
+function setCardProblem(key: string, name: string, reason: string, retry?: () => void): void {
+  if (retry) pendingCardRetries.set(key, retry);
+  cardErrors.set(key, reason);
+  addSearchProblem({
+    id: `card:${key}`,
+    name,
+    reason,
+    actionLabel: 'Try again',
+    runAction: () => { clearCardErrorForRetry(key); retry?.(); },
+  });
+  updateCardErrorDom(key);
+}
+function clearCardErrorForRetry(key: string): void {
+  clearCardErrorState(key);
+  dismissSearchProblem(`card:${key}`);
+}
+function restoreCardRetryFocus(key: string): void {
+  const row = resultRowForKey(key);
+  if (!row) return;
+  const active = document.activeElement as HTMLElement | null;
+  if (active && active !== document.body && !isWithin(active, row)) return;
+  const candidates = cardErrors.has(key)
+    ? [findResultDescendant(row, (element) => element.dataset?.cardAction === 'retry') as HTMLButtonElement | null]
+    : [
+        findResultDescendant(row, (element) => element.dataset?.cardAction === 'enqueue') as HTMLButtonElement | null,
+        findResultDescendant(row, (element) => element.dataset?.cardAction === 'options') as HTMLButtonElement | null,
+      ];
+  const target = candidates.find((control) => control && !control.hidden && !control.disabled) ?? row;
+  target.focus?.();
+}
+function retryCardError(key: string): void {
+  const retry = pendingCardRetries.get(key);
+  const row = resultRowForKey(key);
+  const active = document.activeElement as HTMLElement | null;
+  const keepCardFocus = !!row && (active === document.body || isWithin(active, row));
+  pendingCardRetryFocusKey = keepCardFocus ? key : null;
+  clearCardErrorForRetry(key);
+  if (keepCardFocus) row.focus?.();
+  retry?.();
+  if (pendingCardRetryFocusKey === key && !searchSession.view.busyCardKeys.has(key)) {
+    pendingCardRetryFocusKey = null;
+    restoreCardRetryFocus(key);
+  }
+}
 function postClipLoadProblem(reason: string, request: ClipLoadRequest | null): void {
   const req = request ?? buildClipLoadRequest(searchSession.view.provider);
   addSearchProblem({
@@ -1577,11 +1741,14 @@ function wireSearchMessage(): void {
 }
 const SELECTION_PROMPT = 'Select clips to download together.';
 function setSelectionStatus(text: string, announce = false): void {
+  selectionStatusCustom = true;
   setOptionalText('selection-status', text);
   document.getElementById('selection-status')?.setAttribute?.('aria-live', announce ? 'polite' : 'off');
 }
 function resetSelectionStatus(): void {
-  setSelectionStatus(SELECTION_PROMPT, false);
+  selectionStatusCustom = false;
+  setOptionalText('selection-status', outputSession.stagedCount ? selectionValuesText() : SELECTION_PROMPT);
+  document.getElementById('selection-status')?.setAttribute?.('aria-live', 'off');
   clearTransientSearchMessages();
 }
 function formatCount(value: number): string { try { return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value); } catch { return String(value); } }
@@ -1821,9 +1988,8 @@ function wirePreviewControls(): void {
 }
 
 function wireSearchResultRow(row: HTMLElement, checkbox: HTMLInputElement): void {
-  row.tabIndex = 0; row.setAttribute('role', 'listitem');
+  row.tabIndex = -1; row.setAttribute('tabindex', '-1'); row.setAttribute('role', 'listitem');
   checkbox.addEventListener('click', (event) => event.stopPropagation());
-  checkbox.addEventListener('keydown', (event) => event.stopPropagation());
 }
 function appendResultSelection(row: HTMLElement, key: string, title: string): HTMLInputElement {
   const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.className = 'result-selection'; checkbox.dataset.field = 'selection'; checkbox.checked = outputSession.isStaged(key); checkbox.disabled = selectedQueueLoadBusy; checkbox.setAttribute('aria-label', `${checkbox.checked ? 'Remove' : 'Add'} ${title} ${checkbox.checked ? 'from' : 'to'} the staged selection`);
@@ -1891,7 +2057,7 @@ function decorateResultCard(row: HTMLElement, key: string, frame: string, code: 
   const source = document.createElement('span'); source.textContent = `▸ ${code}`;
   const rule = document.createElement('span'); rule.className = 'rule';
   const quality = document.createElement('span'); quality.className = 'rq'; quality.dataset.field = 'rebate-quality'; quality.textContent = rebateQuality(cardOutput(key, photo), photo);
-  const override = document.createElement('span'); override.className = 'ovr'; override.textContent = 'OVR';
+  const override = document.createElement('span'); override.className = 'ovr'; override.textContent = Object.keys(outputSession.overrides(key)).length ? 'Custom' : '';
   rebate.append(number, source, rule, quality, override);
   const grease = document.createElement('span'); grease.className = 'grease'; grease.setAttribute('aria-hidden', 'true'); grease.innerHTML = GREASE_SVG;
   row.append(rebate, grease);
@@ -1901,7 +2067,8 @@ function decorateResultCard(row: HTMLElement, key: string, frame: string, code: 
 }
 function overrideFields(overrides: Partial<OutputDefaults>): string {
   const labels = { profile: 'Profile', quality: 'Quality', mediaMode: 'Mode', audioFormat: 'Audio format', intent: 'After download', targetBin: 'Target bin', subtitles: 'Subtitles', subtitleLanguage: 'Subtitle language', selection: 'Range', selectionPlan: 'Range' };
-  return Object.keys(overrides).length ? `Overrides: ${[...new Set((Object.keys(overrides) as Array<keyof OutputDefaults>).map((key) => labels[key]))].join(', ')}` : 'Using common defaults';
+  const keys = [...new Set((Object.keys(overrides) as Array<keyof OutputDefaults>).map((key) => labels[key]))];
+  return keys.length ? `${keys.length} change${keys.length === 1 ? '' : 's'} for this clip: ${keys.join(', ')}` : 'Using defaults';
 }
 function updateResultOutput(row: HTMLElement, key: string, photo = false): void {
   const output = findResultDescendant(row, (element) => element.dataset.field === 'effective-output');
@@ -1910,64 +2077,160 @@ function updateResultOutput(row: HTMLElement, key: string, photo = false): void 
   const source = findResultDescendant(output, (element) => element.dataset.field === 'output-source');
   const overrides = outputSession.overrides(key);
   if (line) line.textContent = resultOutputLine(cardOutput(key, photo), photo);
-  if (source) { source.className = `result-output-source ${Object.keys(overrides).length ? 'override' : 'common'}`; source.textContent = Object.keys(overrides).length ? 'Override' : 'Common'; source.title = overrideFields(overrides); }
+  if (source) { source.className = `result-output-source ${Object.keys(overrides).length ? 'override' : 'common'}`; source.textContent = Object.keys(overrides).length ? 'Custom' : 'Default'; source.title = overrideFields(overrides); }
   const quality = findResultDescendant(row, (element) => element.dataset.field === 'rebate-quality');
   if (quality) quality.textContent = rebateQuality(cardOutput(key, photo), photo);
+  const override = findResultDescendant(row, (element) => element.classList?.contains?.('ovr'));
+  if (override) override.textContent = Object.keys(overrides).length ? 'Custom' : '';
   row.dataset.override = String(Object.keys(overrides).length > 0);
 }
 function appendResultOutput(row: HTMLElement, key: string, photo = false): void {
   const output = document.createElement('span'); output.className = 'result-output'; output.dataset.field = 'effective-output';
   const line = document.createElement('span'); line.className = 'result-output-main'; line.dataset.field = 'output-line'; line.textContent = resultOutputLine(cardOutput(key, photo), photo);
-  const source = document.createElement('span'); source.dataset.field = 'output-source'; const overrides = outputSession.overrides(key); source.className = `result-output-source ${Object.keys(overrides).length ? 'override' : 'common'}`; source.textContent = Object.keys(overrides).length ? 'Override' : 'Common'; source.title = overrideFields(overrides);
+  const source = document.createElement('span'); source.dataset.field = 'output-source'; const overrides = outputSession.overrides(key); source.className = `result-output-source ${Object.keys(overrides).length ? 'override' : 'common'}`; source.textContent = Object.keys(overrides).length ? 'Custom' : 'Default'; source.title = overrideFields(overrides);
   output.append(line, source); row.append(output);
 }
-function createResultOptionSelect(labelText: string, field: string, value: string, choices: Array<[string, string]>, disabled: boolean, onChange: (value: string) => void): HTMLSelectElement {
+function createResultOptionSelect(labelText: string, field: string, value: string, choices: Array<[string, string]>, disabled: boolean, onChange: (value: string) => void): HTMLLabelElement {
   const label = document.createElement('label'); label.className = 'result-option-field option-field'; label.dataset.field = `${field}-field`;
   const copy = document.createElement('span'); copy.className = 'result-option-label option-label'; copy.textContent = labelText;
   const select = document.createElement('select'); select.className = 'result-option-control option-control'; select.dataset.field = field; select.setAttribute('aria-label', labelText); select.disabled = disabled;
   for (const [optionValue, optionLabel] of choices) { const option = document.createElement('option'); option.value = optionValue; option.textContent = optionLabel; select.append(option); }
   select.value = value;
   select.addEventListener('click', (event) => event.stopPropagation?.()); select.addEventListener('keydown', (event) => event.stopPropagation?.()); select.addEventListener('change', (event) => { event.stopPropagation?.(); onChange(select.value); });
-  label.append(copy, select); return select;
+  label.append(copy, select); return label;
 }
-function updateResultOption(key: string, field: string, value: string, row: HTMLElement, photo = false): void {
+function updateResultOption(key: string, field: string, value: string, _row: HTMLElement, photo = false): void {
   outputSession.edit(key, { [field]: value });
-  const output = cardOutput(key, photo);
-  const audioControl = findResultDescendant(row, (element) => element.dataset.field === 'audioFormat') as HTMLSelectElement | null;
-  const audioField = audioControl?.parentElement;
-  if (audioField) { audioField.classList.toggle('hidden', output.mediaMode !== 'audio'); audioControl.disabled = output.mediaMode !== 'audio'; }
-  updateResultOutput(row, key, photo); renderSelectionToolbar();
+  renderSelectionToolbar();
   if (outputSession.selected?.key === key) applyDetailOutput();
+}
+const CARD_ACTION_FULL: Record<DownloadIntent, string> = { import: '+ Add to Media Pool', download: 'Download only', end: '+ Add to timeline', playhead: '+ Add at playhead' };
+const CARD_ACTION_SHORT: Record<DownloadIntent, string> = { import: '+ Add to Pool', download: 'Download only', end: '+ Add to timeline', playhead: '+ Add at playhead' };
+function fitCardActionLabel(button: HTMLButtonElement): void {
+  const full = button.dataset.fullLabel ?? '';
+  const short = button.dataset.shortLabel ?? full;
+  if (!full) return;
+  if (typeof button.scrollWidth !== 'number' || !button.clientWidth) { button.textContent = full; return; }
+  button.textContent = full;
+  if (button.scrollWidth > button.clientWidth && short !== full) button.textContent = short;
+  if (button.scrollWidth > button.clientWidth) {
+    button.style?.setProperty?.('font-size', '11px');
+    if (button.scrollWidth > button.clientWidth) button.style?.setProperty?.('font-size', '10px');
+  } else {
+    button.style?.removeProperty?.('font-size');
+  }
+}
+function labelCardMainButton(button: HTMLButtonElement, intent: DownloadIntent, title: string): void {
+  const full = CARD_ACTION_FULL[intent] ?? CARD_ACTION_FULL.download;
+  const short = CARD_ACTION_SHORT[intent] ?? full;
+  button.dataset.fullLabel = full;
+  button.dataset.shortLabel = short;
+  button.dataset.intent = intent;
+  button.setAttribute('aria-label', `${full}: ${title}`);
+  fitCardActionLabel(button);
+}
+function fitAllCardActionLabels(): void {
+  const list = document.getElementById('youtube-search-results');
+  if (!list) return;
+  for (const row of Array.from(list.children) as HTMLElement[]) {
+    const button = findResultDescendant(row, (element) => element.dataset?.cardAction === 'enqueue') as HTMLButtonElement | null;
+    if (button) fitCardActionLabel(button);
+  }
+}
+function setOptionFieldHidden(field: HTMLElement | null, hidden: boolean): void {
+  if (!field) return;
+  field.hidden = hidden;
+  field.classList.toggle('hidden', hidden);
+  field.setAttribute('aria-hidden', String(hidden));
+  const select = findResultDescendant(field, (element) => element.tagName === 'SELECT') as HTMLSelectElement | null;
+  if (select) select.disabled = hidden;
+}
+function ensureQualityOption(control: HTMLSelectElement, value: string): void {
+  if (!Array.from(control.options ?? control.children).some((option) => option.value === value)) {
+    const option = document.createElement('option'); option.value = value; option.textContent = cardQualityLabel(value); control.append(option);
+  }
 }
 function appendResultCardControls(row: HTMLElement, key: string, title: string, cardProvider: Provider, openInspector: () => void, play: () => void, previewAvailable: boolean, previewUnavailableLabel: string, photo = false): void {
   let optionsOpen = cardOptionsOpen.get(key) ?? false; const effective = cardOutput(key, photo);
   const busy = searchSession.view.busyCardKeys.has(key);
   const controls = document.createElement('div'); controls.className = 'result-card-controls download-line'; controls.dataset.field = 'card-controls'; controls.setAttribute('aria-busy', String(busy));
+  const errorBox = document.createElement('div'); errorBox.className = 'result-card-error hidden'; errorBox.dataset.field = 'card-error'; errorBox.hidden = true; errorBox.setAttribute('aria-hidden', 'true'); errorBox.setAttribute('role', 'group');
+  const errorText = document.createElement('span'); errorText.className = 'result-card-error-text'; errorText.dataset.field = 'card-error-reason'; errorText.textContent = '';
+  const errorRetry = button('Try again', () => { retryCardError(key); }); errorRetry.className = 'btn sm result-card-error-retry'; errorRetry.dataset.cardControl = 'true'; errorRetry.dataset.cardAction = 'retry';
+  errorRetry.addEventListener('click', (event) => event.stopPropagation?.());
+  errorBox.append(errorText, errorRetry);
   const actions = document.createElement('div'); actions.className = 'result-card-actions download-actions'; actions.setAttribute('role', 'group'); actions.setAttribute('aria-label', `Actions for ${title}`); actions.dataset.field = 'card-actions';
   const playButton = button(previewAvailable ? 'Play' : 'Preview unavailable', play); playButton.className = 'result-play-control play-button'; playButton.dataset.cardControl = 'true'; playButton.dataset.cardAction = 'play'; playButton.dataset.previewAvailable = String(previewAvailable); playButton.disabled = !previewAvailable; playButton.setAttribute('aria-label', previewAvailable ? `Play ${title}` : previewUnavailableLabel); playButton.setAttribute('aria-pressed', 'false');
-  const thumbnail = findResultDescendant(row, (element) => element.dataset.field === 'thumbnail'); if (thumbnail) thumbnail.append(playButton); else actions.append(playButton);
-  const optionsToggle = button('Download options', () => undefined); optionsToggle.className = 'result-options-toggle download-toggle'; optionsToggle.dataset.cardControl = 'true'; optionsToggle.dataset.cardAction = 'options'; optionsToggle.setAttribute('aria-expanded', String(optionsOpen)); optionsToggle.setAttribute('aria-controls', resultOptionsId(key)); optionsToggle.addEventListener('click', (event) => { event.stopPropagation?.(); optionsOpen = !optionsOpen; cardOptionsOpen.set(key, optionsOpen); optionsToggle.setAttribute('aria-expanded', String(optionsOpen)); options.hidden = !optionsOpen; options.setAttribute('aria-hidden', String(!optionsOpen)); options.classList.toggle('hidden', !optionsOpen); }); optionsToggle.addEventListener('keydown', (event) => event.stopPropagation?.());
-  actions.append(optionsToggle);
-  const queueButton = button('Add to queue', () => { void enqueueResultCard(key, undefined, 'tail'); }); queueButton.className = 'result-queue-action'; queueButton.dataset.cardControl = 'true'; queueButton.dataset.cardAction = 'enqueue'; queueButton.setAttribute('aria-label', `Add to queue: ${title}`);
-  const nowButton = button(downloadQueue.activeId ? 'Download next' : 'Download now', () => { void enqueueResultCard(key, undefined, 'after-active'); }); nowButton.className = 'result-now-action'; nowButton.dataset.cardControl = 'true'; nowButton.dataset.cardAction = 'now'; nowButton.setAttribute('aria-label', `${downloadQueue.activeId ? 'Download next' : 'Download now'}: ${title}`);
-  for (const control of [playButton, queueButton, nowButton]) { control.addEventListener('click', (event) => event.stopPropagation?.()); control.addEventListener('keydown', (event) => event.stopPropagation?.()); }
-  actions.append(queueButton, nowButton);
-  if (thumbnail) thumbnail.append(actions); else controls.append(actions);
-  const options = document.createElement('div'); options.className = `result-options download-options${optionsOpen ? '' : ' hidden'}`; options.id = resultOptionsId(key); options.dataset.field = 'options'; options.hidden = !optionsOpen; options.setAttribute('aria-hidden', String(!optionsOpen));
-  if (!photo) options.append(createResultOptionSelect('Profile', 'profile', effective.profile, [['original', 'Original'], ['fast', 'Fast'], ['editing', 'Edit-ready']], false, (value) => updateResultOption(key, 'profile', value, row, photo)));
-  const qualityChoices: Array<[string, string]> = [['best', 'Best available']]; if (effective.quality !== 'best') qualityChoices.push([effective.quality, cardQualityLabel(effective.quality)]);
-  options.append(createResultOptionSelect('Quality', 'quality', effective.quality, qualityChoices, photo || cardProvider === 'pinterest', (value) => updateResultOption(key, 'quality', value, row, photo)));
-  if (cardProvider === 'youtube') {
-    options.append(createResultOptionSelect('Mode', 'mediaMode', effective.mediaMode, [['video', 'Video'], ['audio', 'Audio']], false, (value) => updateResultOption(key, 'mediaMode', value, row, photo)));
-    const audioControl = createResultOptionSelect('Audio format', 'audioFormat', effective.audioFormat, [['wav', 'WAV'], ['mp3', 'MP3'], ['m4a', 'AAC (M4A)']], effective.mediaMode !== 'audio', (value) => updateResultOption(key, 'audioFormat', value, row, photo));
-    const audioField = audioControl.parentElement; if (audioField) { audioField.classList.toggle('hidden', effective.mediaMode !== 'audio'); options.append(audioField); }
+  const thumbnail = findResultDescendant(row, (element) => element.dataset.field === 'thumbnail');
+  if (thumbnail) {
+    thumbnail.setAttribute('title', 'Click picture to open clip');
+    thumbnail.title = 'Click picture to open clip';
+    thumbnail.addEventListener('click', (event) => {
+      if ((event.target as HTMLElement | null)?.closest?.('[data-card-action]')) return;
+      event.stopPropagation?.();
+      openInspector();
+    });
   }
-  const intentControl = createResultOptionSelect('After download', 'intent', '', [['', ''], ['download', 'Download only'], ['import', 'Add to Media Pool'], ['end', 'Timeline end'], ['playhead', 'At playhead']], false, (value) => updateResultOption(key, 'intent', value, row, photo));
+  const selectionBox = findResultDescendant(row, (element) => element.dataset?.field === 'selection');
+  if (selectionBox && typeof row.insertBefore === 'function') row.insertBefore(playButton, selectionBox); else row.append(playButton);
+  const optionsToggle = button('Options', () => undefined); optionsToggle.className = 'result-options-toggle download-toggle'; optionsToggle.dataset.cardControl = 'true'; optionsToggle.dataset.cardAction = 'options'; optionsToggle.setAttribute('aria-expanded', String(optionsOpen)); optionsToggle.setAttribute('aria-controls', resultOptionsId(key)); optionsToggle.title = 'Options'; optionsToggle.addEventListener('click', (event) => { event.stopPropagation?.(); optionsOpen = !optionsOpen; cardOptionsOpen.set(key, optionsOpen); optionsToggle.setAttribute('aria-expanded', String(optionsOpen)); options.hidden = !optionsOpen; options.setAttribute('aria-hidden', String(!optionsOpen)); options.classList.toggle('hidden', !optionsOpen); if (optionsOpen) options.scrollIntoView?.({ block: 'nearest' }); });
+  const mainAction = button(CARD_ACTION_FULL[effective.intent] ?? CARD_ACTION_FULL.download, () => { void enqueueResultCard(key, undefined, 'tail'); }); mainAction.className = 'result-queue-action result-main-action'; mainAction.dataset.cardControl = 'true'; mainAction.dataset.cardAction = 'enqueue';
+  mainAction.addEventListener('click', (event) => event.stopPropagation?.());
+  labelCardMainButton(mainAction, cardEffectiveIntent(key, photo), title);
+  actions.append(mainAction, optionsToggle);
+  const options = document.createElement('div'); options.className = `result-options download-options${optionsOpen ? '' : ' hidden'}`; options.id = resultOptionsId(key); options.dataset.field = 'options'; options.hidden = !optionsOpen; options.setAttribute('aria-hidden', String(!optionsOpen));
+  const optionsHead = document.createElement('div'); optionsHead.className = 'result-options-head'; optionsHead.dataset.field = 'options-head';
+  const optionsState = document.createElement('span'); optionsState.className = 'result-options-state'; optionsState.dataset.field = 'options-state'; optionsState.textContent = 'Custom';
+  const resetButton = button('Use defaults', () => {
+    outputSession.reset(key);
+    renderSelectionToolbar();
+    if (outputSession.selected?.key === key) applyDetailOutput();
+    const currentRow = resultRowForKey(key) ?? row;
+    const optionsButton = findResultDescendant(currentRow, (element) => element.dataset?.cardAction === 'options') as HTMLButtonElement | null;
+    optionsButton?.focus?.();
+  }); resetButton.className = 'result-options-reset'; resetButton.dataset.cardControl = 'true'; resetButton.dataset.cardAction = 'reset-options'; resetButton.title = 'Go back to New clip defaults';
+  resetButton.addEventListener('click', (event) => event.stopPropagation?.());
+  const custom = Object.keys(outputSession.overrides(key)).length > 0;
+  optionsHead.hidden = !custom; optionsHead.classList.toggle('hidden', !custom); optionsHead.setAttribute('aria-hidden', String(!custom));
+  optionsHead.append(optionsState, resetButton);
+  options.append(optionsHead);
+  const isYoutubeCard = cardProvider === 'youtube';
+  const isPinterestCard = cardProvider === 'pinterest';
+  const isStockCard = isStock(cardProvider);
+  const qualityChoices: Array<[string, string]> = [['best', 'Best available']]; if (effective.quality !== 'best') qualityChoices.push([effective.quality, cardQualityLabel(effective.quality)]);
+  if (isYoutubeCard || (!photo && (isStockCard || isPinterestCard))) {
+    const profileField = createResultOptionSelect('Output format', 'profile', effective.profile, [['original', 'Original'], ['fast', 'Fast'], ['editing', 'Edit-ready']], false, (value) => updateResultOption(key, 'profile', value, row, photo));
+    options.append(profileField);
+    if (isYoutubeCard && effective.mediaMode === 'audio') setOptionFieldHidden(profileField, true);
+  }
+  if (isYoutubeCard || (isStockCard && !photo)) {
+    const qualityField = createResultOptionSelect('Quality', 'quality', effective.quality, qualityChoices, false, (value) => updateResultOption(key, 'quality', value, row, photo));
+    options.append(qualityField);
+    if (isYoutubeCard && effective.mediaMode === 'audio') setOptionFieldHidden(qualityField, true);
+  }
+  if (isYoutubeCard) {
+    options.append(createResultOptionSelect('Mode', 'mediaMode', effective.mediaMode, [['video', 'Video'], ['audio', 'Audio']], false, (value) => updateResultOption(key, 'mediaMode', value, row, photo)));
+    const audioField = createResultOptionSelect('Audio format', 'audioFormat', effective.audioFormat, [['wav', 'WAV'], ['mp3', 'MP3'], ['m4a', 'AAC (M4A)']], effective.mediaMode !== 'audio', (value) => updateResultOption(key, 'audioFormat', value, row, photo));
+    if (effective.mediaMode !== 'audio') setOptionFieldHidden(audioField, true);
+    options.append(audioField);
+  }
+  const carousel = isPinterestCarousel(key, photo);
+  const intentField = createResultOptionSelect('After download', 'intent', '', [['', ''], ['download', 'Download only'], ['import', 'Add to Media Pool'], ['end', 'Add to timeline'], ['playhead', 'Add at playhead']], false, (value) => updateResultOption(key, 'intent', value, row, photo));
+  const intentControl = findResultDescendant(intentField, (el) => el.dataset?.field === 'intent') as HTMLSelectElement;
   syncCardIntentControl(intentControl, key, effective.intent);
-  options.append(intentControl);
-  options.append(createResultOptionSelect('Target bin', 'targetBin', effective.targetBin, [['active', 'Active bin'], ['clipdock', 'ClipDock bin']], false, (value) => updateResultOption(key, 'targetBin', value, row, photo)));
+  options.append(intentField);
+  const targetBinField = createResultOptionSelect('Target bin', 'targetBin', effective.targetBin, [['active', 'Active bin'], ['clipdock', 'ClipDock bin']], false, (value) => updateResultOption(key, 'targetBin', value, row, photo));
+  options.append(targetBinField);
+  if (carousel) { setOptionFieldHidden(intentField, true); setOptionFieldHidden(targetBinField, true); }
   const advanced = button('Open advanced options', openInspector); advanced.className = 'result-advanced-action advanced'; advanced.dataset.cardControl = 'true'; advanced.dataset.cardAction = 'advanced'; advanced.setAttribute('aria-label', `Open advanced options for ${title}`); options.append(advanced);
-  options.setAttribute('aria-busy', String(busy)); controls.append(options); row.append(controls);
+  options.setAttribute('aria-busy', String(busy));
+  controls.append(errorBox, actions, options); row.append(controls);
+  const existingError = cardErrors.get(key);
+  if (existingError) {
+    errorBox.hidden = false; errorBox.classList.remove('hidden'); errorBox.setAttribute('aria-hidden', 'false'); errorText.textContent = existingError;
+    row.classList.add('result-error'); row.dataset.cardError = 'true';
+    mainAction.hidden = true; mainAction.classList.add('hidden'); mainAction.setAttribute('aria-hidden', 'true');
+  }
   updateInlineCardStates();
 }
 function updateInlineCardStates(): void {
@@ -1979,14 +2242,12 @@ function updateInlineCardStates(): void {
     if (!key) continue;
     const busy = view.busyCardKeys.has(key);
     const queueButton = findResultDescendant(row, (element) => element.dataset.cardAction === 'enqueue') as HTMLButtonElement | null;
-    const nowButton = findResultDescendant(row, (element) => element.dataset.cardAction === 'now') as HTMLButtonElement | null;
     const playButton = findResultDescendant(row, (element) => element.dataset.cardAction === 'play') as HTMLButtonElement | null;
     const actions = findResultDescendant(row, (element) => element.dataset.field === 'card-actions');
     const options = findResultDescendant(row, (element) => element.dataset.field === 'options');
     const canAct = !selectedQueueLoadBusy && !view.searchBusy && !view.metadataBusy && !busy;
     row.setAttribute('aria-busy', String(busy)); actions?.setAttribute('aria-busy', String(busy)); options?.setAttribute('aria-busy', String(busy));
     if (queueButton) { queueButton.disabled = !canAct; queueButton.setAttribute('aria-busy', String(busy)); }
-    if (nowButton) { nowButton.disabled = !canAct; nowButton.textContent = downloadQueue.activeId ? 'Download next' : 'Download now'; nowButton.setAttribute('aria-label', `${downloadQueue.activeId ? 'Download next' : 'Download now'}: ${row.dataset.resultTitle ?? ''}`); nowButton.setAttribute('aria-busy', String(busy)); }
     if (playButton) { const active = previewSession.isManualFor(key); row.classList.toggle('is-playing', active); playButton.disabled = !active && (playButton.dataset.previewAvailable !== 'true' || view.searchBusy || view.metadataBusy || busy); playButton.textContent = playButton.dataset.previewAvailable === 'true' ? active ? 'Stop preview' : 'Play' : 'Preview unavailable'; playButton.setAttribute('aria-pressed', String(active)); playButton.setAttribute('aria-label', playButton.dataset.previewAvailable === 'true' ? `${active ? 'Stop preview' : 'Play'} ${row.dataset.resultTitle ?? ''}` : playButton.getAttribute('aria-label') ?? 'Preview unavailable'); }
   }
 }
@@ -1996,7 +2257,7 @@ function syncCardIntentControl(control: HTMLSelectElement, key: string, intent: 
   const defaultOption = control.children[0] as HTMLOptionElement;
   defaultOption.disabled = true;
   defaultOption.hidden = !inherited;
-  defaultOption.textContent = `${intentLabel(intent)} (default)`;
+  defaultOption.textContent = `${cardActionText(intent)} (default)`;
   control.value = inherited ? '' : intent;
 }
 function refreshInlineResultCards(): void {
@@ -2006,20 +2267,39 @@ function refreshInlineResultCards(): void {
     const key = row.dataset.resultKey;
     if (!key) continue;
     const photo = row.dataset.cardPhoto === 'true';
+    const provider = row.dataset.provider ?? 'youtube';
     const effective = cardOutput(key, photo);
+    const overrides = outputSession.overrides(key);
+    const custom = Object.keys(overrides).length > 0;
     updateResultOutput(row, key, photo);
+    const mainButton = findResultDescendant(row, (element) => element.dataset.cardAction === 'enqueue') as HTMLButtonElement | null;
+    if (mainButton) labelCardMainButton(mainButton, cardEffectiveIntent(key, photo), row.dataset.resultTitle ?? '');
+    const optionsHead = findResultDescendant(row, (element) => element.dataset.field === 'options-head');
+    if (optionsHead) { optionsHead.hidden = !custom; optionsHead.classList.toggle('hidden', !custom); optionsHead.setAttribute('aria-hidden', String(!custom)); }
     for (const field of ['profile', 'quality', 'intent', 'targetBin', 'mediaMode', 'audioFormat']) {
       const control = findResultDescendant(row, (element) => element.dataset.field === field) as HTMLSelectElement | null;
       if (control && field === 'intent') syncCardIntentControl(control, key, effective.intent);
       else if (control) {
         const value = effective[field as keyof OutputDefaults] as string;
-        if (field === 'quality' && !Array.from(control.options ?? control.children).some((option) => option.value === value)) { const option = document.createElement('option'); option.value = value; option.textContent = cardQualityLabel(value); control.append(option); }
+        if (field === 'quality') ensureQualityOption(control, value);
         control.value = value;
       }
     }
-    const audio = findResultDescendant(row, (element) => element.dataset.field === 'audioFormat') as HTMLSelectElement | null;
-    const audioField = audio?.parentElement;
-    if (audioField) { audioField.classList.toggle('hidden', effective.mediaMode !== 'audio'); audio.disabled = effective.mediaMode !== 'audio'; }
+    const isYoutubeCard = provider === 'youtube';
+    const audio = isYoutubeCard && effective.mediaMode === 'audio';
+    const carousel = isPinterestCarousel(key, photo);
+    const profileControl = findResultDescendant(row, (element) => element.dataset.field === 'profile');
+    const qualityControl = findResultDescendant(row, (element) => element.dataset.field === 'quality');
+    const audioControl = findResultDescendant(row, (element) => element.dataset.field === 'audioFormat') as HTMLSelectElement | null;
+    const intentControl = findResultDescendant(row, (element) => element.dataset.field === 'intent') as HTMLSelectElement | null;
+    const binControl = findResultDescendant(row, (element) => element.dataset.field === 'targetBin') as HTMLSelectElement | null;
+    setOptionFieldHidden(profileControl?.parentElement ?? null, audio);
+    setOptionFieldHidden(qualityControl?.parentElement ?? null, audio);
+    setOptionFieldHidden(audioControl?.parentElement ?? null, !audio);
+    setOptionFieldHidden(intentControl?.parentElement ?? null, carousel);
+    setOptionFieldHidden(binControl?.parentElement ?? null, carousel);
+    const optionsToggle = findResultDescendant(row, (element) => element.dataset.cardAction === 'options');
+    optionsToggle?.setAttribute('aria-controls', resultOptionsId(key));
   }
   updateInlineCardStates();
 }
@@ -2085,7 +2365,7 @@ function renderPexelsSearchResults(): void {
     appendResultThumbnail(thumb, item.thumbnailUrl, item.title);
     if (item.kind === 'video' && item.duration !== null) { const badge = document.createElement('span'); badge.className = 'youtube-duration source-row-duration'; badge.textContent = formatDuration(item.duration); badge.setAttribute('aria-label', `Duration: ${duration}`); badge.dataset.field = 'duration'; thumb.append(badge); }
     { const freeTag = document.createElement('span'); freeTag.className = 'lic'; freeTag.textContent = 'Free'; freeTag.setAttribute('aria-hidden', 'true'); thumb.append(freeTag); }
-    const details = document.createElement('button'); (details as HTMLButtonElement).type = 'button'; details.className = 'youtube-details source-row-details'; const title = document.createElement('span'); title.className = 'youtube-result-title source-row-title'; title.dataset.field = 'title'; title.textContent = item.title; const meta = document.createElement('span'); meta.className = 'youtube-result-meta source-row-source source-row-meta'; meta.dataset.field = 'source-metadata'; meta.textContent = `${item.creator ?? label} · Free on ${label}`; details.append(title, meta); row.append(thumb, details);
+    const details = document.createElement('button'); (details as HTMLButtonElement).type = 'button'; details.className = 'youtube-details source-row-details'; const title = document.createElement('span'); title.className = 'youtube-result-title source-row-title'; title.dataset.field = 'title'; title.textContent = item.title; title.title = item.title; title.setAttribute('title', item.title); const meta = document.createElement('span'); meta.className = 'youtube-result-meta source-row-source source-row-meta'; meta.dataset.field = 'source-metadata'; const metaText = `${item.creator ?? label} · Free on ${label}`; meta.textContent = metaText; meta.title = metaText; meta.setAttribute('title', metaText); details.append(title, meta); row.append(thumb, details);
     const checkbox = appendResultSelection(row, key, item.title); appendResultOutput(row, key, item.kind === 'photo');
     const open = (event: Event) => openStockCard(key, event);
     wireSearchResultRow(row, checkbox);
@@ -2122,7 +2402,7 @@ function renderSearchResults(): void {
     const thumb = document.createElement('span'); thumb.className = 'youtube-thumb source-row-thumbnail result-card-thumbnail card-thumb'; thumb.dataset.field = 'thumbnail';
     appendResultThumbnail(thumb, item.thumbnailUrl, item.title);
     if (item.duration !== null) { const badge = document.createElement('span'); badge.className = 'youtube-duration source-row-duration'; badge.textContent = formatDuration(item.duration); badge.setAttribute('aria-label', `Duration: ${duration}`); badge.dataset.field = 'duration'; thumb.append(badge); }
-    const details = document.createElement('button'); (details as HTMLButtonElement).type = 'button'; details.className = 'youtube-details source-row-details'; const title = document.createElement('span'); title.className = 'youtube-result-title source-row-title'; title.dataset.field = 'title'; title.textContent = item.title; const meta = document.createElement('span'); meta.className = 'youtube-result-meta source-row-source source-row-meta'; meta.dataset.field = 'source-metadata'; meta.textContent = metadata; details.append(title, meta); row.append(thumb, details); const checkbox = appendResultSelection(row, key, item.title); appendResultOutput(row, key);
+    const details = document.createElement('button'); (details as HTMLButtonElement).type = 'button'; details.className = 'youtube-details source-row-details'; const title = document.createElement('span'); title.className = 'youtube-result-title source-row-title'; title.dataset.field = 'title'; title.textContent = item.title; title.title = item.title; title.setAttribute('title', item.title); const meta = document.createElement('span'); meta.className = 'youtube-result-meta source-row-source source-row-meta'; meta.dataset.field = 'source-metadata'; meta.textContent = metadata; meta.title = metadata; meta.setAttribute('title', metadata); details.append(title, meta); row.append(thumb, details); const checkbox = appendResultSelection(row, key, item.title); appendResultOutput(row, key);
     const open = (event: Event) => openYoutubeCard(key, event);
     wireSearchResultRow(row, checkbox);
     wireMetadataPrefetch(row, key);
@@ -2215,7 +2495,7 @@ function renderPinterestSearchResults(): void {
     const thumb = document.createElement('span'); thumb.className = 'youtube-thumb source-row-thumbnail result-card-thumbnail card-thumb'; thumb.dataset.field = 'thumbnail';
     appendResultThumbnail(thumb, item.thumbnailUrl, item.title);
     const badge = document.createElement('span'); badge.className = 'youtube-duration source-row-duration'; badge.textContent = kindLabel; badge.setAttribute('aria-label', `Type: ${kindLabel}`); badge.dataset.field = 'kind'; thumb.append(badge);
-    const details = document.createElement('button'); (details as HTMLButtonElement).type = 'button'; details.className = 'youtube-details source-row-details'; const title = document.createElement('span'); title.className = 'youtube-result-title source-row-title'; title.dataset.field = 'title'; title.textContent = item.title; const meta = document.createElement('span'); meta.className = 'youtube-result-meta source-row-source source-row-meta'; meta.dataset.field = 'source-metadata'; meta.textContent = item.creator ?? 'Creator unavailable'; details.append(title, meta); row.append(thumb, details); const checkbox = appendResultSelection(row, key, item.title); appendResultOutput(row, key, item.kind === 'image');
+    const details = document.createElement('button'); (details as HTMLButtonElement).type = 'button'; details.className = 'youtube-details source-row-details'; const title = document.createElement('span'); title.className = 'youtube-result-title source-row-title'; title.dataset.field = 'title'; title.textContent = item.title; title.title = item.title; title.setAttribute('title', item.title); const meta = document.createElement('span'); meta.className = 'youtube-result-meta source-row-source source-row-meta'; meta.dataset.field = 'source-metadata'; const metaText = item.creator ?? 'Creator unavailable'; meta.textContent = metaText; meta.title = metaText; meta.setAttribute('title', metaText); details.append(title, meta); row.append(thumb, details); const checkbox = appendResultSelection(row, key, item.title); appendResultOutput(row, key, item.kind === 'image');
     const open = (event: Event) => openPinterestCard(key, event);
     wireSearchResultRow(row, checkbox);
     appendResultCardControls(row, key, item.title, 'pinterest', () => open({ detail: 1 } as unknown as Event), () => { if (previewSession.isManualFor(key)) stopPreview(); }, false, 'Pinterest preview is unavailable.', item.kind === 'image');
@@ -3072,7 +3352,7 @@ async function enqueueResultCard(key: string, selection: ResultSelection | undef
   const stage = outputSession.stage(key, targetSelection, false);
   const queuedStage: StagedSelection = { ...stage, snapshot: cloneOutputDefaults(stage.snapshot), overrides: cloneOutputOverrides(stage.overrides) };
   pendingCardRetries.set(key, () => {
-    dismissSearchProblem(`card:${key}`);
+    clearCardErrorForRetry(key);
     void enqueueResultCard(key, targetSelection, mode);
   });
   await searchSession.runCardMetadata(key, queuedStage, (metadata) => {
@@ -3105,14 +3385,7 @@ async function enqueueSelected(): Promise<void> {
   const summary = `${added ? downloadsConfirmation(added) : 'No clips were added to Downloads.'}${retained}`;
   setSelectionStatus(summary, false);
   for (const entry of failures) {
-    const problemId = `card:${entry.stage.key}`;
-    addSearchProblem({
-      id: problemId,
-      name: entry.stage.title,
-      reason: entry.reason,
-      actionLabel: 'Try again',
-      runAction: () => { dismissSearchProblem(problemId); void enqueueResultCard(entry.stage.key, entry.selection, 'tail'); },
-    });
+    setCardProblem(entry.stage.key, entry.stage.title, entry.reason, () => { void enqueueResultCard(entry.stage.key, entry.selection, 'tail'); });
   }
   if (added) postPassingMessage(downloadsConfirmation(added), 'success', SHOW_DOWNLOADS_ACTION);
   else if (!failures.length) postPassingMessage(summary, 'info');
@@ -3660,7 +3933,8 @@ window.addEventListener('DOMContentLoaded', () => {
     dialog?.removeAttribute?.('open');
     focusAfterFirstUse();
   });
-  window.addEventListener('resize', () => { if (openHistoryMenu) closeHistoryActions(); });
+  window.addEventListener('resize', () => { if (openHistoryMenu) closeHistoryActions(); fitAllCardActionLabels(); });
+  document.fonts?.ready?.then?.(() => { fitAllCardActionLabels(); }).catch?.(() => undefined);
   wirePreviewControls();
   document.addEventListener?.('pointerdown', (event) => { if (openHistoryMenu && event.target instanceof Node && !openHistoryMenu.contains(event.target) && event.target !== historyMenuTrigger) closeHistoryActions(); });
   document.addEventListener?.('pointerdown', (event) => { const common = document.getElementById('common-output') as HTMLDetailsElement | null; if (common?.open && event.target instanceof Node && !common.contains(event.target)) common.open = false; });
@@ -3699,6 +3973,9 @@ window.addEventListener('DOMContentLoaded', () => {
     event.preventDefault(); rows[0].focus();
   });
   ($('youtube-search-results') as HTMLElement).addEventListener('keydown', (event) => {
+    const targetEl = event.target as HTMLElement | null;
+    const targetTag = targetEl?.tagName ?? '';
+    if (['SELECT', 'OPTION', 'TEXTAREA'].includes(targetTag) || (targetTag === 'INPUT' && (targetEl as HTMLInputElement).type !== 'checkbox') || targetEl?.isContentEditable === true) return;
     if (event.key === 'PageUp' || event.key === 'PageDown') { const button = $(event.key === 'PageUp' ? 'youtube-search-prev' : 'youtube-search-next') as HTMLButtonElement; if (!button.disabled) { event.preventDefault(); button.click(); } return; }
     // Enter on a focused frame opens its clip detail, same as its title.
     if (event.key === 'Enter' && (event.target as HTMLElement | null)?.parentElement === $('youtube-search-results')) {
@@ -3709,9 +3986,17 @@ window.addEventListener('DOMContentLoaded', () => {
     const forward = 'ArrowDown';
     const backward = 'ArrowUp';
     if (event.key !== forward && event.key !== backward) return;
-    const rows = Array.from($('youtube-search-results').children) as HTMLButtonElement[];
+    const list = $('youtube-search-results');
+    const rows = Array.from(list.children) as HTMLButtonElement[];
     if (!rows.length) return;
-    const current = rows.indexOf(document.activeElement as HTMLButtonElement);
+    const active = document.activeElement as HTMLElement | null;
+    let activeRow: HTMLElement | null = active && typeof active.closest === 'function' ? active.closest('.youtube-search-result') as HTMLElement | null : null;
+    if (!activeRow) {
+      let node: HTMLElement | null = active;
+      while (node && node.parentElement !== list) node = node.parentElement;
+      activeRow = node;
+    }
+    const current = activeRow ? rows.indexOf(activeRow as HTMLButtonElement) : -1;
     const next = event.key === forward
       ? (current === -1 ? 0 : Math.min(rows.length - 1, current + 1))
       : (current === -1 ? rows.length - 1 : Math.max(0, current - 1));

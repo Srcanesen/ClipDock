@@ -162,7 +162,7 @@ test('search races, metadata loading and truthful rows', async (t) => {
       const metaText = contentRows[1].children[1].children[1].textContent;
       const hasDurationBadge = thumb.children.some((child) => child.dataset?.field === 'duration' || String(child.className).includes('youtube-duration'));
       const findPlay = (node) => { for (const child of node.children ?? []) { if (child.dataset?.cardAction === 'play') return true; if (findPlay(child)) return true; } return false; };
-      const hasPlay = findPlay(thumb);
+      const hasPlay = findPlay(contentRows[1]);
       const hasFallback = thumb.textContent.includes('Thumbnail unavailable') || thumb.children.some((child) => String(child.className).includes('thumbnail-fallback-label') || String(child.textContent).includes('Thumbnail unavailable'));
       expect('null metadata omits duration badge, keeps card play, leaves meta empty and shows fallback label', [hasDurationBadge, hasPlay, metaText, hasFallback], [false, true, '', true]);
     }

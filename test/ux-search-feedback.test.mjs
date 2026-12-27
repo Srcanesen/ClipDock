@@ -289,7 +289,7 @@ test('M16/M38: enqueue confirmations carry clip counts and clear when the select
     const checkbox = find(freshRows[0], (element) => element.dataset?.field === 'selection');
     checkbox.checked = true;
     checkbox.listeners.change();
-    assert.equal(h.elements.get('selection-status').textContent, 'Select clips to download together.');
+    assert.equal(h.elements.get('selection-status').textContent, 'Using New clip defaults (Original · Best available · Add to Media Pool)');
     assert.equal(messageState(h).visible, false, 'old confirmation does not stay beside a new selection');
   }
   {
