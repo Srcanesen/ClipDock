@@ -1,6 +1,3 @@
-// User-facing messages shared by their writers and readers.
-// Pure module: safe to load in main, provider workers and the browser renderer bundle.
-
 export const DOWNLOADING_MESSAGE = 'Downloading…';
 export const DOWNLOAD_COMPLETE_MESSAGE = 'Download complete.';
 export const DOWNLOAD_FAILED_MESSAGE = 'Download failed.';
@@ -14,8 +11,6 @@ export const CONVERTING_FOR_RESOLVE_MESSAGE = 'Converting for Resolve…';
 export const SEARCH_MIN_CHARS_MESSAGE = 'Enter at least 2 characters.';
 export const SEARCH_MAX_CHARS_MESSAGE = 'Enter at most 100 characters.';
 
-// History warnings and delete results. The legacy replacement warning is accepted
-// only for a mixed-version host; delete results are never written to History.
 export const HISTORY_NOT_UPDATED_WARNING = 'History could not be updated.';
 export const HISTORY_DELETE_FILE_WARNING = 'File deleted, but History could not be updated.';
 export const HISTORY_FILE_DELETED_MESSAGE = 'File deleted.';
@@ -32,7 +27,6 @@ export function hasHistoryWriteFailure(warning: string | undefined): boolean {
 export function deleteResultMeansFileMissing(message: string | undefined): boolean {
   if (!message) return false;
   if (message === MISSING_FILE_MESSAGE || message === HISTORY_FILE_CHANGED_WARNING || message === HISTORY_FILE_CHANGED_WARNING_LEGACY || message === MISSING_FILE_LEGACY_MESSAGE) return true;
-  // Older host messages kept the file because it had gone missing or been replaced.
   return /no longer available|missing from disk|media changed or was replaced/i.test(message);
 }
 
@@ -50,7 +44,6 @@ export function isRevealActionMessage(message: string | undefined): boolean {
   return message.startsWith(REVEAL_NO_HISTORY_PREFIX) || message === REVEAL_FILE_SHOWN || message === REVEAL_SUBTITLE_SHOWN;
 }
 
-// Stock media (Pexels/Pixabay) messages shared by the client, main storage and renderer.
 export const STOCK_CONNECTED_SAVED_MESSAGE = 'Connected · saved securely';
 export const STOCK_CONNECTED_SESSION_MESSAGE = 'Connected for this session; secure saving unavailable';
 export const STOCK_EXISTING_CONNECTION_KEPT = 'Your existing connection was kept.';
@@ -108,7 +101,6 @@ export function classifyStockConnectFailure(label: string, raw: string): StockCo
   return 'unknown';
 }
 
-// Shared provider filesystem and safety failures.
 export const MANAGED_ROOT_FAILURE_MESSAGE = "ClipDock can't safely use its download folder. Choose the folder again.";
 export const SAFE_FS_ERROR_PREFIX = 'File safety check failed:';
 export const UNSPELLABLE_PATH_MESSAGE = 'The download folder path cannot combine an apostrophe with $ or %. Choose another download folder.';
@@ -125,7 +117,6 @@ export function isSharedResourceMessage(message: string): boolean {
     || message === DOWNLOAD_FOLDER_GONE_MESSAGE;
 }
 
-// yt-dlp boundary outcomes.
 export const YOUTUBE_SEARCH_FAILED_MESSAGE = "Couldn't search YouTube.";
 export const SEARCH_RESULTS_TOO_LARGE_MESSAGE = 'Search results were too large.';
 export const YOUTUBE_METADATA_FAILED_MESSAGE = "Couldn't load the video details.";
@@ -187,7 +178,6 @@ export function isKnownYoutubeDownloadMessage(message: string): boolean {
     || message.includes(TIMED_OUT_FRAGMENT);
 }
 
-// gallery-dl / Pinterest boundary outcomes.
 export const GALLERYDL_MISSING_PREFIX = 'gallery-dl 1.28.0';
 export const PINTEREST_ERROR = 'Could not load this Pinterest Pin.';
 export const PINTEREST_STORY_ERROR = 'Pinterest Story Pins are not supported.';

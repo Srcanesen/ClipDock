@@ -1,5 +1,3 @@
-// First screen (prototype B), per-source start screens, Resolve destination card
-// and inline stock key setup on Search (faults M17, M25, M26).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

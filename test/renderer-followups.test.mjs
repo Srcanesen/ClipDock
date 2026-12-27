@@ -3,8 +3,6 @@
 // renderer follow-ups that do not belong in the status-refresh contract file:
 //   - Audio mode hides the video output-profile control.
 //   - Returning to video mode restores the prior visible video profile.
-//   - History subtitle companions expose a Show subtitle in folder action ONLY while the
-//     companion is available, and the action dispatches to historyRevealSubtitle.
 import assert from 'node:assert/strict';
 import { createFakeDom } from './helpers/fake-dom.mjs';
 import { readFileSync } from 'node:fs';
@@ -363,8 +361,8 @@ test('a History record with an available subtitle companion gets a Show subtitle
   const more = row.children[1];
   more.click(); // open the More menu
   const labels = row.children[2].children.map((item) => item.textContent);
-  assert.ok(labels.includes('Show in folder')); // existing media reveal stays
-  assert.ok(labels.includes('Show subtitle in folder'));  // companion action present
+  assert.ok(labels.includes('Show in folder'));
+  assert.ok(labels.includes('Show subtitle in folder'));
   const item = row.children[2].children.find((entry) => entry.textContent === 'Show subtitle in folder');
   item.click();
   await h.flush();

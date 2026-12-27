@@ -247,7 +247,6 @@ export default {
         expectEqual(`${width}px finished card details height`, DETAILS_HEIGHT, finished.detailsHeight);
         expectEqual(`${width}px finished card button heights`, [BUTTON_HEIGHT], finished.buttonHeights);
         expectTrue(`${width}px finished card action row gaps are ${BUTTON_GAP}px (${JSON.stringify(finished.rowGaps)})`, finished.rowGaps.every((gap) => gap === BUTTON_GAP));
-        // At 560px the buttons fit two rows with overlay scrollbars; a space-taking scrollbar pushes them to three.
         const expectedRows = width === 960 || finished.scrollbarWidth > 0 ? 3 : 2;
         expectEqual(`${width}px finished card action rows (scrollbar ${finished.scrollbarWidth}px)`, expectedRows, finished.actionRows);
         const actionsHeight = finished.actionRows * BUTTON_HEIGHT + (finished.actionRows - 1) * BUTTON_GAP;

@@ -224,8 +224,6 @@ export class DownloadQueue {
       return { added: 0, duplicate: duplicate.queueId };
     }
     if (!again) {
-      // Retry replaces the failed row in place; the new jobId fences off every
-      // write from the attempt it replaces.
       Object.assign(item, { jobId: this.adapter.newId(), status: 'queued', percent: null, speedBytesPerSecond: null, etaSeconds: null, message: WAITING_MESSAGE, cardId: undefined, fileName: undefined, fileDeleted: undefined, fileMissing: undefined, finishedOrder: undefined, sentToResolve: undefined, subtitle: undefined, warning: undefined, deliveredQuality: undefined, transferError: undefined, actionError: undefined, stopping: false, deleting: false, handingOff: false });
       if (this.active === item.queueId) this.active = null;
       this.changed(); this.pump();
@@ -358,7 +356,7 @@ export class DownloadQueue {
     } catch (error) { if (current() && item.status !== 'cancelled') { item.status = 'failed'; item.message = (error as Error).message; this.markFinished(item); } }
     finally {
       if (current()) {
-        item.actionError = undefined; // a Stop failure ends with the download it tried to stop
+        item.actionError = undefined;
         if (this.active === item.queueId) this.active = null;
         this.changed({ item, settled: true });
       }

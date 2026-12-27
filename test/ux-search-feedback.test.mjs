@@ -1,6 +1,3 @@
-// Search feedback messages: one visible place for results and errors on the
-// Search page, clip load error state with retry, loading reason, validation
-// and subtitle-line preview feedback. Built renderer + fake DOM/API.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -527,7 +524,6 @@ test('M14: subtitle Preview scrolls the player into view, starts at the line, or
 });
 
 test('Separate A and B: two trims of same clip, two clip load failures, Try again stays after finished download, loading beside problem, 494-char details, stopped not a problem', async () => {
-  // 1) Same video queued with two trims: first fails, second finishes -> job 1 stays in B, job 2 reports in A.
   {
     const h = createHarness(); await h.fireReady();
     const rows = await search(h);
@@ -559,7 +555,6 @@ test('Separate A and B: two trims of same clip, two clip load failures, Try agai
     assert.equal(problemState(h).action, 'Show in Downloads');
   }
 
-  // 2) Two clips both fail to load -> "2 clips have a problem", Details lists both with Try again, Escape closes drawer.
   {
     const h = createHarness(); await h.fireReady();
     const rows = await search(h);
@@ -612,7 +607,6 @@ test('Separate A and B: two trims of same clip, two clip load failures, Try agai
     assert.equal(problemState(h).heading, 'B');
   }
 
-  // 3) Load failure followed by another finished download: "Try again" stays and works.
   {
     const h = createHarness(); await h.fireReady();
     const rows = await search(h);
@@ -640,7 +634,6 @@ test('Separate A and B: two trims of same clip, two clip load failures, Try agai
     assert.equal(h.elements.get('youtube-title').textContent, 'Clip ok');
   }
 
-  // 4) Loading text while a problem is shown: A shows working, B keeps the problem.
   {
     const h = createHarness(); await h.fireReady();
     const rows = await search(h);
@@ -657,7 +650,6 @@ test('Separate A and B: two trims of same clip, two clip load failures, Try agai
     assert.equal(problemState(h).reason, 'network down');
   }
 
-  // 5) 494-character reason readable in full via Details.
   {
     const h = createHarness(); await h.fireReady();
     const rows = await search(h);
@@ -675,7 +667,6 @@ test('Separate A and B: two trims of same clip, two clip load failures, Try agai
     assert.equal(opened.items[0].reason, longReason);
   }
 
-  // 6) Stopped download is not a problem.
   {
     const h = createHarness();
     let ytEvent;

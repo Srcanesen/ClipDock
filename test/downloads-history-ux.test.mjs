@@ -206,7 +206,7 @@ test('M27: queue Retry replaces the failed row and a refused retry shows its rea
   assert.equal(failedRow().dataset.state, 'downloading');
   assert.equal(h.downloads.length, 2);
   h.downloads[1].reject(new Error('network again')); await h.flush();
-  queue(h, 'aaaaaaaaaaa'); // a live duplicate exists while the first row is failed
+  queue(h, 'aaaaaaaaaaa');
   const refusedRow = failedRow();
   buttonNamed(refusedRow, 'Retry').click(); await h.flush();
   assert.equal(failedRow().dataset.state, 'failed');

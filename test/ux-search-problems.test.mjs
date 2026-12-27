@@ -1,6 +1,3 @@
-// Search problems: queue counts in the passing message, keyboard focus in the
-// problem list, and a clip-load failure shown once when the clip panel covers
-// the feed. Built renderer + fake DOM/API.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHarness } from './helpers/renderer-harness.mjs';

@@ -271,8 +271,6 @@ test('batch enqueue snapshots selection, disables mutation, clears accepted entr
 });
 
 test('redesign retains Search splitter keyboard/pointer behavior and truthful pin state', async () => {
-  // Lab layout: one seam between the contact sheet and the clip panel. Its value is
-  // the detail width; moving the seam left (ArrowLeft or a leftward drag) grows it.
   const h = createHarness(); await h.fireReady();
   const splitter = h.elements.get('workspace-splitter');
   assert.equal(splitter.getAttribute('aria-valuenow'), '352');
@@ -342,8 +340,6 @@ test('inline result cards keep per-card options/disclosure across rerenders and 
   const keyA = rowA.dataset.resultKey;
   assert.equal(rowA.dataset.cardPhoto, 'false');
 
-  // Always-visible card actions: one main action and Options live in a dedicated group
-  // that stays present even while the per-card options disclosure is closed.
   const actions = findDescendant(rowA, (el) => el.dataset?.field === 'card-actions');
   assert.ok(actions, 'card shows an always-rendered actions group');
   const enqueue = findDescendant(rowA, (el) => el.dataset?.cardAction === 'enqueue');
@@ -486,7 +482,6 @@ test('card enqueue keeps FIFO tail order and after-active priority inserts behin
   // Chip removed - verify pending count via queue model.
   assert.equal(h.test.queue().filter((item) => item.status === 'queued').length, 1);
 
-  // The single main button keeps its effective action label while a job is active.
   assert.equal(findDescendant(rows()[0], (el) => el.dataset?.cardAction === 'enqueue').textContent, '+ Add to Media Pool');
 
   // after-active insertion lands immediately behind the running job, ahead of the

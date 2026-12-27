@@ -6,7 +6,6 @@ import ts from 'typescript';
 
 const FORBIDDEN = /\b(?:queues?|queued|enqueued?|handoffs?|staged|marked|overrides?|bridges?|items?|frames?|sheets?|ranges?|profiles?|workspaces?|assets?|intents?|hosts?)\b/i;
 
-// Only data labels that are never shown as text: selected row labels for trims.
 const EXCEPTIONS = [
   {
     name: 'stored selection labels for a trimmed clip (never shown; rows show "Trim …")',

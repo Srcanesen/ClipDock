@@ -66,12 +66,10 @@ test('clip panel HTML follows Prototype A order, format labels, Whole clip and r
   assert.match(section, /<select id="youtube-intent" class="sr-only" tabindex="-1">/);
   assert.doesNotMatch(section, /id="inspector-repeat-intent"/);
 
-  // More options is closed by default
   const moreTag = section.match(/<details\s+id="more-options"[^>]*>/i)?.[0] ?? '';
   assert.ok(moreTag, 'missing <details id="more-options">');
   assert.equal(/\bopen\b/i.test(moreTag), false, 'More options must be closed by default');
 
-  // Output format names the real result and Whole clip label
   assert.match(section, /<b class="fname">Original:<\/b><span class="fcodec">Source \(trimmed clips become MP4\)<\/span>/);
   assert.match(section, /<b class="fname">Fast:<\/b><span class="fcodec">H\.264 MP4<\/span>/);
   assert.match(section, /<b class="fname">Edit-ready:<\/b><span class="fcodec">ProRes 422 LT MOV<\/span>/);
@@ -141,7 +139,6 @@ test('More options starts closed without chapters, opens automatically with chap
   assert.equal(more.open, false);
   assert.equal(summary.textContent, 'Subtitles off · Active bin');
 
-  // User opens More options and activates subtitles + ClipDock bin
   more.open = true;
   change(h, 'youtube-subtitles', true);
   change(h, 'youtube-subtitle-language', 'tr');
@@ -149,18 +146,15 @@ test('More options starts closed without chapters, opens automatically with chap
   assert.equal(summary.textContent, 'Subtitles: Turkish · ClipDock bin');
   assert.equal(more.open, true, 'stays open after toggling controls on same clip');
 
-  // Edit quality / trim on same clip -> keeps More options open
   change(h, 'range-in', '0:10');
   assert.equal(more.open, true);
 
-  // Load a different clip WITH chapters -> opens automatically
   change(h, 'youtube-search-input', 'https://www.youtube.com/watch?v=bbbbbbbbbbb', 'input');
   fire(h.elements.get('youtube-search-form'), 'submit');
   await h.flush();
   assert.equal(more.open, true, 'opens by itself when video has chapters');
   assert.equal(summary.textContent, 'Chapters (2) · Subtitles off · Active bin');
 
-  // User manually closes More options while chaptered clip is open -> stays closed across edits on same clip
   more.open = false;
   const ch0 = h.elements.get('chapter-list').children[0].children[0];
   ch0.checked = true;
@@ -256,7 +250,6 @@ test('Trimmed status shows prototype copy with real destination and re-clicking 
     'Trimmed 0:10–1:25 (1:15) — only this section will be added to ClipDock bin.',
   );
 
-  // Open More options, re-click same card, and assert it stays open
   h.elements.get('more-options').open = true;
   detailsBtn().click();
   await h.flush();
@@ -291,7 +284,6 @@ test('Open-clip completion shows Prototype A success actions without duplicate p
 
   change(h, 'youtube-intent', 'import');
 
-  // Case 1: Open clip finishes while still open -> #inspector-success shown, enqueue toast cleared and no duplicate passing toast
   h.elements.get('download-youtube-btn').click();
   await h.flush();
   resolveDownload();
@@ -304,7 +296,6 @@ test('Open-clip completion shows Prototype A success actions without duplicate p
   assert.match(h.elements.get('youtube-status').textContent, /^Saved Clip A\.mp4 into Active bin/);
   assert.equal(h.elements.get('search-message').classList.contains('hidden'), true, 'no duplicate passing toast for open clip');
 
-  // Case 2: Trigger download on Clip A, switch to Clip B before completion -> passing toast appears cleanly
   h.elements.get('inspector-add-again-btn').click();
   await h.flush();
   find(h.elements.get('youtube-search-results').children[1], (el) => el.classList?.contains?.('youtube-details')).click();
@@ -342,7 +333,6 @@ test('Preview failure shows preview-note visibly and effective-output-summary di
   assert.equal(note.classList.contains('sr-only'), false, 'preview-note must not remain sr-only when preview failed');
   assert.equal(note.classList.contains('hidden'), false, 'preview-note must be visible on preview failure');
 
-  // Override quality -> effective-output-summary visible with item override
   change(h, 'youtube-quality', '720p');
   await h.flush();
   const eff = h.elements.get('effective-output-summary');

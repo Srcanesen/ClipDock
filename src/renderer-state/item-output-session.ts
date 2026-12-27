@@ -119,7 +119,6 @@ export class ItemOutputSession {
   private stages = new Map<string, StagedSelection>();
   private cards = new Map<string, SavedOutput>();
   private identity: SelectedResult | null = null;
-  // Pasted links have their own drafts and continue to follow untouched defaults.
   private draft: OutputOverrides = {};
   private linkSource: string | null = null;
   private linkDrafts = new Map<string, OutputOverrides>();
@@ -433,7 +432,6 @@ export class ItemOutputSession {
     const overrides = cloneOutputOverrides(key ? saved?.overrides ?? {} : this.inspectorDraft);
     // Only validated, explicitly edited fields participate. Never diff presentation.
     for (const field of Object.keys(patch) as Array<keyof OutputDefaults>) {
-      // An action picked explicitly must survive changes to the connection default.
       if (field !== 'intent' && JSON.stringify(patch[field]) === JSON.stringify(base[field])) delete overrides[field];
       else Object.assign(overrides, { [field]: patch[field] });
     }

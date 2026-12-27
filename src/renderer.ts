@@ -312,7 +312,7 @@ const downloadQueue = new DownloadQueue({
         if (records.length && records.every((record) => record.available === false)) {
           return { deleted: false, message: 'This file is missing from disk. Remove from list, or download it again.' };
         }
-      } catch { /* keep the main-process message */ }
+      } catch {}
     }
     return result;
   },
@@ -825,7 +825,6 @@ function renderResolveDestinationCard(): void {
     state = 'no-timeline'; project = projectName; label = 'Connected · No timeline';
     helpText = hostStatus.refreshHint || 'Open or create a timeline in Resolve, then click Retry.';
   } else if (hostStatus && (phase === 'no-project' || (connected && !projectName))) {
-    // The top strip shows what to do for these two states; the card carries only state and target.
     state = 'no-project'; project = 'No project open'; label = 'Connected · No project';
   } else if (hostStatus) {
     state = 'bridge-error'; project = 'Resolve not connected'; label = 'Not connected';
@@ -1481,7 +1480,6 @@ function settleInspectorRequest(item: QueueItem, ok: boolean): boolean {
 function finishInspectorRequest(item?: QueueItem): boolean {
   const request = inspectorRequest;
   if (!request || inspectorSuccessState) return false;
-  // A waiting clip can be removed from Downloads before its job starts.
   for (const [id, done] of request.items) {
     if (done === null && !queue.some((entry) => entry.queueId === id)) request.items.set(id, false);
   }
@@ -1684,7 +1682,6 @@ function visibleSearchProblems(): SearchProblem[] {
   return searchProblems.filter((entry, index) => {
     if (problemCoveredByClipPanel(entry)) return false;
     const matchingId = matchingSearchProblemId(entry);
-    // The later failure owns the retry action.
     return !matchingId || !searchProblems.some((other, otherIndex) =>
       otherIndex > index && other.id === matchingId && other.reason === entry.reason);
   });
@@ -1792,7 +1789,6 @@ function updateProblemDetailsVisibility(): void {
   }
   let showDetails = visible.length > 1;
   if (!showDetails && visible.length === 1) {
-    // Measure at the width available without the Details control itself.
     detailsBtn.hidden = true;
     detailsBtn.classList?.add?.('hidden');
     const reason = visible[0].reason;
@@ -2258,7 +2254,6 @@ function wirePreviewControls(): void {
     const command = event.ctrlKey || event.metaKey;
     if (command && event.key.toLowerCase() === 'k') { event.preventDefault(); if (settingsOpen) closeSettings(false); if (currentSurface !== 'search') setSurface('search', false); ($('youtube-search-input') as HTMLInputElement).focus(); return; }
     if (command && event.key === ',') { event.preventDefault(); openSettings(); return; }
-    // The download control lives in the clip panel; act only while it is on screen.
     if (command && event.key === 'Enter') { if (currentSurface === 'search' && inspectorOpen) { event.preventDefault(); ($('download-youtube-btn') as HTMLButtonElement).click(); } return; }
     if (currentSurface === 'search' && event.key === ' ' && !event.ctrlKey && !event.metaKey) {
       const active = document.activeElement as HTMLElement | null; const tag = active?.tagName ?? '';
@@ -3291,8 +3286,6 @@ function renderMetadata(): void {
     wireQualityChipKeyboard(chip);
     chips.append(chip);
   }
-  // Per-clip quality stays on that clip; common quality is a fixed request that
-  // resolves deterministically against the loaded clip's actual heights.
   updateCommonQualityOptions(heights.map((height) => `${height}p`));
   applyDetailOutput();
   renderSelection(); renderRangeUi();
@@ -3497,8 +3490,6 @@ function queueStatusText(item: QueueItem): string {
   if (item.status === 'transferring') return item.message || (item.intent === 'import' ? 'Adding to Media Pool…' : 'Adding to timeline…');
   return item.message || WAITING_MESSAGE;
 }
-// Downloads rows already have a state badge beside this line, so it adds only
-// what the badge does not say. Screen readers use queueStatusText instead.
 function queueVisibleStatus(item: QueueItem): string {
   if (item.status === 'downloading') return queueProgressDetails(item).join(' · ');
   if (item.status === 'queued') return queue.some((entry) => entry.status === 'downloading' || entry.status === 'preparing') ? WAITING_FOR_CURRENT_DOWNLOAD_MESSAGE : '';
@@ -3799,9 +3790,6 @@ function enqueueStagedSelection(stage: StagedSelection, metadata: QueueMetadata,
   const snapshotSession = new ItemOutputSession();
   const requested = { ...stage.snapshot, ...stage.overrides };
   snapshotSession.select({ provider: stage.provider, kind: stage.pexelsKind });
-  // Pexels rendition IDs belong to this asset. Resolve the requested quality
-  // against this source's capabilities so card, bulk and inspector jobs queue
-  // and fingerprint the same effective quality.
   const quality = isStock(stage.provider) ? requested.quality : outputSession.resolveQuality(stage.provider, requested.quality, choices);
   snapshotSession.edit('defaults', { ...requested, quality });
   const output = snapshotSession.output(undefined, context);
@@ -3881,7 +3869,6 @@ function enqueue(again = false): void {
       if (previous && !again) clearInspectorRequest();
       let items = new Map<string, boolean | null>(addedIds.map((id) => [id, null]));
       if ('items' in metadata && metadata.items.length > addedIds.length) {
-        // Include matching clips already in Downloads so a retry still represents the whole Pin.
         const rows = queue.filter((entry) => entry.provider === 'pinterest' && entry.targetBin === output.targetBin && entry.intent === 'download');
         const pinItems = new Map<string, boolean | null>();
         for (const part of metadata.items) {
@@ -4423,7 +4410,7 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('first-use-ack')?.addEventListener('click', () => {
     writePreference('permitted-content-ack', 'true');
     const dialog = document.getElementById('first-use-dialog') as HTMLDialogElement | null;
-    try { dialog?.close?.(); } catch { /* fallback dialog has no close method */ }
+    try { dialog?.close?.(); } catch {}
     dialog?.removeAttribute?.('open');
     focusAfterFirstUse();
   });
@@ -4468,7 +4455,6 @@ window.addEventListener('DOMContentLoaded', () => {
     const targetTag = targetEl?.tagName ?? '';
     if (['SELECT', 'OPTION', 'TEXTAREA'].includes(targetTag) || (targetTag === 'INPUT' && (targetEl as HTMLInputElement).type !== 'checkbox') || targetEl?.isContentEditable === true) return;
     if (event.key === 'PageUp' || event.key === 'PageDown') { const button = $(event.key === 'PageUp' ? 'youtube-search-prev' : 'youtube-search-next') as HTMLButtonElement; if (!button.disabled) { event.preventDefault(); button.click(); } return; }
-    // Enter on a focused frame opens its clip panel, same as its title.
     if (event.key === 'Enter' && (event.target as HTMLElement | null)?.parentElement === $('youtube-search-results')) {
       const details = findResultDescendant(event.target as HTMLElement, (element) => element.classList?.contains?.('youtube-details') ?? false);
       if (details) { event.preventDefault(); (details as HTMLButtonElement).click(); }

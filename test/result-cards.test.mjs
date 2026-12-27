@@ -1,6 +1,3 @@
-// Result cards: visible main action and Options, picture opens clip, card-local
-// settings with Custom/Use New clip defaults, New clip defaults, selection bar values,
-// on-card Add failure with Try again, loading placeholders and keyboard order.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -261,8 +258,6 @@ test('New clip defaults shows current values in text, is shown only with results
   assert.match(css, /\.common-output-heading \{[^}]*position:\s*relative;[^}]*padding:\s*4px 26px 4px 10px/, 'defaults button reserves space on the right for its arrow');
   assert.match(css, /\.common-output-heading::after \{[^}]*position:\s*absolute;/, 'defaults arrow stays beside the text rather than wrapping to its own line');
 
-  // Persisted non-English language with subtitles off must stay omitted after restart,
-  // and non-YouTube sources omit settings they do not use (audio mode, subtitles, photo profile/quality).
   const restarted = createHarness({ preferencesInit: { 'clipdock.common-subtitles': 'false', 'clipdock.common-subtitle-language': 'tr', 'clipdock.output-intent': 'editing', 'clipdock.common-quality': '1080p', 'clipdock.common-media-mode': 'audio' } });
   await restarted.fireReady();
   assert.equal(restarted.elements.get('common-output-summary').textContent, 'MP3 audio · Add to Media Pool');
@@ -348,7 +343,6 @@ test('a failed Add shows its reason on the card with Try again; card error and p
   assert.equal(h.elements.get('search-problems-reason').textContent, 'Video is private or unavailable.');
   assert.equal(h.elements.get('search-problems-action').textContent, 'Try again');
 
-  // Retry from the card: both leave together on success and focus moves to the card's main action.
   fail = false;
   action(row, 'retry').focus();
   action(row, 'retry').click();
@@ -361,7 +355,6 @@ test('a failed Add shows its reason on the card with Try again; card error and p
   assert.equal(problems.hidden, true);
   assert.equal(h.test.queue().length, 1);
 
-  // If retry fails again, focus returns to Try again on the same card.
   fail = true;
   await search(h);
   const rowRetryFail = rows(h)[0];
@@ -372,7 +365,6 @@ test('a failed Add shows its reason on the card with Try again; card error and p
   await h.flush(); await h.flush();
   assert.equal(h.activeElement, action(rowRetryFail, 'retry'), 'failed Try again keeps focus on Try again');
 
-  // A new failure shows both again; dismissing the problem clears the card error too.
   fail = true;
   await search(h);
   const row2 = rows(h)[0];
@@ -385,7 +377,6 @@ test('a failed Add shows its reason on the card with Try again; card error and p
   assert.equal(field(row2, 'card-error').hidden, true);
   assert.equal(problems.hidden, true);
 
-  // Retry from the problem list clears the card error too.
   fail = true;
   await search(h);
   const row3 = rows(h)[0];
@@ -420,7 +411,6 @@ test('keyboard: rows stay arrow-focusable, Enter opens; Tab order inside a card 
   }
 
   const list = h.elements.get('youtube-search-results');
-  // Arrows move from any control in the current card to the neighbouring card row.
   const details = find(row, (el) => el.className?.includes('youtube-details'));
   details.focus();
   fire(list, 'keydown', { key: 'ArrowDown', target: details });
@@ -434,7 +424,6 @@ test('keyboard: rows stay arrow-focusable, Enter opens; Tab order inside a card 
   action(rows(h)[0], 'options').focus();
   fire(list, 'keydown', { key: 'ArrowDown', target: action(rows(h)[0], 'options') });
   assert.equal(h.activeElement, rows(h)[1], 'ArrowDown from Options moves to the next card');
-  // An open select keeps its own arrow keys.
   action(rows(h)[0], 'options').click();
   const select = field(rows(h)[0], 'profile');
   select.focus();

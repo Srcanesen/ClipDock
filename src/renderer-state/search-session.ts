@@ -260,8 +260,6 @@ export function stockLabel(source: StockProvider): string {
   return source === 'pixabay' ? 'Pixabay' : 'Pexels';
 }
 
-// Keep the host's real cause, never the typed key, another credential or a raw path/stack.
-// Shared classification keeps the writer and this reader on the same messages.
 function stockConnectFailureReason(source: StockProvider, key: string, error: unknown): string {
   const label = stockLabel(source);
   let raw = errorMessage(error).trim();

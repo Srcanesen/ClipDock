@@ -141,7 +141,6 @@ function createHarness() {
 test('Finding 3: effective summary hidden while overrides empty, shown when any override exists, reverts on clear', async () => {
   const h = createHarness();
   const summary = h.elements.get('effective-output-summary');
-  // Initially no selection => hidden with Using New clip defaults
   h.p3.renderEffectiveOutputSummary();
   assert.equal(summary.hidden, true, 'hidden when no selected detail');
   assert.equal(summary.getAttribute('aria-hidden'), 'true');

@@ -17,7 +17,6 @@ test('Queue empty state is immediate CSS sibling after queue list and disappears
   assert.match(html, /id="queue-empty-state"[^>]*role="status"/);
 });
 
-// History no longer duplicates completed Downloads rows in a This session panel.
 test('History has no This session completed panel and keeps the compact empty state rule', () => {
   assert.doesNotMatch(html, /completed-downloads-panel|id="completed-downloads"|completed-empty-state|This session/);
   assert.match(css, /\.library-empty-state[^{]*\{[^}]*min-height:\s*88px/);
