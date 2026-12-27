@@ -16,6 +16,7 @@ export const HISTORY_DELETE_FILE_WARNING = 'File deleted, but History could not 
 export const HISTORY_FILE_DELETED_MESSAGE = 'File deleted.';
 export const HISTORY_FILE_CHANGED_WARNING = 'The file changed or was replaced, so it was kept.';
 export const HISTORY_SUBTITLE_DELETE_WARNING = 'File deleted, but its subtitle file could not be deleted.';
+export const DOWNLOAD_FOLDER_UNREACHABLE_MESSAGE = "The download folder can't be reached. Reconnect the drive or put the folder back, then try again.";
 export const MISSING_FILE_MESSAGE = 'This file is missing from disk. Remove from list, or download it again.';
 
 export function hasHistoryWriteFailure(warning: string | undefined): boolean {

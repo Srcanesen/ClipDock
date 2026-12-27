@@ -835,3 +835,171 @@ test('the search box shows a plain loading message while a Pin or social clip lo
     assert.equal(messageState(h).text, `${loading} Search and cards wait until it finishes.`);
   }
 });
+
+for (const provider of ['pexels', 'pixabay']) {
+  test(`gk3: a Settings connection to ${provider} leaves the YouTube page alone`, async () => {
+    const h = createHarness();
+    let finish;
+    h.api[provider === 'pexels' ? 'setPexelsKey' : 'setPixabayKey'] = () => new Promise(resolve => { finish = resolve; });
+    await h.fireReady();
+    await search(h);
+    h.elements.get('settings-btn').click();
+    h.elements.get(`${provider}-api-key`).value = 'synthetic-fixture';
+    h.elements.get(`${provider}-connect-btn`).click();
+    await settle(h);
+    assert.equal(typeof finish, 'function');
+    h.elements.get('surface-nav-search').click();
+    finish({connected: true, persisted: true, message: 'Connected'});
+    await settle(h);
+    assert.deepEqual(h.searches.map(entry => [entry.query, entry.number]), [['shots', 1]]);
+  });
+}
+
+for (const failure of ['failed open', 'failed playback']) {
+  test(`gk3: retry after ${failure} restores the clip whose preview failed`, async () => {
+    const h = createHarness();
+    const nativeOpen = h.api.openYoutubePreview;
+    const calls = [];
+    h.api.openYoutubePreview = async (...args) => {
+      calls.push(args[0]);
+      const opened = await nativeOpen(...args);
+      return opened && (calls.length > 1 || failure === 'failed playback');
+    };
+    await h.fireReady();
+    const rows = await search(h);
+    cardAction(rows[0], 'play').click();
+    await settle(h);
+    if (failure === 'failed playback') h.previewState({state: 'failed', reason: 'load'});
+    assert.equal(problemState(h).action, 'Try again');
+    const rowB = h.elements.get('youtube-search-results').children[1];
+    find(rowB, node => node.classList.contains('youtube-details')).click();
+    await settle(h);
+    assert.equal(h.elements.get('youtube-title').textContent, 'B metadata');
+    h.elements.get('search-problems-action').click();
+    await settle(h);
+    assert.deepEqual(calls, ['aaaaaaaaaaa', 'aaaaaaaaaaa']);
+    assert.equal(h.elements.get('youtube-title').textContent, 'A metadata');
+  });
+}
+
+test('gk3: Details is hidden while remeasuring a reason that fits without the button', async () => {
+  const h = createHarness(); await h.fireReady();
+  const rows = await search(h);
+  const reason = h.elements.get('search-problems-reason');
+  const button = h.elements.get('search-problems-details-btn');
+  let overflow = true;
+  Object.defineProperties(reason, {
+    clientHeight: { value: 20 },
+    scrollHeight: { get: () => overflow || (!button.hidden && !button.classList.contains('hidden')) ? 40 : 20 },
+  });
+  h.api.loadYoutube = async () => { throw new Error('Clip could not load.'); };
+  cardAction(rows[0], 'enqueue').click();
+  await settle(h);
+  assert.equal(problemState(h).detailsVisible, true);
+  overflow = false;
+  for (const resize of h.windowListeners.resize) resize();
+  await settle(h);
+  assert.equal(problemState(h).detailsVisible, false);
+});
+
+test('gk3: New clip defaults uses right alignment and clamps only when clipped', async () => {
+  const h = createHarness(); await h.fireReady();
+  const panel = {style: {}};
+  const common = {open: true, querySelector: () => panel};
+  h.elements.set('common-output', common);
+  for (const [right, expected] of [[650, '-10px'], [250, '-194px']]) {
+    common.getBoundingClientRect = () => ({left: right === 250 ? 210 : 300, right});
+    for (const resize of h.windowListeners.resize) resize();
+    assert.equal(panel.style.left, expected);
+  }
+});
+
+
+for (const [origin, destination] of [
+  ['same page', 'B open'],
+  ['other page', 'B open'],
+  ['other page', 'panel closed'],
+  ['other source', 'panel closed'],
+  ['pasted link', 'B open'],
+  ['pasted link', 'panel closed'],
+]) {
+  test(`gk4: retry from ${origin} with ${destination} opens A and plays at its stored time`, async () => {
+    const h = createHarness(); await h.fireReady();
+    const [a, b] = h.page.results;
+    const box = h.elements.get('youtube-search-input');
+    const form = h.elements.get('youtube-search-form');
+    const paste = async item => {
+      box.value = item.url;
+      form.listeners.submit({ preventDefault() {} });
+      await settle(h);
+    };
+    const openResult = async index => {
+      const row = h.elements.get('youtube-search-results').children[index];
+      find(row, node => node.classList.contains('youtube-details')).click();
+      await settle(h);
+    };
+    const play = h.api.openYoutubePreview;
+    let fail = true;
+    h.api.openYoutubePreview = async (...args) => (await play(...args)) && !fail;
+    if (origin === 'pasted link') await paste(a);
+    else {
+      box.value = 'shots';
+      form.listeners.submit({ preventDefault() {} });
+      await settle(h);
+      h.searches.at(-1).entry.resolve({ ...h.page, hasNext: true, pageCount: 2 });
+      await settle(h);
+      await openResult(0);
+    }
+    await h.test.startYoutubePreview(a.id, 12);
+    assert.equal(problemState(h).action, 'Try again');
+    h.elements.get('back-to-results').click();
+    await settle(h);
+    if (origin === 'other page') {
+      h.elements.get('youtube-search-next').click();
+      await settle(h);
+      assert.equal(h.searches.at(-1).number, 2);
+      h.searches.at(-1).entry.resolve({ ...h.page, page: 2, results: [b] });
+      await settle(h);
+    }
+    if (origin === 'other source') h.elements.get('provider-pinterest').click();
+    if (destination === 'B open') {
+      if (origin === 'pasted link') await paste(b);
+      else await openResult(origin === 'other page' ? 0 : 1);
+      assert.equal(h.elements.get('youtube-title').textContent, 'B metadata');
+      h.elements.get('youtube-quality').value = '1080p';
+      h.elements.get('youtube-quality').listeners.change();
+    }
+    fail = false;
+    h.elements.get('search-problems-action').click();
+    await settle(h);
+    assert.equal(h.elements.get('youtube-title').textContent, 'A metadata');
+    assert.deepEqual(h.previewCalls.open.map(({ id, start }) => [id, start]), [[a.id, 12], [a.id, 12]]);
+    assert.equal(problemState(h).visible, false);
+    if (destination === 'B open') {
+      if (origin === 'pasted link') await paste(b);
+      else await openResult(origin === 'other page' ? 0 : 1);
+      assert.equal(h.elements.get('youtube-quality').value, '1080p');
+    }
+  });
+}
+
+
+test('gk4: preview retry that cannot load the clip shows one load problem', async () => {
+  const h = createHarness(); await h.fireReady();
+  const rows = await search(h);
+  h.api.openYoutubePreview = async () => false;
+  cardAction(rows[0], 'play').click();
+  await settle(h);
+  h.elements.get('back-to-results').click();
+  const rowB = h.elements.get('youtube-search-results').children[1];
+  find(rowB, node => node.classList.contains('youtube-details')).click();
+  await settle(h);
+  h.api.loadYoutube = async () => { throw new Error('This clip could not be loaded.'); };
+  h.elements.get('search-problems-action').click();
+  await settle(h);
+  assert.equal(h.elements.get('inspector-error-reason').textContent, 'This clip could not be loaded.');
+  h.elements.get('back-to-results').click();
+  await settle(h);
+  assert.equal(problemState(h).count, 1);
+  assert.equal(problemState(h).reason, 'This clip could not be loaded.');
+});

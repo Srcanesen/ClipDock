@@ -20,7 +20,7 @@ export { PLUGIN_ID, DOWNLOAD_INTENTS, MEDIA_PROFILES, DIST_REQUIRED_FILES, REQUI
 export type HistoryPreparationProgress = { id: string; percent: number | null };
 export type HistoryPreparationResult = { cancelled: true } | { cancelled: false; profile: Exclude<MediaProfile, 'original'>; originalKept?: true };
 /** History deletion also invalidates any session cards bound to the removed record. */
-export type DeleteFileReason = 'missing' | 'replaced';
+export type DeleteFileReason = 'missing' | 'replaced' | 'folder-unavailable';
 export type HistoryDeleteResult = { deleted: boolean; removed: boolean; reason?: DeleteFileReason; historyWriteFailed?: true; warning?: string; removedCardIds?: string[] };
 
 /** Result of selecting a local file. The absolute path NEVER crosses IPC: only a cardId. */

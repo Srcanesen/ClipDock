@@ -14,6 +14,7 @@ import { mainFixture } from './helpers/files-main.mjs';
 import { createHarness } from './helpers/renderer-harness.mjs';
 
 const require = createRequire(import.meta.url);
+const { HistorySession } = require('../dist/renderer-state/history-session.js');
 const { SearchSession } = require('../dist/renderer-state/search-session.js');
 
 const defaults = { profile: 'original', quality: 'best', mediaMode: 'video', audioFormat: 'mp3', intent: 'download', targetBin: 'active', subtitles: false, subtitleLanguage: 'en', selection: null };
@@ -69,6 +70,21 @@ test('1a: a replaced file is kept and stays available in Downloads', async (t) =
   assert.equal(historyLookups, 1, 'confirmation reads History once; delete reporting needs no second read');
   assert.equal(fs.readFileSync(media, 'utf8'), 'user replacement');
 
+  const folder = root.verify();
+  fs.renameSync(folder, `${folder}.offline`);
+  try {
+    assert.equal(history.delete(recorded.record.id, [], false, true).reason, 'folder-unavailable');
+    historyLookups = 0;
+    await h.test.deleteQueueFile(item);
+    await h.flush();
+    assert.equal(hostResult.reason, 'folder-unavailable');
+    assert.equal(item.message, "The download folder can't be reached. Reconnect the drive or put the folder back, then try again.");
+    assert.notEqual(item.fileMissing, true);
+  } finally {
+    fs.renameSync(`${folder}.offline`, folder);
+  }
+  assert.equal(fs.readFileSync(media, 'utf8'), 'user replacement');
+
   fs.unlinkSync(media);
   historyLookups = 0;
   await h.test.deleteQueueFile(item);
@@ -77,6 +93,55 @@ test('1a: a replaced file is kept and stays available in Downloads', async (t) =
   assert.equal(item.fileMissing, true);
   assert.equal(item.message, 'This file is missing from disk. Remove from list, or download it again.');
   assert.equal(historyLookups, 1);
+});
+
+test('gk4: a cleaned-up subfolder is missing under its recorded, reachable root', async t => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'clipdock-cleaned-folder-')));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const root = ManagedRoot.prepare(path.join(base, 'original'));
+  const history = new DownloadHistory(path.join(base, 'history.json'), root);
+  t.after(() => history.dispose());
+  const ledger = new DownloadLedger(history, () => false);
+  const dir = fs.mkdtempSync(path.join(root.providerPath('youtube'), 'job-'));
+  const filePath = path.join(dir, 'clip.mp4');
+  fs.writeFileSync(filePath, 'media');
+  const source = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
+  const record = ledger.record({ provider: 'youtube', source, filePath, title: 'Clip', profile: 'original', quality: 'best', mediaMode: 'video', selection: null, automation: { provider: 'youtube', source, selection: null, chapters: [] } }).record;
+  const card = ledger.register({ path: filePath, historyId: record.id }, root);
+  history.setManagedRoot(ManagedRoot.prepare(path.join(base, 'new')));
+  fs.rmSync(dir, { recursive: true });
+  assert.equal(ledger.deleteCard(card).reason, 'missing');
+  assert.equal(history.delete(record.id, [], false, true).reason, 'missing');
+});
+
+test('gk4: offline History removes entries and reports unchecked files, including from a previous root', async t => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'clipdock-offline-history-')));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const folder = path.join(base, 'original');
+  const root = ManagedRoot.prepare(folder);
+  const history = new DownloadHistory(path.join(base, 'history.json'), root);
+  t.after(() => history.dispose());
+  const ledger = new DownloadLedger(history, () => false);
+  const source = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
+  const ids = ['one', 'two', 'three'].map(title => {
+    const filePath = path.join(root.providerPath('youtube'), `${title}.mp4`);
+    fs.writeFileSync(filePath, title);
+    return ledger.record({ provider: 'youtube', source, filePath, title, profile: 'original', quality: 'best', mediaMode: 'video', selection: null, automation: { provider: 'youtube', source, selection: null, chapters: [] } }).record.id;
+  });
+  history.setManagedRoot(ManagedRoot.prepare(path.join(base, 'new')));
+  fs.renameSync(folder, `${folder}.offline`);
+  const session = new HistorySession({ list: async () => ledger.listHistory(), deleteRecord: async id => ledger.deleteHistory(id) });
+  await session.refresh(false);
+  const single = await session.deleteSingle(ids[0]);
+  assert.equal(single.result.reason, 'folder-unavailable');
+  assert.equal(single.result.removed, true);
+  assert.equal(single.message, 'Removed from History. The file could not be checked. If it still exists, it stays where it is.');
+  session.selectAllVisible(true);
+  session.planBulkDelete();
+  const bulk = await session.executeBulkDelete();
+  assert.equal(bulk.message, '2 removed from History. 2 files could not be checked. Any files that still exist stay where they are.');
+  assert.deepEqual(ledger.listHistory(), []);
+  for (const title of ['one', 'two', 'three']) assert.equal(fs.readFileSync(path.join(`${folder}.offline`, 'youtube', `${title}.mp4`), 'utf8'), title);
 });
 
 test('1b: the real main-process key-save failure keeps its reason in the real SearchSession reader', async (t) => {

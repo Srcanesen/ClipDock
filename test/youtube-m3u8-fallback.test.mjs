@@ -35,7 +35,7 @@ const metadata = {id: videoId, title: 'Clip', channel: 'Creator', duration: 10, 
 const S_LINE = (formatId = '396') => `S|${formatId}|100|150|10\n`;
 const materialize = (template, ext) => template.replace(/%%/g, '%').replace(/%\(title\)\.(?:120|150)B/g, 'Clip').replace(/%\(id\)s/g, videoId).replace(/%\(ext\)s/g, ext);
 
-function harness(t, {runs = [], probeDuration = '2', workerOptions = {}} = {}) {
+function harness(t, {runs = [], probeDuration = '2', sourceMetadata = metadata, workerOptions = {}} = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'clipdock-m3u8-'));
   t.after(() => rmSync(root, {recursive: true, force: true}));
   const sessionDir = path.join(root, 'youtube');
@@ -50,7 +50,7 @@ function harness(t, {runs = [], probeDuration = '2', workerOptions = {}} = {}) {
     }
     if (args.includes('--dump-single-json')) {
       calls.push({args, child});
-      queueMicrotask(() => { child.stdout.emit('data', Buffer.from(JSON.stringify(metadata))); child.emit('close', 0); });
+      queueMicrotask(() => { child.stdout.emit('data', Buffer.from(JSON.stringify(sourceMetadata))); child.emit('close', 0); });
       return child;
     }
     const call = {args, child, dir: path.dirname(args[args.indexOf('-o') + 1])};
@@ -186,7 +186,7 @@ for (const [name, start, end, duration, accepts] of [
   ['inside the rounding allowance', 180, 212, '30.934', true],
   ['outside the rounding allowance', 180, 212, '30.933', false],
   ['half the requested duration', 180, 212, '16', false],
-  ['half a short end trim', 211, 212, '0.5', false],
+  ['gk3: the measured half-second at the end', 211, 212, '0.5', true],
   ['longer than the existing tolerance at the end', 180, 212, '32.1', false],
   ['shorter than the existing tolerance before the end', 180, 211, '30.9', false],
 ]) {
@@ -202,6 +202,19 @@ for (const [name, start, end, duration, accepts] of [
       await assert.rejects(run.result, { message: 'The trimmed clip does not match the In and Out times.' });
       assert.deepEqual(run.history, []);
     }
+  });
+}
+
+for (const [probeDuration, accepts] of [['0.5', true], ['0.4', false]]) {
+  test(`gk3: precise source length validates a ${probeDuration}-second end trim`, async t => {
+    const sourceMetadata = { ...metadata, duration: 212 };
+    const { worker } = harness(t, { runs: [succeed({ duration: 211.5 })], probeDuration, sourceMetadata });
+    assert.equal((await worker.metadata(url)).duration, 212);
+    const selection = { start: 211, end: 212, label: 'Cut' };
+    const run = panel(worker, { jobId: 'precise-trim', metadataValue: sourceMetadata, options: { ...baseOptions, selection } });
+    t.after(run.shutdown);
+    if (accepts) assert.equal((await run.result).cardId, 'card-1');
+    else await assert.rejects(run.result, { message: 'The trimmed clip does not match the In and Out times.' });
   });
 }
 

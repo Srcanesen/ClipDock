@@ -171,6 +171,9 @@ test('fault 5: failed preview Try again restarts the same preview; impossible pr
     return new Promise((resolve) => { resolvers.push(resolve); });
   };
   await h.fireReady();
+  await searchYoutube(h);
+  find(h.elements.get('youtube-search-results').children[0], node => node.classList.contains('youtube-details')).click();
+  await settle(h);
   const started = h.test.startYoutubePreview('aaaaaaaaaaa', 12, 'youtube:aaaaaaaaaaa');
   await h.flush();
   assert.deepEqual(openings, [{ id: 'aaaaaaaaaaa', startAt: 12 }]);

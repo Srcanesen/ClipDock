@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { canonicalMediaPath } from './path-boundary';
 import { ManagedRoot } from './managed-root';
 import { AnchoredDir, captureFile, matchesStored, removeOwned, storedIdentity, verifyFile, type OwnedFile, type StoredIdentity } from './safe-fs';
-import { DownloadHistory, deletePathIsMissing, historySourceUrl, recordHistory, type HistoryInput, type HistoryRecord } from './history';
+import { DownloadHistory, unavailableDeleteReason, historySourceUrl, recordHistory, type HistoryInput, type HistoryRecord } from './history';
 import type { HistoryThumbnailOptions } from './history-thumbnails';
 import { PendingArtifacts } from './pending-artifacts';
 import { ProviderJobCancelledError, ProviderJobRejectedError } from './provider-job';
 import type { createMediaPrep } from './media-prep';
 import type { TimelineAutomation } from './transfer';
 import type { HistoryDeleteResult, MediaProfile, QueueDeleteResult } from './shared';
-import { HISTORY_DELETE_FILE_WARNING, HISTORY_FILE_CHANGED_WARNING, HISTORY_FILE_DELETED_MESSAGE, MISSING_FILE_MESSAGE } from './messages';
+import { DOWNLOAD_FOLDER_UNREACHABLE_MESSAGE, HISTORY_DELETE_FILE_WARNING, HISTORY_FILE_CHANGED_WARNING, HISTORY_FILE_DELETED_MESSAGE, MISSING_FILE_MESSAGE } from './messages';
 
 export type Card = Readonly<{ path: string; profile?: string; automation?: TimelineAutomation; historyId?: string; trustedRoot?: ManagedRoot; passive?: boolean; subtitlePath?: string; ownerPath?: string; ownedMedia?: OwnedFile; ownedSubtitle?: OwnedFile }>;
 
@@ -259,8 +259,13 @@ export class DownloadLedger {
     const card = this.resolve(cardId);
     if (typeof cardId !== 'string' || !card) {
       const registered = typeof cardId === 'string' ? this.cards.get(cardId) : undefined;
-      if (registered && deletePathIsMissing(registered.path)) return { deleted: false, reason: 'missing', message: MISSING_FILE_MESSAGE };
-      if (registered) return { deleted: false, message: HISTORY_FILE_CHANGED_WARNING };
+      if (registered) {
+        const recordedRoot = registered.historyId ? this.history.recordedRootPath(registered.historyId, registered.path) : undefined;
+        const reason = unavailableDeleteReason(registered.path, recordedRoot ?? registered.trustedRoot);
+        if (reason === 'missing') return { deleted: false, reason, message: MISSING_FILE_MESSAGE };
+        if (reason === 'folder-unavailable') return { deleted: false, reason, message: DOWNLOAD_FOLDER_UNREACHABLE_MESSAGE };
+        return { deleted: false, message: HISTORY_FILE_CHANGED_WARNING };
+      }
       return { deleted: false, message: "File wasn't deleted because its History entry is missing. It is still in Downloads." };
     }
     try {
@@ -271,6 +276,7 @@ export class DownloadLedger {
         : this.history.deleteUnrecorded(card.path, card.trustedRoot, protectedPaths, { media: card.ownedMedia ?? null, subtitle: card.ownedSubtitle ?? null }, (this.mediaPathsInUse?.() ?? this.mediaInUse()), card.subtitlePath);
       if (!result.deleted) {
         if (result.reason === 'missing') return { deleted: false, reason: 'missing', message: MISSING_FILE_MESSAGE };
+        if (result.reason === 'folder-unavailable') return { deleted: false, reason: result.reason, message: DOWNLOAD_FOLDER_UNREACHABLE_MESSAGE };
         return {
           deleted: false,
           ...(result.reason ? { reason: result.reason } : {}),

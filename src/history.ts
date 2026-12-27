@@ -12,7 +12,7 @@ import { HistoryThumbnails, type HistoryThumbnailOptions } from './history-thumb
 import type { DeleteFileReason, HistoryDeleteResult } from './shared';
 import type { MediaProfile } from './media-prep';
 import { admitDownloadRoot } from './settings';
-import { HISTORY_FILE_CHANGED_WARNING, HISTORY_NOT_UPDATED_WARNING, HISTORY_SUBTITLE_DELETE_WARNING } from './messages';
+import { DOWNLOAD_FOLDER_UNREACHABLE_MESSAGE, HISTORY_FILE_CHANGED_WARNING, HISTORY_NOT_UPDATED_WARNING, HISTORY_SUBTITLE_DELETE_WARNING } from './messages';
 
 export type HistoryProvider = 'youtube' | 'pexels' | 'pixabay' | 'social' | 'pinterest';
 export type HistorySelection = { start: number; end: number; label: string } | null;
@@ -34,11 +34,17 @@ const SUBTITLE_EXTENSIONS = new Set(['.srt']);
 const inside = (root: ManagedRoot, target: string): boolean => { try { return root.contains(target); } catch { return false; } };
 const regular = (file: string): string | null => regularFile(file);
 
-// Only a confirmed absence should disable actions in Downloads. A symlink
-// or an unverifiable path can still name an entry that was kept.
-export function deletePathIsMissing(path: string): boolean {
-  try { lstatSync(path); return false; }
-  catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT'; }
+// Reporting only. These checks never establish ownership or permit deletion.
+export function unavailableDeleteReason(path: string, root?: string | ManagedRoot): 'missing' | 'folder-unavailable' | undefined {
+  try {
+    if (typeof root === 'string' && !lstatSync(root).isDirectory()) return 'folder-unavailable';
+    if (root instanceof ManagedRoot) root.verify();
+  } catch { return 'folder-unavailable'; }
+  try { lstatSync(path); }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing';
+  }
 }
 const supportedSubtitlePath = (file: string): boolean => SUBTITLE_EXTENSIONS.has(extname(file).toLowerCase());
 /** Validate a companion subtitle exactly like media: regular file, no symlink, supported extension. Missing/invalid input fails closed to null. */
@@ -248,6 +254,12 @@ export class DownloadHistory {
     if (r.managed && this.recordRoot(r)?.resolve(file) !== file) return null;
     return safe;
   }
+  recordedRootPath(id: string, path: string): string | undefined {
+    const record = this.records.find(record => record.id === id);
+    if (record && (record.filePath === path || record.subtitlePath === path)) {
+      return record.trustedRoot ?? this.externalProvenance.get(id);
+    }
+  }
   private root(): ManagedRoot | null { try { const root = this.managedRoot(); root?.verify(); return root; } catch { return null; } }
   private moveToFront(record: StoredRecord): void { const index = this.records.indexOf(record); if (index > 0) this.records.unshift(...this.records.splice(index, 1)); }
   /** Live companion metadata: paths stay main-only; missing/symlink files surface as unavailable, never as a path. */
@@ -403,10 +415,11 @@ export class DownloadHistory {
       const { media, subtitle } = files;
       const protectedSet = new Set([...protectedPaths].flatMap((p) => { const resolved = regular(p); return resolved ? [resolved] : []; }));
       if (!trustedRoot || !trustedRoot.resolve(filePath) || !safe || !inside(trustedRoot, safe) || protectedSet.has(safe) || this.records.some((r) => regular(r.filePath) === safe)) {
-        return { deleted: false, removed: false, ...(!safe && deletePathIsMissing(filePath) ? { reason: 'missing' } : {}) };
+        const reason = !safe ? unavailableDeleteReason(filePath, trustedRoot) : undefined;
+        return { deleted: false, removed: false, ...(reason ? { reason } : {}) };
       }
       const outcome = media && media.path === safe ? removeOwned(media) : 'replaced';
-      if (outcome === 'missing') return { deleted: false, removed: false, reason: 'missing' };
+      if (outcome === 'missing') return { deleted: false, removed: false, reason: unavailableDeleteReason(filePath, trustedRoot) ?? 'missing' };
       if (outcome === 'replaced') return { deleted: false, removed: false, reason: 'replaced', warning: HISTORY_FILE_CHANGED_WARNING };
       let warning: string | undefined;
       const companion = subtitlePath ? regularSubtitle(subtitlePath) : null;
@@ -433,7 +446,7 @@ export class DownloadHistory {
       const owned = this.identities.get(r.id)?.media;
       const outcome = owned && owned.path === safe ? removeOwned(owned) : 'replaced';
       if (outcome === 'removed') deleted = true;
-      else reason = outcome;
+      else reason = outcome === 'missing' ? unavailableDeleteReason(r.filePath, r.trustedRoot ?? this.externalProvenance.get(r.id)) ?? outcome : outcome;
     }
     if (deleted && r.subtitlePath) {
       const companion = regular(r.subtitlePath);
@@ -441,9 +454,9 @@ export class DownloadHistory {
       const companionInside = companion && (trustedRoot && inside(trustedRoot, companion));
       if (companion && companionInside && !protectedSet.has(companion) && this.records.filter((x) => x.subtitlePath === r.subtitlePath).length === 1) { try { const owned = this.identities.get(r.id)?.subtitle; if (!owned || owned.path !== companion || removeOwned(owned) !== 'removed') throw new Error('Subtitle replaced.'); } catch { warning = HISTORY_SUBTITLE_DELETE_WARNING; } }
     }
-    if (!safe && deletePathIsMissing(r.filePath)) reason = 'missing';
-    else if (r.managed && !safe && this.identities.get(r.id)?.media) reason = 'replaced';
+    if (!safe) reason = unavailableDeleteReason(r.filePath, r.trustedRoot ?? this.externalProvenance.get(r.id)) ?? (r.managed && this.identities.get(r.id)?.media ? 'replaced' : undefined);
     if (reason === 'replaced') warning = HISTORY_FILE_CHANGED_WARNING;
+    if (reason === 'folder-unavailable') warning = DOWNLOAD_FOLDER_UNREACHABLE_MESSAGE;
     const report = { ...(reason ? { reason } : {}), ...(warning ? { warning } : {}) };
     if (preserveOnFailure && !deleted) return { deleted: false, removed: false, ...report };
     this.records.splice(index, 1);

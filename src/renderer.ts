@@ -379,7 +379,7 @@ const queueProgressViews = new Map<string, {row: HTMLElement; status: HTMLElemen
 const dirtyQueueProgress = new Set<string>();
 let previewBoundsTimer: number | null = null;
 const previewSession = new PreviewSession<HTMLElement>();
-let activeYoutubePreview: { id: string; startAt?: number; resultKey: string | null } | null = null;
+let activeYoutubePreview: { id: string; startAt?: number; clip: ClipLoadRequest } | null = null;
 const statusSession = new StatusRefreshSession();
 let statusRefreshTimer: number | null = null;
 let hostStatus: StatusSnapshot | null = null;
@@ -1278,7 +1278,7 @@ function positionCommonOutputPanel(): void {
   if (!panel) return;
   const anchor = common.getBoundingClientRect();
   const width = Math.min(360, window.innerWidth - 32);
-  const left = Math.max(16, Math.min(anchor.left, window.innerWidth - width - 16));
+  const left = Math.max(16, Math.min(anchor.right - width, window.innerWidth - width - 16));
   panel.style.left = `${left - anchor.left}px`;
   panel.style.right = 'auto';
 }
@@ -2184,11 +2184,23 @@ function reportPreviewFailure(message: string, clipId = outputSession.selected?.
     ...(retry ? { actionLabel: 'Try again' as const, runAction: retry } : {}),
   });
 }
+async function retryYoutubePreview(id: string, startAt: number | undefined, clip: ClipLoadRequest): Promise<void> {
+  const view = searchSession.view;
+  if (view.provider === 'youtube' && view.searchBusy) return;
+  dismissSearchProblem(`preview:${id}`);
+  if (view.provider !== 'youtube' || view.youtube?.id !== id || view.linkEdited || view.metadataBusy) {
+    await retryClipLoadRequest(clip);
+    const restored = searchSession.view;
+    if (restored.provider !== 'youtube' || restored.youtube?.id !== id || restored.linkEdited || restored.metadataBusy
+      || (outputSession.selected?.key ?? null) !== (clip.key ?? null)) return;
+  }
+  await startYoutubePreview(id, startAt, clip.key ?? null);
+}
 async function startYoutubePreview(id: string, startAt?: number, resultKey: string | null = outputSession.selected?.key ?? null): Promise<void> {
-  const retryPreview = (): void => {
-    dismissSearchProblem(`preview:${id}`);
-    void startYoutubePreview(id, startAt, resultKey);
-  };
+  const clip = lastClipRequest?.provider === 'youtube' && lastClipRequest.url && youtubeIdFromUrl(lastClipRequest.url) === id
+    ? lastClipRequest
+    : { ...buildClipLoadRequest('youtube', `https://www.youtube.com/watch?v=${id}`), resultId: id, key: resultKey };
+  const retryPreview = (): void => { void retryYoutubePreview(id, startAt, clip); };
   if (searchSession.view.searchBusy) { reportPreviewFailure('Preview is unavailable while a search is running.', id, retryPreview); return; }
   if (!VIDEO_ID.test(id)) { reportPreviewFailure('Preview is unavailable for this clip. Use Open on YouTube instead.', id); return; }
   if (previewSession.source !== null) stopPreview();
@@ -2206,7 +2218,7 @@ async function startYoutubePreview(id: string, startAt?: number, resultKey: stri
     return;
   }
   const request = previewSession.beginYoutube(target, resultKey);
-  activeYoutubePreview = { id, startAt, resultKey };
+  activeYoutubePreview = { id, startAt, clip };
   updatePreviewButton();
   try {
     const opened = await window.clipdockAPI.openYoutubePreview(id, startAt, bounds);
@@ -2228,8 +2240,7 @@ function handleYoutubePreviewState(state: YoutubePreviewState): void {
   const preview = activeYoutubePreview;
   if (state.state === 'failed') {
     const retryPreview = preview ? () => {
-      dismissSearchProblem(`preview:${preview.id}`);
-      void startYoutubePreview(preview.id, preview.startAt, preview.resultKey);
+      void retryYoutubePreview(preview.id, preview.startAt, preview.clip);
     } : undefined;
     reportPreviewFailure('YouTube preview could not play here. Use Open on YouTube.', preview?.id ?? outputSession.selected?.resultId ?? 'preview', retryPreview);
   }
@@ -3354,21 +3365,22 @@ function setInspectorError(message: string | null): void {
   if (empty) empty.classList.toggle('hidden', inspectorLoading || message !== null);
   if (changed) renderSearchProblems();
 }
-function retryClipLoadRequest(request: ClipLoadRequest | null = lastClipRequest): void {
+function retryClipLoadRequest(request: ClipLoadRequest | null = lastClipRequest): Promise<void> | undefined {
   if (!request) return;
   setProvider(request.provider);
   if (request.provider === 'pexels' && request.pexelsKind) setPexelsKind(request.pexelsKind);
   outputSession.select(request.key && request.resultId ? { key: request.key, resultId: request.resultId, thumbnailDataUrl: request.thumbnailDataUrl ?? null } : null);
   if (request.provider === 'youtube') {
     const url = request.url ?? searchSession.view.youtubeUrl;
-    if (request.key) void searchSession.loadYoutube(url, request.thumbnailDataUrl ?? null);
-    else void loadYoutube(url);
+    if (!request.key) return loadYoutube(url);
+    searchSession.setLinkInput('youtube', url);
+    return searchSession.loadYoutube(url, request.thumbnailDataUrl ?? null);
   }
-  else if (request.provider === 'social') void loadSocial(request.url ?? searchSession.view.socialUrl);
-  else if (request.provider === 'pinterest') void loadPinterest(request.url ?? searchSession.view.pinterestUrl, request.thumbnailDataUrl ?? null);
+  else if (request.provider === 'social') return loadSocial(request.url ?? searchSession.view.socialUrl);
+  else if (request.provider === 'pinterest') return loadPinterest(request.url ?? searchSession.view.pinterestUrl, request.thumbnailDataUrl ?? null);
   else {
     const id = Number(request.resultId ?? outputSession.selected?.resultId);
-    if (Number.isFinite(id)) void loadPexels(id);
+    if (Number.isFinite(id)) return loadPexels(id);
   }
 }
 function retryLastClipLoad(): void {
@@ -3978,7 +3990,7 @@ async function connectPexels(source: StockProvider = 'pexels', inline = false): 
   const searchInput = document.getElementById('youtube-search-input') as HTMLInputElement | null;
   const onSearchPage = currentSurface === 'search' && !searchSurface?.hidden;
   if (!onSearchPage || !searchInput) return;
-  if (searchInput.value.trim().length > 0) submitSourceSearch();
+  if (searchSession.view.provider === source && searchInput.value.trim().length > 0) submitSourceSearch();
   searchInput.focus?.();
 }
 async function disconnectPexels(source: StockProvider = 'pexels'): Promise<void> {

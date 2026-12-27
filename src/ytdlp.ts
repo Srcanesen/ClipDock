@@ -838,14 +838,20 @@ export class YtdlpWorker {
         const [numerator, denominator] = (video?.avg_frame_rate ?? '').split('/').map(Number);
         const fps = numerator / denominator;
         const tolerance = Number.isFinite(fps) && fps > 0 ? Math.max(0.02, 2 / fps) : 0.05;
-        const expected = selection.end - selection.start;
-        const shortfall = expected - mediaDuration;
         const sourceDuration = downloadDuration ?? knownDuration;
-        // Whole-second YouTube metadata can overstate the source by up to one second.
-        // Relax only the lower bound at that endpoint, and reject half-length output.
-        const roundedEnd = 'videoId' in valid && Number.isInteger(sourceDuration) && selection.end === sourceDuration;
-        const roundedEndMatch = roundedEnd && shortfall > 0 && shortfall <= 1 + tolerance && mediaDuration > expected / 2;
-        if ((!roundedEndMatch && Math.abs(shortfall) > tolerance) || (video?.start_time !== undefined && Math.abs(Number(video.start_time)) > tolerance)) throw new Error(TRIMMED_CLIP_MISMATCH_MESSAGE);
+        const roundedEnd = 'videoId' in valid && (
+          (Number.isInteger(sourceDuration) && selection.end === sourceDuration)
+          || (Number.isInteger(knownDuration) && selection.end === knownDuration)
+        );
+        const preciseEnd = roundedEnd && sourceDuration != null && !Number.isInteger(sourceDuration)
+          && sourceDuration >= selection.end - 1 && sourceDuration < selection.end ? sourceDuration : null;
+        const expected = (preciseEnd ?? selection.end) - selection.start;
+        const shortfall = expected - mediaDuration;
+        // Whole-second metadata can overstate the source by up to one second.
+        // A precise duration, when available, keeps the normal frame tolerance.
+        const roundedEndMatch = roundedEnd && preciseEnd === null && Number.isInteger(sourceDuration)
+          && shortfall > 0 && shortfall <= 1 + tolerance;
+        if (expected <= 0 || (!roundedEndMatch && Math.abs(shortfall) > tolerance) || (video?.start_time !== undefined && Math.abs(Number(video.start_time)) > tolerance)) throw new Error(TRIMMED_CLIP_MISMATCH_MESSAGE);
       }
       let subtitlePath: string | undefined;
       const subtitlePreserved: string[] = [];

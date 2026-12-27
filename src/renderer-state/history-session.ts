@@ -1,3 +1,4 @@
+import type { DeleteFileReason } from '../shared';
 import { createGenerationGuard } from './search-session';
 import { profileLabel } from './item-output-session';
 import type { MediaCard, MediaProfile, Provider, YoutubeChapter, YoutubeSelection } from './queue-model';
@@ -42,7 +43,7 @@ export interface HistoryRecord {
 export interface HistoryDeleteResult {
   deleted: boolean;
   removed: boolean;
-  reason?: 'missing' | 'replaced';
+  reason?: DeleteFileReason;
   historyWriteFailed?: true;
   warning?: string;
   removedCardIds?: string[];
@@ -464,6 +465,9 @@ export class HistorySession {
   async deleteSingle(id: string): Promise<{ result: HistoryDeleteResult; message: string; ok: boolean }> {
     const listedMissing = this.record(id)?.available === false;
     const result = await this.#deleteRecord(id);
+    if (result.removed && !result.deleted && result.reason === 'folder-unavailable') {
+      return { result, message: 'Removed from History. The file could not be checked. If it still exists, it stays where it is.', ok: false };
+    }
     const wasMissing = listedMissing || result.reason === 'missing';
     const outcome = result.deleted
       ? result.removed ? 'Removed from History and deleted the file.' : 'Deleted the file; kept its History entry.'
@@ -527,6 +531,7 @@ export class HistorySession {
     let removed = 0;
     let failed = 0;
     let warnings = 0;
+    let unchecked = 0;
     let firstReason = '';
     let firstWarning = '';
     for (const id of ids) {
@@ -537,6 +542,10 @@ export class HistorySession {
         else {
           failed += 1;
           firstReason ||= result.warning || "The file couldn't be deleted safely.";
+        }
+        if (result.removed && !result.deleted && result.reason === 'folder-unavailable') {
+          unchecked += 1;
+          continue;
         }
         const warning = [
           result.historyWriteFailed ? HISTORY_NOT_UPDATED_WARNING : '',
@@ -558,6 +567,10 @@ export class HistorySession {
     ].filter(Boolean).join(', ');
     if (warnings) message += ` (${warnings} with a warning: ${firstWarning.replace(/\.$/, '')})`;
     if (!/[.!?]$/.test(message)) message += '.';
+    if (unchecked) {
+      message += ` ${unchecked} file${unchecked === 1 ? '' : 's'} could not be checked. Any files that still exist stay where they are.`;
+      warnings += unchecked;
+    }
     const ok = failed === 0 && warnings === 0;
     this.#emit({ kind: 'action-message', message, ok });
     await this.refresh(false);
