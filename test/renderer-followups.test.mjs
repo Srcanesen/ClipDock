@@ -1128,7 +1128,6 @@ test('regression 2: opening a stock card clears an edited YouTube URL in session
   h.elements.get('provider-youtube').click();
   assert.equal(ytUrl.value, '');
   assert.equal(h.elements.get('download-youtube-btn').disabled, false);
-  assert.equal(h.elements.get('download-only-btn').disabled, false);
 });
 
 test('regression 3: late startup stock status preserves in-flight Connecting state and disabled controls', async () => {

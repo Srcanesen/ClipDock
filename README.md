@@ -17,7 +17,7 @@ ClipDock runs as a Workflow Integration panel inside DaVinci Resolve Studio.
 - Find media through YouTube, Pinterest, Pexels and Pixabay search, or paste a supported link.
 - Download a whole YouTube video or pick an In/Out range before downloading.
 - Choose video quality, or download YouTube audio only and optional SRT subtitles
-  when available. Keep the original video or prepare a Fast or Edit-ready version.
+  when available. Keep the original video (trimmed clips become MP4) or prepare a Fast (H.264 MP4) or Edit-ready (ProRes 422 LT MOV) version.
 - Send files to the Media Pool, the playhead or the timeline end. The main button
   adds to the Media Pool while a project is open (with or without a timeline), and
   saves the file only when no project is open or Resolve is not connected. Choose
@@ -148,8 +148,9 @@ and is not included in this repository.
    supported YouTube, Pinterest and social links; Pinterest and Social also keep their own link
    boxes. On the first screen, the destination card shows the open Resolve project, timeline and
    current default target.
-4. For YouTube, set an In/Out range if needed. Choose quality and a video profile
-   where available; YouTube also offers audio-only downloads and subtitles.
+4. For YouTube, set an In/Out range or toggle **Audio only** if needed. Choose quality and
+   output format (**Original** — source, or MP4 when trimmed; **Fast** H.264 MP4; or **Edit-ready** ProRes 422 LT MOV)
+   where available; open **More options** for chapters, subtitles and the target bin.
 5. Click **Add to Media Pool** to import into the active bin, or choose **At playhead**,
    **Timeline end** or **Download only** in the action menu. With no project open or
    Resolve not connected, the button defaults to **Download only**.

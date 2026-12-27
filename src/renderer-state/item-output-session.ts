@@ -38,8 +38,10 @@ export type { OutputDefaults, ResultSelection, StagedSelection } from './output-
 export interface RangeView {
   sourceId: string;
   duration: number | null;
+  trimmable: boolean;
   plan: SourceSelection;
   selection: YoutubeSelection;
+  sections: readonly NonNullable<YoutubeSelection>[];
   inText: string;
   outText: string;
   outPlaceholder: string;
@@ -162,12 +164,12 @@ export class ItemOutputSession {
     const duration = this.activeSource?.duration ?? null;
     const chapters = this.provider === 'youtube' && this.activeSource ? this.activeSource.chapters : EMPTY_CHAPTERS;
     const value = this.output();
-    const trimmable = this.provider === 'youtube' && !!this.activeSource;
+    const trimmable = this.provider === 'youtube' && !!this.activeSource && duration !== null && Number.isFinite(duration) && duration > 0;
     const foreignPlan = this.provider === 'youtube' && !!this.activeSource && !!value.selectionPlan && value.selectionPlan.source !== sourceId;
-    const plan: SourceSelection = this.provider === 'youtube' && this.activeSource && value.selectionPlan && !foreignPlan
+    const plan: SourceSelection = trimmable && value.selectionPlan && !foreignPlan
       ? value.selectionPlan
       : transitionSourceSelection(null, { type: 'full', source: sourceId });
-    const result = this.provider === 'youtube' && this.activeSource ? resolveSourceSelection(plan, sourceId, duration) : null;
+    const result = trimmable ? resolveSourceSelection(plan, sourceId, duration) : null;
     const ranges = result?.status === 'valid' ? result.selections.filter((range): range is NonNullable<YoutubeSelection> => !!range) : [];
     const envelope = ranges.length ? selectionEnvelope(ranges, '') : null;
     const invalid = result?.status === 'invalid';
@@ -207,8 +209,10 @@ export class ItemOutputSession {
     return {
       sourceId,
       duration,
+      trimmable,
       plan,
       selection,
+      sections: ranges,
       inText,
       outText,
       outPlaceholder: plan.mode === 'chapters' ? '' : duration !== null ? formatTimecode(duration) : '0:00',
@@ -278,7 +282,7 @@ export class ItemOutputSession {
   }
 
   setManualRange(startText: string, endText: string, commit = true): void {
-    if (this.provider !== 'youtube' || !this.activeSource) return;
+    if (this.provider !== 'youtube' || !this.activeSource?.duration || this.activeSource.duration <= 0) return;
     const sourceId = this.activeSource.id;
     const plan = transitionSourceSelection(
       { source: sourceId, mode: 'full', start: '', end: '', indices: [], ranges: [] },
@@ -322,7 +326,7 @@ export class ItemOutputSession {
   }
 
   toggleChapter(index: number, selected: boolean): void {
-    if (!this.activeSource) return;
+    if (!this.activeSource?.duration || this.activeSource.duration <= 0) return;
     const indices = new Set(this.range.selectedChapters);
     if (selected) indices.add(index);
     else indices.delete(index);
@@ -337,7 +341,7 @@ export class ItemOutputSession {
   }
 
   toggleCue(index: number, selected: boolean): void {
-    if (!this.activeSource) return;
+    if (!this.activeSource?.duration || this.activeSource.duration <= 0) return;
     const indices = new Set(this.range.selectedCues);
     if (selected) indices.add(index);
     else indices.delete(index);

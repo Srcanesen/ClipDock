@@ -90,6 +90,11 @@ export async function setIntent(ctx, intent) {
 
 export async function setTargetBin(ctx, bin) {
   const { driver } = ctx;
+  const moreOpen = await driver.eval(`document.querySelector('#more-options')?.open === true`);
+  if (!moreOpen) {
+    await clickAfterScroll(ctx, '#more-options > summary');
+    await driver.waitFor(`document.querySelector('#more-options')?.open === true`, { equals: true, timeoutMs: 5000, label: 'More options open' });
+  }
   const selector = `#bin-controls button[data-bin="${bin}"]`;
   await clickAfterScroll(ctx, selector);
   await driver.waitFor(`document.querySelector('#youtube-target-bin')?.value`, { equals: bin, timeoutMs: 5000, label: `target bin ${bin}` });

@@ -36,12 +36,12 @@ for (const intent of ['import', 'playhead', 'end']) {
   });
 }
 
-test('visible Download only overrides the previously chosen Resolve handoff', async () => {
+test('choosing Download only in the menu overrides the previously chosen Resolve action and no second Download only button exists', async () => {
   const h = await boot(); choose(h, 'playhead');
-  const downloadOnly = h.elements.get('download-only-btn');
-  assert.equal(downloadOnly.classList.contains('hidden'), false);
-  assert.equal(downloadOnly.disabled, false);
-  downloadOnly.click(); await h.flush();
+  assert.equal(h.elements.get('download-only-btn'), undefined);
+  choose(h, 'download');
+  assert.equal(h.elements.get('download-youtube-btn').textContent, 'Download only');
+  h.elements.get('download-youtube-btn').click(); await h.flush();
   assert.equal(h.downloads.length, 1);
   assert.equal(h.test.queue()[0].intent, 'download');
   h.downloads[0].resolve({ cardId: 'downloaded-card', fileName: 'clip.mp4' }); await h.flush();

@@ -547,6 +547,7 @@ test('Separate A and B: two trims of same clip, two clip load failures, Try agai
     assert.equal(problemState(h).visible, true);
     assert.equal(problemState(h).reason, 'Trim 1 failed');
     assert.equal(h.downloads.length, 2);
+    h.elements.get('back-to-results').click();
     h.downloads[1].resolve({ cardId: 'c2', fileName: 'second-trim.mp4' });
     await settle(h, 6);
     assert.equal(messageState(h).tone, 'success');

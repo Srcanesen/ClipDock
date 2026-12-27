@@ -105,6 +105,9 @@ searchSession.subscribe((event) => {
   if (event.kind === 'search-transition') {
     clearMetadataPrefetchTimers();
     if (inspectorOpen) setInspectorOpen(false);
+    syncMoreOptionsForClip(null, false);
+    clearInspectorRequest();
+    setInspectorPrompt('Select a video to inspect.');
     outputSession.select(null);
     outputSession.setSource(null);
     renderedSubtitleCues = null;
@@ -152,6 +155,7 @@ searchSession.subscribe((event) => {
     if (isStock(event.previous)) clearStockKeyFields(event.previous);
     writePreference('source', event.next);
   } else if (event.kind === 'provider-changed') {
+    clearInspectorRequest();
     clearTransientSearchMessages();
     setInspectorError(null);
     if (!event.kindChanged) {
@@ -188,8 +192,13 @@ searchSession.subscribe((event) => {
     setPexelsSetupOpen(event.open, event.source);
     if (event.focus === 'summary' && currentSurface === 'settings') ($(`${event.source}-setup-summary`) as HTMLElement).focus();
   } else if (event.kind === 'metadata-start') {
-    if (!inspectorOpen) openInspectorForSelection(false);
     const req = buildClipLoadRequest(event.provider, event.url);
+    const sameClipReload = inspectorOpen && lastClipRequest?.id === req.id;
+    if (!inspectorOpen) openInspectorForSelection(false);
+    if (!sameClipReload) {
+      syncMoreOptionsForClip(null, false);
+    }
+    clearInspectorRequest();
     lastClipRequest = req;
     if (event.provider === 'youtube') {
       setText('youtube-search-status', 'Loading YouTube clip…');
@@ -207,7 +216,7 @@ searchSession.subscribe((event) => {
     } else {
       stopPreview(); previewSession.invalidate(); renderPexelsMetadata();
     }
-    setInspectorError(null); setInspectorLoading(true); updateControls(); showYoutubeStatus(event.statusText, null, null, null, false);
+    setInspectorError(null); setInspectorLoading(true); updateControls(); setInspectorPrompt(event.statusText);
     const loading = event.provider === 'youtube' ? 'Loading the clip…' : event.statusText;
     setLoadingMessage(`${loading} Search and cards wait until it finishes.`);
   } else if (event.kind === 'metadata-loaded') {
@@ -216,15 +225,15 @@ searchSession.subscribe((event) => {
     setLoadingMessage(null);
     if (lastClipRequest) resolveSearchProblem(lastClipRequest.id);
     if (event.provider === 'youtube') {
-      outputSession.setSource(view.youtube); setInspectorLoading(false); renderMetadata(); showYoutubeStatus(event.statusText);
+      outputSession.setSource(view.youtube); setInspectorLoading(false); renderMetadata(); setInspectorPrompt(event.statusText, true); renderRangeUi();
     } else if (event.provider === 'social') {
-      renderSocialPlatform(view.socialPlatform); setInspectorLoading(false); renderSocialMetadata(); showYoutubeStatus(event.statusText);
+      renderSocialPlatform(view.socialPlatform); setInspectorLoading(false); renderSocialMetadata(); setInspectorPrompt(event.statusText, true);
     } else if (event.provider === 'pinterest') {
       const input = document.getElementById('pinterest-url') as HTMLInputElement | null;
       if (input && view.pinterest) input.value = view.pinterest.source;
-      setInspectorLoading(false); renderPinterestMetadata(); showYoutubeStatus(event.statusText);
+      setInspectorLoading(false); renderPinterestMetadata(); setInspectorPrompt(event.statusText, true);
     } else {
-      setInspectorLoading(false); renderPexelsMetadata(); showYoutubeStatus(event.statusText);
+      setInspectorLoading(false); renderPexelsMetadata(); setInspectorPrompt(event.statusText, true);
     }
   } else if (event.kind === 'metadata-failed') {
     if (event.provider === 'youtube') {
@@ -236,7 +245,7 @@ searchSession.subscribe((event) => {
     } else {
       stopPreview(); setInspectorLoading(false); renderPexelsMetadata();
     }
-    showYoutubeStatus('', null, null, null, false);
+    setInspectorPrompt('');
     setLoadingMessage(null);
     setInspectorError(event.message);
     postClipLoadProblem(event.message, lastClipRequest);
@@ -255,7 +264,6 @@ searchSession.subscribe((event) => {
       restoreCardRetryFocus(focusKey);
     }
   } else if (event.kind === 'status-message') {
-    showYoutubeStatus(event.text, null, null, null, false);
     const key = event.clipKeys?.[0];
     if (event.tone === 'error') {
       const retryCard = key ? pendingCardRetries.get(key) : undefined;
@@ -274,6 +282,10 @@ searchSession.subscribe((event) => {
       if (key) {
         pendingCardRetries.delete(key);
         resolveSearchProblem(`card:${key}`);
+      }
+      if (event.tone === 'success' && inspectorNotice?.kind === 'action') {
+        inspectorNotice = null;
+        renderInspectorFooter();
       }
       postPassingMessage(event.text, event.tone === 'success' ? 'success' : 'info', event.action === 'show-downloads' ? SHOW_DOWNLOADS_ACTION : undefined);
     }
@@ -331,18 +343,19 @@ const downloadQueue = new DownloadQueue({
 const queue = downloadQueue.items;
 downloadQueue.subscribe(({ item, progress, settled, action }) => {
   scheduleQueueRender(!progress, item);
-  const metadataBusy = searchSession.view.metadataBusy;
   if (item && settled) {
-    if (!metadataBusy) showYoutubeStatus(queueStatusText(item), null, null, null, false);
-    reportQueueSettlement(item);
+    if (inspectorNotice && (!inspectorOpen || queueItemMatchesInspector(item))) inspectorNotice = null;
+    const ok = item.status === 'completed' && !item.transferError && !item.actionError;
+    const matchesRequest = settleInspectorRequest(item, ok);
+    reportQueueSettlement(item, matchesRequest);
+  } else if (!item && inspectorRequest && [...inspectorRequest.items.values()].includes(null)) {
+    finishInspectorRequest();
   }
   if (action && item) {
     $('youtube-queue-status').textContent = item.message;
-    if (!metadataBusy) showYoutubeStatus(item.message, null, null, null, false);
     reportQueueAction(item);
-  } else if (item && !progress && !settled && !metadataBusy && (!downloadQueue.activeId || downloadQueue.activeId === item.queueId)) {
-    showYoutubeStatus(item.message, item.percent, item.speedBytesPerSecond, item.etaSeconds);
   }
+  if (!progress) renderInspectorFooter();
   // One workspace scan per run of downloads: only once nothing is downloading or queued.
   if (settled && !downloadQueue.activeId && !queue.some((entry) => entry.status === 'queued') && document.getElementById('workspace-status')) void refreshWorkspace();
 });
@@ -379,10 +392,11 @@ let workspaceResultTimer: number | null = null;
 type PassingTone = 'info' | 'success' | 'working';
 const MESSAGE_ICONS: Record<PassingTone, string> = { info: '#i-alert', success: '#i-check', working: '#i-retry' };
 interface SearchMessageAction { label: string; run: () => void }
-interface PassingMessage { text: string; tone: PassingTone; action?: SearchMessageAction; fileName?: string }
+interface PassingMessage { text: string; tone: PassingTone; action?: SearchMessageAction; fileName?: string; queueIds?: string[] }
 interface SearchProblem { id: string; name: string; reason: string; actionLabel: 'Try again' | 'Show in Downloads'; runAction: () => void }
 interface ClipLoadRequest { id: string; name: string; provider: Provider; url?: string; resultId?: string | null; key?: string | null; thumbnailDataUrl?: string | null }
 let passingMessage: PassingMessage | null = null;
+let loadingMessage: PassingMessage | null = null;
 let searchProblems: SearchProblem[] = [];
 let problemsDrawerOpen = false;
 let searchMessageAction: (() => void) | null = null;
@@ -617,7 +631,7 @@ function setSurface(next: Surface, focus = true): void {
   if (focus) focusSurface(next);
   if (next === 'settings') { void refreshDownloadFolder(); }
   if (next === 'library') { void refreshHistory(); }
-  if (next === 'search') refreshSearchNoticeLayout();
+  if (next === 'search') { refreshSearchNoticeLayout(); renderInspectorFooter(); }
   renderQueueCounts();
 }
 function openSurfaceFromNav(next: Surface): void {
@@ -1106,7 +1120,10 @@ function renderEffectiveOutputSummary(): void {
   const photo = isStock(view.provider) && view.stock?.kind === 'photo';
   const effective = cardOutput(key, photo);
   const line = cardOutputSummary(multiPin ? { ...effective, intent: 'download' } : effective, photo);
-  if (!multiPin && !keys && line === cardOutputSummary(outputSession.defaults, photo)) {
+  const defaultsForCompare = outputSession.defaults.quality === 'best' && !keys && !multiPin && effective.mediaMode === outputSession.defaults.mediaMode
+    ? { ...outputSession.defaults, quality: effective.quality }
+    : outputSession.defaults;
+  if (!multiPin && !keys && line === cardOutputSummary(defaultsForCompare, photo)) {
     summary.textContent = 'Using common defaults'; summary.classList.add('hidden'); (summary as HTMLElement).hidden = true; summary.setAttribute('aria-hidden', 'true'); return;
   }
   const parts: string[] = [];
@@ -1234,7 +1251,8 @@ function applyDetailOutput(): void {
   if (searchSession.view.provider === 'youtube' && searchSession.view.youtube) {
     renderSelection(); renderSubtitleCues();
   }
-  renderProfile(); renderMediaMode(); renderPlacementWarning(); renderQuality(); renderBinChoice(); renderRangeUi();
+  renderProfile(); renderAudioFormat(); renderMediaMode(); renderPlacementWarning(); renderQuality(); renderBinChoice(); renderRangeUi();
+  renderMoreOptionsSummary();
   renderEffectiveOutputSummary();
 }
 function applyCommonDefaultsFromControls(patch: RawItemOutput): void {
@@ -1309,7 +1327,6 @@ function onLinkInput(target: Exclude<Provider, StockProvider> = searchSession.vi
     searchSession.setLinkInput(target, field?.value ?? '');
   }
   clearResultSelection(); updateControls();
-  if (searchSession.view.linkEdited) showYoutubeStatus('Press Load to use this link.');
 }
 function updateControls(): void {
   const view = searchSession.view;
@@ -1331,7 +1348,6 @@ function updateControls(): void {
   ($('youtube-quality') as HTMLSelectElement).disabled = !selected || metadataBusy || audio;
   const disabled = !selected || metadataBusy || view.linkEdited;
   ($('download-youtube-btn') as HTMLButtonElement).disabled = disabled;
-  const downloadOnly = document.getElementById('download-only-btn') as HTMLButtonElement | null; if (downloadOnly) downloadOnly.disabled = disabled;
 
   $('quality-chips').setAttribute('aria-busy', String(metadataBusy)); $('profile-controls').setAttribute('aria-busy', String(metadataBusy));
   setSearchBusy(view.searchBusy); renderMediaMode(); updatePreviewButton(); renderCommonOutputSummary(); renderSelectionToolbar();
@@ -1343,12 +1359,172 @@ function updateControls(): void {
     else if (control.dataset.metadataDisabled !== undefined) { control.disabled = control.dataset.metadataDisabled === 'true'; delete control.dataset.metadataDisabled; }
   }
 }
-function showYoutubeStatus(message: string, percent: number | null = null, speed: number | null = null, eta: number | null = null, announced = true): void {
+type YoutubeStatusTone = 'ok' | 'err' | 'trim';
+interface InspectorFooterMessage { message: string; announced: boolean; tone?: YoutubeStatusTone; }
+type InspectorNoticeKind = 'job' | 'preview' | 'action';
+interface InspectorNotice extends InspectorFooterMessage { settings: string; kind: InspectorNoticeKind; queueId?: string; queueStatuses?: readonly QueueState[]; }
+const LIVE_DUPLICATE_STATUSES: readonly QueueState[] = ['queued', 'downloading', 'preparing', 'transferring'];
+const DOWNLOADED_DUPLICATE_STATUSES: readonly QueueState[] = [...LIVE_DUPLICATE_STATUSES, 'completed'];
+let inspectorPrompt: InspectorFooterMessage = { message: 'Select a video to inspect.', announced: false };
+let inspectorNotice: InspectorNotice | null = null;
+
+function setInspectorPrompt(message: string, announced = false): void {
+  inspectorPrompt = { message, announced };
+  inspectorNotice = null;
+  renderInspectorFooter();
+}
+
+function setInspectorNotice(message: string, announced = false, tone?: YoutubeStatusTone, kind: InspectorNoticeKind = 'action', owner?: { queueId: string; statuses: readonly QueueState[] }): void {
+  inspectorNotice = { message, announced, tone, settings: JSON.stringify(inspectorOutput()), kind, queueId: owner?.queueId, queueStatuses: owner?.statuses };
+  renderInspectorFooter();
+}
+
+function queueItemMatchesInspector(item: QueueItem): boolean {
+  const view = searchSession.view;
+  if (item.provider !== view.provider) return false;
+  if (view.provider === 'youtube') return item.videoId === view.youtube?.id;
+  if (view.provider === 'pinterest') return item.url === view.pinterest?.source;
+  if (view.provider === 'social') return item.url === view.social?.source;
+  return item.videoId === String(view.stock?.id);
+}
+
+function renderInspectorFooter(range = outputSession.range): void {
+  const view = searchSession.view;
+  const output = inspectorOutput(range);
+  if (inspectorNotice && inspectorNotice.settings !== JSON.stringify(output)) inspectorNotice = null;
+  const active = !view.metadataBusy && !view.linkEdited
+    ? queue.find((item) => item.queueId === downloadQueue.activeId && (!inspectorOpen || queueItemMatchesInspector(item))) ??
+      queue.find((item) => item.status === 'transferring' && (!inspectorOpen || queueItemMatchesInspector(item)))
+    : undefined;
+  const waiting = !view.metadataBusy && !view.linkEdited
+    ? queue.find((item) => item.status === 'queued' && (!inspectorOpen || queueItemMatchesInspector(item)))
+    : undefined;
+  const youtubeSearchInput = view.provider === 'youtube' ? document.getElementById('youtube-search-input') as HTMLInputElement | null : null;
+  const linkMessage = view.linkEdited
+    ? view.provider === 'youtube'
+      ? youtubeSearchInput && youtubeSearchInput.value.trim() !== '' && youtubeSearchInput.value.trim() === view.youtubeUrl.trim() ? 'Press Search to use this link.' : null
+      : 'Press Load to use this link.'
+    : null;
+  if (inspectorNotice?.queueId !== undefined) {
+    const owner = queue.find((item) => item.queueId === inspectorNotice!.queueId);
+    if (!owner || !inspectorNotice.queueStatuses?.includes(owner.status)) inspectorNotice = null;
+  }
+  if (inspectorNotice?.kind === 'preview' && previewSession.youtubeActive) inspectorNotice = null;
+  if (inspectorNotice?.kind !== 'action' && (active || waiting)) inspectorNotice = null;
+  if (linkMessage) inspectorNotice = null;
+  const trimmed = !view.metadataBusy && !view.linkEdited ? trimmedFooterMessage(range, output) : null;
+  let message = inspectorPrompt;
+  let progress: QueueItem | undefined;
+  if (inspectorSuccessState) message = { message: inspectorSuccessState.detailText, announced: false, tone: 'ok' };
+  else if (linkMessage) message = { message: linkMessage, announced: true };
+  else if (inspectorOpen && inspectorNotice) message = inspectorNotice;
+  else if (active) {
+    message = { message: active.message, announced: true };
+    progress = active;
+  } else if (waiting) message = { message: queueStatusText(waiting), announced: true };
+  else if (inspectorNotice) message = inspectorNotice;
+  else if (trimmed) message = { message: trimmed, announced: false, tone: 'trim' };
+  else if (!inspectorOpen && !view.metadataBusy) {
+    const finished = queue.reduce<QueueItem | undefined>((latest, item) =>
+      (item.finishedOrder ?? 0) > (latest?.finishedOrder ?? 0) ? item : latest, undefined);
+    if (finished) {
+      const tone = finished.status === 'failed' || finished.transferError || finished.actionError ? 'err' : finished.status === 'completed' ? 'ok' : undefined;
+      message = { message: queueStatusText(finished), announced: false, tone };
+    }
+  }
+  document.getElementById('detail-range-note')?.classList?.toggle?.('sr-only', !!inspectorSuccessState || message.tone === 'trim');
+  paintInspectorFooter(message.message, progress?.percent, progress?.speedBytesPerSecond, progress?.etaSeconds, message.announced, message.tone);
+}
+
+function paintInspectorFooter(message: string, percent: number | null = null, speed: number | null = null, eta: number | null = null, announced = true, tone?: YoutubeStatusTone): void {
   const details = [percent === null ? null : `${percent.toFixed(1)}%`, formatSpeed(speed), formatEta(eta)].filter(Boolean);
   const status = $('youtube-status');
   status.setAttribute?.('aria-live', (!announced || (percent !== null && /download/i.test(message))) ? 'off' : 'polite');
   status.textContent = details.length ? `${message} ${details.join(' · ')}` : message;
+  status.classList?.toggle?.('ok', tone === 'ok');
+  status.classList?.toggle?.('err', tone === 'err');
+  status.classList?.toggle?.('trim', tone === 'trim');
   ($('youtube-progress') as HTMLProgressElement).value = percent ?? 0;
+}
+interface InspectorRequest {
+  settings: string;
+  items: Map<string, boolean | null>;
+}
+interface InspectorSuccessState { queueId: string; title: string; againLabel: string; detailText: string; }
+let inspectorRequest: InspectorRequest | null = null;
+let inspectorSuccessState: InspectorSuccessState | null = null;
+
+function inspectorOutput(range = outputSession.range): OutputDefaults {
+  const output = detailOutput();
+  return searchSession.view.provider === 'youtube' && range.trimmable ? { ...output, selectionPlan: range.plan } : output;
+}
+
+function settleInspectorRequest(item: QueueItem, ok: boolean): boolean {
+  const request = inspectorRequest;
+  if (request?.items.get(item.queueId) !== null) return false;
+  request.items.set(item.queueId, ok);
+  return finishInspectorRequest(item);
+}
+
+function finishInspectorRequest(item?: QueueItem): boolean {
+  const request = inspectorRequest;
+  if (!request || inspectorSuccessState) return false;
+  // A waiting clip can be removed from Downloads before its job starts.
+  for (const [id, done] of request.items) {
+    if (done === null && !queue.some((entry) => entry.queueId === id)) request.items.set(id, false);
+  }
+  const showInInspector = currentSurface === 'search' && inspectorOpen && !searchSession.view.metadataBusy;
+  const outcomes = [...request.items.values()];
+  if ((showInInspector || !outcomes.includes(null)) && passingMessage?.queueIds?.some((id) => request.items.has(id))) dismissPassingMessage();
+  if (outcomes.includes(null)) return showInInspector;
+  if (!showInInspector) {
+    inspectorRequest = null;
+    return false;
+  }
+  const completed = outcomes.filter(Boolean).length;
+  if (completed === outcomes.length && item) {
+    inspectorSuccessState = successStateForItem(item, completed);
+    renderInspectorSuccess();
+  } else if (outcomes.length > 1) {
+    setInspectorNotice(`Downloaded ${completed} of ${outcomes.length} clips.`, false, undefined, 'job');
+  } else if (item) {
+    setInspectorNotice(queueStatusText(item), false, item.status === 'cancelled' ? undefined : 'err', 'job');
+  }
+  return true;
+}
+
+function successStateForItem(item: QueueItem, completed: number): InspectorSuccessState {
+  const name = item.fileName ?? item.title;
+  const project = document.getElementById('project-name')?.textContent?.trim() ?? '';
+  const hasProject = Boolean(project) && !/no project/i.test(project);
+  const binLabel = item.targetBin === 'clipdock' ? 'ClipDock bin' : 'Active bin';
+  const inProject = hasProject ? ` in ${project}` : '';
+  if (item.intent === 'import') {
+    return { queueId: item.queueId, title: 'Added to Media Pool', againLabel: 'Add again', detailText: `Saved ${name} into ${binLabel}${inProject}.` };
+  }
+  if (item.intent === 'playhead') {
+    return { queueId: item.queueId, title: 'Added at playhead', againLabel: 'Add again', detailText: `Saved ${name} at the playhead (${binLabel}${inProject}).` };
+  }
+  if (item.intent === 'end') {
+    return { queueId: item.queueId, title: 'Added to timeline end', againLabel: 'Add again', detailText: `Saved ${name} at timeline end (${binLabel}${inProject}).` };
+  }
+  return { queueId: item.queueId, title: 'Downloaded', againLabel: 'Download again', detailText: completed > 1 ? `Downloaded ${completed} clips.` : `Saved ${name} to Downloads.` };
+}
+function renderInspectorSuccess(): void {
+  const box = document.getElementById('inspector-success');
+  const split = document.getElementById('intent-split');
+  const active = inspectorSuccessState;
+  box?.classList?.toggle?.('hidden', !active);
+  split?.classList?.toggle?.('hidden', !!active);
+  if (!active) return;
+  setOptionalText('inspector-success-title', active.title);
+  setOptionalText('inspector-add-again-btn', active.againLabel);
+}
+function clearInspectorRequest(): void {
+  if (!inspectorRequest) return;
+  inspectorRequest = null;
+  inspectorSuccessState = null;
+  renderInspectorSuccess();
 }
 function youtubeIdFromUrl(raw: string): string | null {
   try {
@@ -1390,34 +1566,33 @@ function buildClipLoadRequest(provider: Provider, url?: string): ClipLoadRequest
   const name = selectedKey ? cardTitle : (cleanUrl || `${providerLabel(provider)} clip`);
   return { id, name, provider, url, resultId, key: selectedKey, thumbnailDataUrl: outputSession.selected?.thumbnailDataUrl ?? null };
 }
-function postPassingMessage(text: string, tone: PassingTone = 'info', action?: SearchMessageAction, fileName?: string): void {
-  passingMessage = { text, tone, action, fileName };
+function postPassingMessage(text: string, tone: PassingTone = 'info', action?: SearchMessageAction, fileName?: string, queueIds?: string[]): void {
+  passingMessage = { text, tone, action, fileName, queueIds };
+  loadingMessage = null;
   renderPassingMessage();
 }
 function setLoadingMessage(text: string | null): void {
-  if (text !== null) {
-    postPassingMessage(text, 'working');
-    return;
-  }
-  if (passingMessage?.tone === 'working') {
-    passingMessage = null;
-    renderPassingMessage();
-  }
+  if (text === null && !loadingMessage) return;
+  loadingMessage = text === null ? null : { text, tone: 'working' };
+  renderPassingMessage();
 }
 function clearTransientSearchMessages(): void {
-  if (!passingMessage) return;
+  if (!passingMessage && !loadingMessage) return;
   passingMessage = null;
+  loadingMessage = null;
   renderPassingMessage();
 }
 function dismissPassingMessage(): void {
   passingMessage = null;
+  loadingMessage = null;
   renderPassingMessage();
 }
 function renderPassingMessage(): void {
   const bar = document.getElementById('search-message');
   const textEl = document.getElementById('search-message-text');
   if (!bar || !textEl) return;
-  if (!passingMessage) {
+  const message = loadingMessage ?? passingMessage;
+  if (!message) {
     bar.hidden = true;
     bar.classList?.add?.('hidden');
     if (textEl.textContent) textEl.textContent = '';
@@ -1425,7 +1600,7 @@ function renderPassingMessage(): void {
     searchMessageAction = null;
     return;
   }
-  const { tone, action } = passingMessage;
+  const { tone, action } = message;
   bar.dataset.tone = tone;
   bar.hidden = false;
   bar.removeAttribute?.('hidden');
@@ -1453,8 +1628,9 @@ function renderPassingMessage(): void {
 }
 function fitPassingMessage(): void {
   const el = document.getElementById('search-message-text');
-  if (!el || !passingMessage) return;
-  const { text, fileName } = passingMessage;
+  const message = loadingMessage ?? passingMessage;
+  if (!el || !message) return;
+  const { text, fileName } = message;
   el.title = text;
   if (el.textContent !== text) el.textContent = text;
   if (!fileName || !el.clientWidth || el.scrollWidth <= el.clientWidth) return;
@@ -1811,12 +1987,22 @@ function updatePreviewButton(): void {
   if (monitor) { monitor.disabled = button.disabled; monitor.setAttribute('aria-label', button.getAttribute('aria-label') ?? 'Preview'); monitor.setAttribute('aria-pressed', button.getAttribute('aria-pressed') ?? 'false'); }
   const reason = document.getElementById('preview-note');
   if (reason) {
-    reason.textContent = view.provider === 'social' ? 'Preview is unavailable for pasted links.' : view.provider === 'pinterest' ? 'Pinterest preview is unavailable.' : view.provider === 'youtube' ? previewSession.failure ? 'Preview failed. Open on YouTube to continue.' : 'Adaptive quality; YouTube branding and related videos may appear.' : '';
+    const showFailure = view.provider === 'youtube' && previewSession.failure;
+    reason.textContent = view.provider === 'social' ? 'Preview is unavailable for pasted links.' : view.provider === 'pinterest' ? 'Pinterest preview is unavailable.' : view.provider === 'youtube' ? showFailure ? 'Preview failed. Open on YouTube to continue.' : 'Adaptive quality; YouTube branding and related videos may appear.' : '';
     reason.classList.toggle('hidden', isStock(view.provider));
+    reason.classList.toggle('sr-only', !showFailure);
+    reason.classList.toggle('err', showFailure);
   }
   if (view.provider === 'social') { button.title = 'Preview is unavailable for pasted links.'; button.setAttribute('aria-label', 'Preview unavailable for pasted links'); }
   else if (view.provider === 'pinterest') { button.title = 'Pinterest preview is unavailable.'; button.setAttribute('aria-label', 'Pinterest preview unavailable'); }
   else { button.removeAttribute?.('title'); }
+  const transport = document.getElementById('preview-transport');
+  if (transport) {
+    const showPreview = !button.disabled;
+    const showTc = Boolean(document.getElementById('monitor-tc')?.textContent?.trim());
+    const showAudio = view.provider === 'youtube';
+    transport.classList.toggle('hidden', !showPreview && !showTc && !showAudio);
+  }
   updateInlineCardStates();
 }
 function currentPreviewBounds(targetOverride: HTMLElement | null = null): PreviewBounds | null {
@@ -1856,7 +2042,7 @@ function scheduleYoutubePreviewBounds(): void {
   previewBoundsTimer = window.setTimeout(() => { previewBoundsTimer = null; updateYoutubePreviewBounds(); }, 16);
 }
 function reportPreviewFailure(message: string, clipId = outputSession.selected?.resultId ?? 'preview', retry?: () => void): void {
-  showYoutubeStatus(message, null, null, null, false);
+  setInspectorNotice(message, false, undefined, 'preview');
   const problemId = `preview:${clipId}`;
   addSearchProblem({
     id: problemId,
@@ -1892,7 +2078,7 @@ async function startYoutubePreview(id: string, startAt?: number, resultKey: stri
     const opened = await window.clipdockAPI.openYoutubePreview(id, startAt, bounds);
     if (previewSession.isStale(request)) return;
     if (!opened) { previewSession.setFailure(true); clearPreviewState(); reportPreviewFailure('YouTube preview could not load. Use Open on YouTube.', id, retryPreview); }
-    else { resolveSearchProblem(`preview:${id}`); updateYoutubePreviewBounds(); }
+    else { resolveSearchProblem(`preview:${id}`); renderInspectorFooter(); updateYoutubePreviewBounds(); }
   } catch { if (previewSession.isCurrent(request)) { previewSession.setFailure(true); clearPreviewState(); reportPreviewFailure('YouTube preview could not load. Use Open on YouTube.', id, retryPreview); } }
 }
 async function watchYoutube(id: string, startAt?: number): Promise<void> {
@@ -2321,6 +2507,7 @@ function stageResultFromKey(key: string, checkbox: HTMLInputElement): void {
 function openStockCard(key: string, event: Event): void {
   const current = searchSession.result(key) as PexelsAsset | undefined;
   if (!current || searchSession.view.searchBusy) return;
+  if (inspectorOpen && !inspectorError && !searchSession.view.linkEdited && outputSession.selected?.key === key) return;
   outputSession.select({ key, resultId: String(current.id), thumbnailDataUrl: current.thumbnailUrl });
   const legacy = document.getElementById('youtube-url') as HTMLInputElement | null;
   if (legacy) legacy.value = '';
@@ -2332,6 +2519,7 @@ function openStockCard(key: string, event: Event): void {
 function openYoutubeCard(key: string, event: Event): void {
   const current = searchSession.result(key) as YoutubeSearchItem | undefined;
   if (!current || searchSession.view.searchBusy) return;
+  if (inspectorOpen && !inspectorError && !searchSession.view.linkEdited && outputSession.selected?.key === key) return;
   outputSession.select({ key, resultId: current.id, thumbnailDataUrl: current.thumbnailUrl });
   const legacy = document.getElementById('youtube-url') as HTMLInputElement | null;
   if (legacy) legacy.value = current.url;
@@ -2343,6 +2531,7 @@ function openYoutubeCard(key: string, event: Event): void {
 function openPinterestCard(key: string, event: Event): void {
   const current = searchSession.result(key) as PinterestSearchItem | undefined;
   if (!current || searchSession.view.searchBusy) return;
+  if (inspectorOpen && !inspectorError && !searchSession.view.linkEdited && outputSession.selected?.key === key) return;
   outputSession.select({ key, resultId: current.id, thumbnailDataUrl: current.thumbnailUrl });
   ($('pinterest-url') as HTMLInputElement).value = current.url;
   searchSession.setLinkInput('pinterest', current.url);
@@ -2588,6 +2777,7 @@ function renderPexelsMetadata(): void {
     chip.addEventListener('click', () => { select.value = file.id; commitInspectorEdit({ quality: select.value }); renderQuality(); }); wireQualityChipKeyboard(chip); chips.append(chip);
   }
   applyDetailOutput();
+  syncMoreOptionsForClip(`${stock}:${pexels.id}:${pexels.kind}`, false);
   playSourceLock();
 }
 function renderSocialMetadata(): void {
@@ -2616,6 +2806,7 @@ function renderSocialMetadata(): void {
     chips.append(chip);
   }
   applyDetailOutput();
+  syncMoreOptionsForClip(`social:${social.id}`, false);
   playSourceLock();
 }
 function renderPinterestMetadata(): void {
@@ -2643,6 +2834,7 @@ function renderPinterestMetadata(): void {
   const chips = $('quality-chips'); chips.replaceChildren();
   const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'choice-chip'; chip.dataset.quality = 'original'; chip.textContent = 'Original'; chip.setAttribute('role', 'radio'); chip.addEventListener('click', () => { select.value = 'original'; commitInspectorEdit({ quality: select.value }); renderQuality(); }); wireQualityChipKeyboard(chip); chips.append(chip);
   applyDetailOutput();
+  syncMoreOptionsForClip(`pinterest:${pinterest.pinId}`, false);
   list?.replaceChildren();
   for (const item of pinterest.items) {
     const row = document.createElement('div'); row.className = 'pinterest-item-row'; row.dataset.itemIndex = String(item.index); row.setAttribute('role', 'listitem'); row.textContent = `Item ${item.index} · ${item.kind === 'image' ? 'Image' : 'Video'} · ${item.title}`;
@@ -2677,8 +2869,6 @@ function renderPlacementWarning(): void {
     item.setAttribute('aria-disabled', String(blocked));
     item.removeAttribute('title');
   }
-  const downloadOnly = document.getElementById('download-only-btn') as HTMLButtonElement | null;
-  if (downloadOnly) { downloadOnly.classList.toggle('hidden', value === 'download'); downloadOnly.disabled = (document.getElementById('download-youtube-btn') as HTMLButtonElement | null)?.disabled ?? true; }
   const reason = intentUnavailableReason(value);
   document.getElementById('host-warn')?.classList.toggle('show', !!reason);
   const hostWarnText = document.getElementById('host-warn-text');
@@ -2735,15 +2925,18 @@ function wireBinChoice(): void {
 }
 function renderMediaMode(): void {
   const view = searchSession.view;
+  const isYouTube = view.provider === 'youtube';
   const isPexelsPhoto = view.provider === 'pexels' && view.pexelsKind === 'photo';
   const isPinterest = view.provider === 'pinterest';
   const pinterest = view.pinterest;
   const pinterestImageOnly = isPinterest && !!pinterest && pinterest.items.length > 0 && pinterest.items.every((item) => item.kind === 'image');
-  document.getElementById('youtube-mode-controls')?.classList.toggle('hidden', view.provider !== 'youtube');
-  document.getElementById('youtube-subtitle-controls')?.classList.toggle('hidden', view.provider !== 'youtube');
-  document.getElementById('youtube-selection-controls')?.classList.toggle('hidden', view.provider !== 'youtube');
-  document.querySelector('.advanced-options')?.classList.toggle('hidden', view.provider !== 'youtube');
-  const audio = view.provider === 'youtube' && ($('youtube-media-mode') as HTMLSelectElement).value === 'audio';
+  const canTrimYoutube = isYouTube && (!view.youtube || (view.youtube.duration !== null && Number.isFinite(view.youtube.duration) && view.youtube.duration > 0));
+  document.getElementById('youtube-mode-controls')?.classList.toggle('hidden', !isYouTube);
+  document.getElementById('youtube-subtitle-controls')?.classList.toggle('hidden', !isYouTube);
+  document.getElementById('youtube-media-controls')?.classList.toggle('hidden', !isYouTube);
+  document.getElementById('youtube-selection-controls')?.classList.toggle('hidden', !canTrimYoutube);
+  document.querySelector('.advanced-options')?.classList.toggle('hidden', !canTrimYoutube);
+  const audio = isYouTube && ($('youtube-media-mode') as HTMLSelectElement).value === 'audio';
   $('profile-controls').parentElement?.classList.toggle('hidden', isPexelsPhoto || audio || pinterestImageOnly);
   $('video-controls').classList.toggle('hidden', audio || isPinterest);
   $('audio-controls').classList.toggle('hidden', !audio);
@@ -2753,19 +2946,119 @@ function renderMediaMode(): void {
   ($('youtube-subtitle-language') as HTMLSelectElement).disabled = !subtitleOn || view.metadataBusy;
   const audioToggle = document.getElementById('audio-only-toggle') as HTMLInputElement | null;
   if (audioToggle) { audioToggle.checked = audio; audioToggle.disabled = view.metadataBusy; }
-  setOptionalText('audio-only-hint', audio ? 'Sound only, in the format beside' : 'Keep picture and sound');
+  setOptionalText('audio-only-hint', audio ? 'Sound only, in the format below' : 'Keep picture and sound');
+  renderAudioFormat();
   renderRangeUi();
+  renderMoreOptionsSummary();
 }
 function renderProfile(): void { const select = $('youtube-profile') as HTMLSelectElement; const warning = document.getElementById('prores-warning'); warning?.classList.toggle('hidden', select.value !== 'editing'); for (const button of Array.from($('profile-controls').children) as HTMLButtonElement[]) { const selected = button.dataset.profile === select.value; button.classList.toggle('selected', selected); button.setAttribute('aria-checked', String(selected)); button.tabIndex = selected ? 0 : -1; } }
+function renderAudioFormat(): void {
+  const select = document.getElementById('youtube-audio-format') as HTMLSelectElement | null;
+  const chips = document.getElementById('audio-format-chips');
+  if (!select || !chips) return;
+  const value = select.value || 'mp3';
+  for (const chip of Array.from(chips.children) as HTMLButtonElement[]) {
+    const selected = chip.dataset.audioFormat === value;
+    chip.classList.toggle('selected', selected);
+    chip.setAttribute('aria-checked', String(selected));
+    chip.tabIndex = selected ? 0 : -1;
+  }
+}
+function wireAudioFormatChips(): void {
+  const chips = document.getElementById('audio-format-chips');
+  const select = document.getElementById('youtube-audio-format') as HTMLSelectElement | null;
+  if (!chips || !select) return;
+  const buttons = Array.from(chips.children) as HTMLButtonElement[];
+  const choose = (btn: HTMLButtonElement): void => {
+    select.value = btn.dataset.audioFormat ?? 'mp3';
+    commitInspectorEdit(readOutputControl('youtube', 'audioFormat'));
+    renderAudioFormat();
+  };
+  for (const btn of buttons) {
+    btn.addEventListener('click', () => choose(btn));
+    btn.addEventListener('keydown', (event) => {
+      const current = buttons.indexOf(btn);
+      const target = event.key === 'ArrowRight' || event.key === 'ArrowDown'
+        ? Math.min(buttons.length - 1, current + 1)
+        : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+          ? Math.max(0, current - 1)
+          : event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : -1;
+      if (target < 0) return;
+      event.preventDefault();
+      choose(buttons[target]);
+      buttons[target].focus?.();
+    });
+  }
+}
+const SUBTITLE_LANGUAGE_NAMES: Record<string, string> = { en: 'English', es: 'Spanish', fr: 'French', de: 'German', tr: 'Turkish' };
+function renderMoreOptionsSummary(): void {
+  const summary = document.getElementById('more-options-summary');
+  if (!summary) return;
+  const view = searchSession.view;
+  const output = detailOutput();
+  const binActive = output.targetBin === 'clipdock';
+  const binText = binActive ? 'ClipDock bin' : 'Active bin';
+  if (view.provider !== 'youtube') {
+    summary.textContent = binText;
+    summary.dataset.active = String(binActive);
+    return;
+  }
+  const range = outputSession.range;
+  const chapterCount = range.chapters.length;
+  const selectedChapters = range.selectedChapters.size;
+  const chapterText = selectedChapters > 0
+    ? `${selectedChapters} chapter${selectedChapters === 1 ? '' : 's'}`
+    : `Chapters (${chapterCount})`;
+  const subText = output.subtitles
+    ? `Subtitles: ${SUBTITLE_LANGUAGE_NAMES[output.subtitleLanguage] ?? output.subtitleLanguage}`
+    : 'Subtitles off';
+  summary.textContent = `${chapterText} · ${subText} · ${binText}`;
+  summary.dataset.active = String(selectedChapters > 0 || output.subtitles || binActive);
+}
+function syncMoreOptionsForClip(clipKey: string | null, hasChapters: boolean): void {
+  const more = document.getElementById('more-options') as HTMLDetailsElement | null;
+  if (!more) return;
+  if (clipKey === null) {
+    moreOptionsClipKey = null;
+    more.open = false;
+    return;
+  }
+  if (moreOptionsClipKey !== clipKey) {
+    moreOptionsClipKey = clipKey;
+    more.open = hasChapters;
+  }
+}
 function setPercent(element: HTMLElement | null, property: string, value: number): void { element?.style?.setProperty?.(property, `${Math.max(0, Math.min(100, value)).toFixed(3)}%`); }
+function trimmedFooterMessage(range: ItemOutputSession['range'], output: OutputDefaults): string | null {
+  if (!range.trimmable || range.full || range.invalid || !range.selection) return null;
+  const span = `${formatTimecode(range.selection.start)}–${formatTimecode(range.selection.end)} (${range.lengthText})`;
+  const binLabel = output.targetBin === 'clipdock' ? 'ClipDock bin' : 'Active bin';
+  const count = range.sections.length;
+  if (count > 1) {
+    const total = formatTimecode(range.sections.reduce((seconds, section) => seconds + section.end - section.start, 0));
+    const summary = `${count} sections (${total} in total) —`;
+    if (output.intent === 'download') return `${summary} downloaded as ${count} clips.`;
+    const destination = output.intent === 'playhead' ? `at the playhead (${binLabel})` : output.intent === 'end' ? `at timeline end (${binLabel})` : `to ${binLabel}`;
+    return `${summary} added as ${count} clips ${destination}.`;
+  }
+  if (output.intent === 'import') return `Trimmed ${span} — only this section will be added to ${binLabel}.`;
+  if (output.intent === 'playhead') return `Trimmed ${span} — only this section will be added at the playhead (${binLabel}).`;
+  if (output.intent === 'end') return `Trimmed ${span} — only this section will be added to timeline end (${binLabel}).`;
+  return `Trimmed ${span} — only this section will be downloaded.`;
+}
 function renderRangeUi(): void {
   const range = outputSession.range;
+  if (inspectorRequest && (searchSession.view.linkEdited || inspectorRequest.settings !== JSON.stringify(inspectorOutput(range)))) clearInspectorRequest();
   document.getElementById('range-slate')?.classList.toggle('full', range.full);
   setOptionalText('range-mode', range.modeLabel);
   setOptionalText('range-length', range.lengthText);
   setOptionalText('range-hint', range.hintText);
+  document.getElementById('range-trim-sep')?.classList.toggle('hidden', range.full);
+  document.getElementById('range-full-btn')?.classList.toggle('hidden', range.full);
+  document.getElementById('range-hint')?.classList.toggle('hidden', !range.invalid);
   setOptionalText('detail-range-note', range.detailNote);
   setOptionalText('monitor-tc', range.monitorTc);
+  renderInspectorFooter(range);
   const input = document.getElementById('range-in') as HTMLInputElement | null; if (input) input.placeholder = range.plan.mode === 'chapters' ? '' : '0:00';
   const out = document.getElementById('range-out') as HTMLInputElement | null; if (out) out.placeholder = range.outPlaceholder;
   const ruler = document.getElementById('range-ruler');
@@ -2869,6 +3162,7 @@ function renderMetadata(): void {
   updateCommonQualityOptions(heights.map((height) => `${height}p`));
   applyDetailOutput();
   renderSelection(); renderRangeUi();
+  syncMoreOptionsForClip(`youtube:${youtube.id}`, (youtube.chapters?.length ?? 0) > 0);
 }
 function wireQualityChipKeyboard(chip: HTMLButtonElement): void {
   chip.addEventListener('keydown', (event) => {
@@ -2893,6 +3187,7 @@ function setInspectorPoster(source: string | null, title: string): void {
 let inspectorLoading = false;
 let inspectorError: string | null = null;
 let lastClipRequest: ClipLoadRequest | null = null;
+let moreOptionsClipKey: string | null = null;
 function setInspectorError(message: string | null): void {
   inspectorError = message;
   const box = document.getElementById('inspector-error');
@@ -3024,8 +3319,7 @@ function scheduleQueueRender(immediate = false, item?: QueueItem): void {
     }
     dirtyQueueProgress.clear();
     renderQueueCounts();
-    const active = queue.find(candidate => candidate.queueId === downloadQueue.activeId);
-    if (active && !searchSession.view.metadataBusy) showYoutubeStatus(active.message, active.percent, active.speedBytesPerSecond, active.etaSeconds);
+    renderInspectorFooter();
   }, 200);
 }
 function announceQueueStatus(item: QueueItem): void {
@@ -3055,7 +3349,7 @@ function downloadsConfirmation(added: number): string {
   const waiting = queue.filter((entry) => entry.status === 'queued').length;
   return active && waiting ? `${base} ${active} downloading, ${waiting} waiting.` : base;
 }
-function reportQueueSettlement(item: QueueItem): void {
+function reportQueueSettlement(item: QueueItem, suppressPassing = false): void {
   const problemId = `job:${item.queueId}`;
   const name = item.fileName ?? item.title;
   if (item.status === 'completed') {
@@ -3070,6 +3364,7 @@ function reportQueueSettlement(item: QueueItem): void {
       return;
     }
     resolveSearchProblem(problemId);
+    if (suppressPassing) return;
     if (item.intent === 'import') { postPassingMessage(`${saved} and added it to the Media Pool.`, 'success', SHOW_DOWNLOADS_ACTION, name); return; }
     if (item.intent === 'end') { postPassingMessage(`${saved} and added it to the timeline.`, 'success', SHOW_DOWNLOADS_ACTION, name); return; }
     if (item.intent === 'playhead') { postPassingMessage(`${saved} and added it to the timeline at the playhead.`, 'success', SHOW_DOWNLOADS_ACTION, name); return; }
@@ -3080,7 +3375,7 @@ function reportQueueSettlement(item: QueueItem): void {
     addSearchProblem({ id: problemId, name, reason: item.message, actionLabel: 'Show in Downloads', runAction: () => openProblemInDownloads(problemId, item.queueId) });
     return;
   }
-  if (item.status === 'cancelled') {
+  if (item.status === 'cancelled' && !suppressPassing) {
     postPassingMessage('Stopped. Nothing was saved.', 'info', SHOW_DOWNLOADS_ACTION);
   }
 }
@@ -3157,7 +3452,11 @@ async function deleteQueueFile(item: QueueItem): Promise<void> {
 }
 function repeatQueueItem(item: QueueItem, again = false): void {
   const result = downloadQueue.repeat(item.queueId, again);
-  if (result.duplicate) { showYoutubeStatus(again ? 'Already queued.' : 'Already in downloads.', null, null, null, false); postPassingMessage('This clip is already in Downloads.', 'info', SHOW_DOWNLOADS_ACTION); focusQueueItem(result.duplicate); }
+  if (result.duplicate) {
+    setInspectorNotice(again ? 'Already queued.' : 'Already in downloads.', false, undefined, 'action', { queueId: result.duplicate, statuses: again ? LIVE_DUPLICATE_STATUSES : DOWNLOADED_DUPLICATE_STATUSES });
+    postPassingMessage('This clip is already in Downloads.', 'info', SHOW_DOWNLOADS_ACTION);
+    focusQueueItem(result.duplicate);
+  }
 }
 function retry(item: QueueItem): void { repeatQueueItem(item); }
 function downloadAgain(item: QueueItem): void { repeatQueueItem(item, true); }
@@ -3391,26 +3690,57 @@ async function enqueueSelected(): Promise<void> {
   else if (!failures.length) postPassingMessage(summary, 'info');
   renderSelectionToolbar(); renderSearchResults();
 }
-function enqueue(intent: DownloadIntent): void {
+function enqueue(again = false): void {
   const view = searchSession.view;
-  if (view.linkEdited) { showYoutubeStatus('Press Load to use this link.'); return; }
+  if (view.linkEdited) return;
   const metadata = isStock(view.provider) ? view.stock : view.provider === 'social' ? view.social : view.provider === 'pinterest' ? view.pinterest : view.youtube;
   if (!metadata) return;
   const source = 'source' in metadata ? metadata.source : '';
   const clipReq = buildClipLoadRequest(view.provider, source);
   const problemId = `enqueue:${clipReq.id}`;
   try {
-    const output = { ...detailOutput(), intent, ...(view.provider === 'youtube' ? { selectionPlan: outputSession.range.plan } : {}) };
-    const result = downloadQueue.add({ provider: view.provider, output, metadata, source, thumbnailDataUrl: outputSession.selected?.thumbnailDataUrl ?? null });
-    if (result.added) {
+    const output = inspectorOutput();
+    const settings = JSON.stringify(output);
+    const repeatIds = again && inspectorSuccessState && inspectorRequest?.settings === settings ? [...inspectorRequest.items.keys()] : [];
+    const previous = inspectorRequest;
+    if (again) clearInspectorRequest();
+    const beforeIds = new Set(queue.map((entry) => entry.queueId));
+    let duplicate: string | undefined;
+    if (repeatIds.length) {
+      for (const id of repeatIds) duplicate = downloadQueue.repeat(id, true).duplicate ?? duplicate;
+    }
+    if (!repeatIds.length || repeatIds.some((id) => !beforeIds.has(id))) {
+      duplicate = downloadQueue.add({ provider: view.provider, output, metadata, source, thumbnailDataUrl: outputSession.selected?.thumbnailDataUrl ?? null }).duplicate ?? duplicate;
+    }
+    const addedIds = queue.filter((entry) => !beforeIds.has(entry.queueId)).map((entry) => entry.queueId);
+    if (addedIds.length) {
+      if (previous && !again) clearInspectorRequest();
+      let items = new Map<string, boolean | null>(addedIds.map((id) => [id, null]));
+      if ('items' in metadata && metadata.items.length > addedIds.length) {
+        // Include matching clips already in Downloads so a retry still represents the whole Pin.
+        const rows = queue.filter((entry) => entry.provider === 'pinterest' && entry.targetBin === output.targetBin && entry.intent === 'download');
+        const pinItems = new Map<string, boolean | null>();
+        for (const part of metadata.items) {
+          const matches = rows.filter((row) => row.videoId === `${metadata.pinId}:${part.index}` && row.profile === (part.kind === 'image' ? 'original' : output.profile));
+          const pending = matches.find((row) => ['queued', 'downloading', 'preparing'].includes(row.status));
+          const completed = matches.find((row) => row.status === 'completed');
+          if (pending) pinItems.set(pending.queueId, null);
+          else if (completed) pinItems.set(completed.queueId, true);
+        }
+        items = pinItems;
+      }
+      inspectorRequest = { settings, items };
       resolveSearchProblem(problemId);
       if (clipReq.key) resolveSearchProblem(`card:${clipReq.key}`);
-      postPassingMessage(downloadsConfirmation(result.added), 'success', SHOW_DOWNLOADS_ACTION);
+      if (!passingMessage || passingMessage.queueIds?.some((id) => previous?.items.has(id))) postPassingMessage(downloadsConfirmation(addedIds.length), 'success', SHOW_DOWNLOADS_ACTION, undefined, addedIds);
+    } else if (duplicate) {
+      setInspectorNotice('Already in downloads.', false, undefined, 'action', { queueId: duplicate, statuses: DOWNLOADED_DUPLICATE_STATUSES });
+      postPassingMessage('This clip is already in Downloads.', 'info', SHOW_DOWNLOADS_ACTION);
+      focusQueueItem(duplicate);
     }
-    if (!result.added && result.duplicate) { showYoutubeStatus('Already in downloads.', null, null, null, false); postPassingMessage('This clip is already in Downloads.', 'info', SHOW_DOWNLOADS_ACTION); focusQueueItem(result.duplicate); }
   } catch (error) {
     const reason = (error as Error).message;
-    showYoutubeStatus(reason, null, null, null, false);
+    setInspectorNotice(reason);
     addSearchProblem({
       id: problemId,
       name: metadata.title,
@@ -3947,10 +4277,7 @@ window.addEventListener('DOMContentLoaded', () => {
       searchSession.setLinkInput('youtube', value);
       clearResultSelection();
       updateControls();
-      if (searchSession.view.linkEdited) {
-        showYoutubeStatus('Press Search to use this link.');
-        setText('youtube-search-status', 'Press Search to use this link.');
-      }
+      if (searchSession.view.linkEdited) setText('youtube-search-status', 'Press Search to use this link.');
       return;
     }
     renderSearchState();
@@ -4017,8 +4344,8 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('stock-key-link')?.addEventListener('click', () => { const source: StockProvider = searchSession.view.provider === 'pixabay' ? 'pixabay' : 'pexels'; void stockApi(source).open(stockApi(source).keyPage); });
   document.getElementById('search-subtitles-btn')?.addEventListener('click', () => { void searchSubtitles(); });
   document.getElementById('subtitle-search-query')?.addEventListener('input', () => { outputSession.setCueFilter((document.getElementById('subtitle-search-query') as HTMLInputElement | null)?.value ?? ''); renderSubtitleCues(); });
-  document.getElementById('range-full-btn')?.addEventListener('click', () => { outputSession.clearRange(); applyDetailOutput(); renderSelectionToolbar(); });
-  wireRangeRuler(); wireIntentMenu(); wireBinChoice();
+  document.getElementById('range-full-btn')?.addEventListener('click', () => { const restore = document.activeElement === document.getElementById('range-full-btn'); outputSession.clearRange(); applyDetailOutput(); renderSelectionToolbar(); if (restore) (document.getElementById('range-in') as HTMLElement | null)?.focus?.(); });
+  wireRangeRuler(); wireIntentMenu(); wireBinChoice(); wireAudioFormatChips();
   document.getElementById('search-retry-btn')?.addEventListener('click', () => { (document.getElementById('youtube-search-form') as HTMLFormElement | null)?.requestSubmit(); });
   document.getElementById('inspector-retry-btn')?.addEventListener('click', () => retryLastClipLoad());
   wireSearchMessage();
@@ -4026,7 +4353,6 @@ window.addEventListener('DOMContentLoaded', () => {
     const toggle = document.getElementById('audio-only-toggle') as HTMLInputElement; const mode = document.getElementById('youtube-media-mode') as HTMLSelectElement | null;
     if (!mode) return; mode.value = toggle.checked ? 'audio' : 'video'; commitInspectorEdit(readOutputControl('youtube', 'mediaMode')); updateControls();
   });
-  document.getElementById('download-only-btn')?.addEventListener('click', () => enqueue('download'));
   document.getElementById('host-banner-retry')?.addEventListener('click', retryHostFromBanner);
   for (const id of ['range-in', 'range-out']) {
     const control = document.getElementById(id);
@@ -4035,7 +4361,17 @@ window.addEventListener('DOMContentLoaded', () => {
     control?.addEventListener('blur', () => selectManualRange());
     control?.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); selectManualRange(); } });
   }
-  $('download-youtube-btn').addEventListener('click', () => enqueue(detailOutput().intent));
+  $('download-youtube-btn').addEventListener('click', () => enqueue());
+  document.getElementById('inspector-show-downloads-btn')?.addEventListener('click', () => {
+    const queueId = inspectorSuccessState?.queueId;
+    clearInspectorRequest();
+    renderRangeUi();
+    setSurface('queue');
+    if (queueId) focusQueueItem(queueId);
+  });
+  document.getElementById('inspector-add-again-btn')?.addEventListener('click', () => {
+    if (inspectorSuccessState) enqueue(true);
+  });
   document.getElementById('enqueue-selected-btn')?.addEventListener('click', () => { void enqueueSelected(); });
   document.getElementById('select-all-results-btn')?.addEventListener('click', stageAllCurrentResults);
   document.getElementById('clear-selection-btn')?.addEventListener('click', clearStagedSelection);
@@ -4043,7 +4379,7 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('youtube-intent')?.addEventListener('change', () => { commitInspectorEdit(readOutputControl('youtube', 'intent')); renderPlacementWarning(); updateControls(); });
   ($('youtube-quality') as HTMLSelectElement).addEventListener('change', () => { commitInspectorEdit(readOutputControl('youtube', 'quality')); renderQuality(); }); ($('youtube-profile') as HTMLSelectElement).addEventListener('change', () => { commitInspectorEdit(readOutputControl('youtube', 'profile')); renderProfile(); });
   ($('youtube-media-mode') as HTMLSelectElement).addEventListener('change', () => { commitInspectorEdit(readOutputControl('youtube', 'mediaMode')); updateControls(); });
-  document.getElementById('youtube-audio-format')?.addEventListener('change', () => commitInspectorEdit(readOutputControl('youtube', 'audioFormat')));
+  document.getElementById('youtube-audio-format')?.addEventListener('change', () => { commitInspectorEdit(readOutputControl('youtube', 'audioFormat')); renderAudioFormat(); });
   ($('youtube-subtitle-language') as HTMLSelectElement).addEventListener('change', () => commitInspectorEdit(readOutputControl('youtube', 'subtitleLanguage')));
   ($('youtube-subtitles') as HTMLInputElement).addEventListener('change', () => { commitInspectorEdit(readOutputControl('youtube', 'subtitles')); renderMediaMode(); });
   for (const field of Object.keys(outputControlFields) as Array<keyof typeof outputControlFields>) document.getElementById(`common-${outputControlFields[field]}`)?.addEventListener('change', () => { applyCommonDefaultsFromControls(readOutputControl('common', field)); renderCommonOutputControls(); applyDetailOutput(); });
