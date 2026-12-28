@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Get a YouTube clip into DaVinci Resolve — ClipDock Guide</title>
+  <meta name="description" content="Step-by-step guide to finding, trimming and importing a YouTube clip into DaVinci Resolve Studio using ClipDock, a free open-source Workflow Integration plugin.">
+  <link rel="canonical" href="https://srcanesen.github.io/ClipDock/guides/youtube-to-davinci-resolve.html">
+  <link rel="icon" type="image/svg+xml" href="../assets/dock-icon.svg">
+
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Get a YouTube clip into DaVinci Resolve — ClipDock Guide">
+  <meta property="og:description" content="Search or paste a YouTube link, trim In/Out points or chapters, pick H.264 or ProRes 422 LT, and send straight to your Resolve Studio project.">
+  <meta property="og:url" content="https://srcanesen.github.io/ClipDock/guides/youtube-to-davinci-resolve.html">
+  <meta property="og:image" content="https://srcanesen.github.io/ClipDock/assets/og-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Get a YouTube clip into DaVinci Resolve — ClipDock Guide">
+  <meta name="twitter:description" content="Find, trim and drop a YouTube clip inside DaVinci Resolve Studio with ClipDock.">
+  <meta name="twitter:image" content="https://srcanesen.github.io/ClipDock/assets/og-card.png">
+
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/site.js"></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "ClipDock",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "macOS, Windows",
+    "url": "https://srcanesen.github.io/ClipDock/",
+    "downloadUrl": "https://github.com/Srcanesen/ClipDock/releases/latest",
+    "license": "https://opensource.org/licenses/MIT",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="../index.html">
+        <img src="../assets/dock-icon.svg" alt="">
+        <span>ClipDock</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="../index.html#workflow">How it works</a>
+        <a href="../index.html#sources">Sources</a>
+        <a href="../index.html#install">Install</a>
+        <a href="./pexels-in-davinci-resolve.html">Pexels guide</a>
+      </nav>
+      <div class="top-actions">
+        <span class="studio-pill"><span class="studio-dot" aria-hidden="true"></span>Resolve Studio required</span>
+        <button id="theme-toggle" class="theme-btn" type="button">Light sheet</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="guide-hero">
+      <div class="guide-wrap">
+        <p class="breadcrumbs"><a href="../index.html">ClipDock</a> / Guides / YouTube to DaVinci Resolve</p>
+        <h1>Get a YouTube clip into DaVinci Resolve</h1>
+        <p class="hero-lead">
+          <strong>ClipDock</strong> is a free, open-source plugin that runs inside <strong>DaVinci Resolve Studio</strong> so you can find, trim and drop a clip without leaving Resolve.
+        </p>
+        <div class="cta-row">
+          <a class="btn primary" href="https://github.com/Srcanesen/ClipDock/releases/latest">Download ClipDock (macOS &amp; Windows)</a>
+          <a class="btn" href="https://github.com/Srcanesen/ClipDock">View on GitHub</a>
+        </div>
+      </div>
+    </section>
+
+    <article class="guide-body">
+      <div class="guide-wrap">
+        <section class="guide-section">
+          <h2>1. What you need first</h2>
+          <ul>
+            <li><strong>DaVinci Resolve Studio:</strong> ClipDock is a Workflow Integration panel. Workflow Integrations do not run in the free edition of DaVinci Resolve.</li>
+            <li><strong>ClipDock installed:</strong> Quit Resolve, run the macOS <code>.pkg</code> or Windows installer (or follow <code>INSTALL.txt</code> in the release <code>.zip</code>) from the <a href="https://github.com/Srcanesen/ClipDock/releases/latest">latest release</a>, then restart Resolve.</li>
+            <li><strong>Helper tools (not bundled):</strong> YouTube downloads and trimming require system-installed <code>yt-dlp</code>, <code>ffmpeg</code>, <code>ffprobe</code>, and either <strong>Deno 2.3+</strong> or <strong>Node.js 22+</strong> for YouTube challenge solving.</li>
+          </ul>
+          <div class="guide-card-box">
+            <h3>Install the helper tools</h3>
+            <p>On macOS with Homebrew (<code>ffmpeg</code> includes <code>ffprobe</code>):</p>
+            <div class="code-block">
+              <button class="copy-btn" type="button" data-copy="brew install yt-dlp ffmpeg deno">Copy</button>
+              <pre><code>brew install yt-dlp ffmpeg deno</code></pre>
+            </div>
+            <p>On Windows in PowerShell with WinGet:</p>
+            <div class="code-block">
+              <button class="copy-btn" type="button" data-copy="winget install --id yt-dlp.yt-dlp --exact --scope user&#10;winget install --id Gyan.FFmpeg --exact --scope user&#10;winget install --id DenoLand.Deno --exact --scope user">Copy</button>
+              <pre><code>winget install --id yt-dlp.yt-dlp --exact --scope user
+winget install --id Gyan.FFmpeg --exact --scope user
+winget install --id DenoLand.Deno --exact --scope user</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section class="guide-section">
+          <h2>2. Step-by-step inside DaVinci Resolve Studio</h2>
+          <ol>
+            <li>Open your project and timeline in DaVinci Resolve Studio.</li>
+            <li>Open <strong>Workspace › Workflow Integrations › ClipDock</strong>. Check the destination pill in the top-right corner to confirm your active project and timeline are connected.</li>
+            <li>Stay on the <strong>YouTube</strong> tab, type a search query (use the orientation buttons to narrow vertical Shorts or horizontal clips), or paste a single-video link (regular, Shorts, live, embed or YouTube Music URL) into the search box.</li>
+            <li>Click a result card to open the clip panel. To download only part of a video, enter <strong>IN</strong> and <strong>OUT</strong> times (or pick a section under <strong>Chapters</strong> or <strong>Find a subtitle line</strong> in <strong>More options</strong>).</li>
+            <li>Choose quality (such as 2160p, 1080p or 720p) or toggle <strong>Audio only</strong> (WAV, MP3 or AAC M4A). Open <strong>More options</strong> if you want optional SRT subtitles saved beside the clip or to switch between the <strong>Active bin</strong> and a dedicated <strong>ClipDock bin</strong>.</li>
+            <li>Pick an output format: <strong>Original</strong> (keeps the source container, or creates an MP4 when trimmed), <strong>Fast</strong> (H.264 MP4) or <strong>Edit-ready</strong> (ProRes 422 LT MOV).</li>
+            <li>Click <strong>Add to Media Pool</strong>, or open the arrow menu beside it to choose <strong>Add at playhead</strong>, <strong>Add at end of timeline</strong> or <strong>Download only</strong>.</li>
+          </ol>
+          <p>Downloads are saved to <code>Downloads/ClipDock</code> by default (changeable in Settings) and stay reusable in <strong>History</strong>.</p>
+        </section>
+
+        <section class="guide-section">
+          <h2>3. Common problems and fixes</h2>
+          <div class="trouble-list">
+            <div class="trouble-item">
+              <h3>ClipDock is missing from Workspace › Workflow Integrations or says Resolve is not connected</h3>
+              <p>Confirm you are running DaVinci Resolve Studio (not the free edition). If you installed from source or suspect a broken install, run <code>npm run verify:installed</code>, reinstall so <code>WorkflowIntegration.node</code> is copied from your Resolve install, and restart Resolve completely.</p>
+            </div>
+            <div class="trouble-item">
+              <h3>Error: yt-dlp, ffmpeg or ffprobe not found</h3>
+              <p>Install the missing tool and make sure it is on <code>PATH</code> for Resolve, or set <code>CLIPDOCK_YTDLP_PATH</code>, <code>CLIPDOCK_FFMPEG_PATH</code> or <code>CLIPDOCK_FFPROBE_PATH</code> to the executable's absolute path before launching Resolve, then reopen the panel.</p>
+            </div>
+            <div class="trouble-item">
+              <h3>YouTube returns 403 or reports no JavaScript runtime</h3>
+              <p>Check that <strong>Deno 2.3+</strong> or <strong>Node.js 22+</strong> is discoverable (ClipDock skips older versions). You can set <code>CLIPDOCK_DENO_PATH</code> to a specific Deno executable.</p>
+            </div>
+            <div class="trouble-item">
+              <h3>Add at playhead or Add at end of timeline is unavailable</h3>
+              <p>Make sure a timeline is open in Resolve. With a project open but no timeline, ClipDock imports into the Media Pool; with no project open, it defaults to Download only.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="guide-section">
+          <div class="right-note">
+            <h2>Right-to-use notice</h2>
+            <p>Only download and use content you own or are licensed to use. ClipDock grants no rights to third-party media. Downloading may breach a source service's terms; YouTube downloads are subject to YouTube's terms, and you are responsible for rights and following applicable laws. ClipDock supports public content only and uses no logins, cookies or proxies.</p>
+          </div>
+        </section>
+      </div>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div>
+        <p>ClipDock is MIT licensed and is not affiliated with or endorsed by Blackmagic Design, Google/YouTube, yt-dlp or any other listed service.</p>
+      </div>
+      <div class="footer-links">
+        <a href="../index.html">Back to ClipDock home</a>
+        <a href="./pexels-in-davinci-resolve.html">Guide: Use Pexels footage inside DaVinci Resolve</a>
+        <a href="https://github.com/Srcanesen/ClipDock/releases/latest">Latest Release</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

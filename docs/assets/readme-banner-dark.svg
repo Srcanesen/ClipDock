@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="72" viewBox="0 0 840 72" role="img" aria-label="ClipDock">
+  <rect x="0.5" y="0.5" width="839" height="71" rx="10" fill="#1B1612" stroke="#4A3D33"/>
+  <g transform="translate(20,16) scale(0.6250)">
+          <path d="M8 24v15a7 7 0 0 0 7 7h34a7 7 0 0 0 7-7V24" fill="none" stroke="#F3E9D8" stroke-width="6" stroke-linecap="round"/>
+          <path d="M17 16h19v7h7v-7h4a3 3 0 0 1 3 3v18a3 3 0 0 1-3 3H17a3 3 0 0 1-3-3V19a3 3 0 0 1 3-3z" fill="#E0602F"/>
+        </g>
+  <text x="74" y="45" font-family="Georgia, 'Times New Roman', serif" font-size="28" font-weight="700" letter-spacing="-0.5" fill="#F3E9D8">ClipDock</text>
+  <rect x="576" y="21" width="244" height="30" rx="15" fill="#2E251F" stroke="#4A3D33"/>
+  <text x="698" y="40" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" letter-spacing="0.4" fill="#E3A23A">WORKFLOW INTEGRATION · MIT</text>
+</svg>

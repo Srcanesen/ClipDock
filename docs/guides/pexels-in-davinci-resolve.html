@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Use Pexels footage inside DaVinci Resolve — ClipDock Guide</title>
+  <meta name="description" content="Step-by-step guide to searching and importing Pexels stock videos and photos directly inside DaVinci Resolve Studio using ClipDock.">
+  <link rel="canonical" href="https://srcanesen.github.io/ClipDock/guides/pexels-in-davinci-resolve.html">
+  <link rel="icon" type="image/svg+xml" href="../assets/dock-icon.svg">
+
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Use Pexels footage inside DaVinci Resolve — ClipDock Guide">
+  <meta property="og:description" content="Connect a free Pexels API key inside ClipDock, filter stock videos or photos by orientation, and drop B-roll straight into your Resolve Studio project.">
+  <meta property="og:url" content="https://srcanesen.github.io/ClipDock/guides/pexels-in-davinci-resolve.html">
+  <meta property="og:image" content="https://srcanesen.github.io/ClipDock/assets/og-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Use Pexels footage inside DaVinci Resolve — ClipDock Guide">
+  <meta name="twitter:description" content="Search Pexels photos and videos and drop them directly into DaVinci Resolve Studio with ClipDock.">
+  <meta name="twitter:image" content="https://srcanesen.github.io/ClipDock/assets/og-card.png">
+
+  <link rel="stylesheet" href="../assets/style.css">
+  <script src="../assets/site.js"></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "ClipDock",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "macOS, Windows",
+    "url": "https://srcanesen.github.io/ClipDock/",
+    "downloadUrl": "https://github.com/Srcanesen/ClipDock/releases/latest",
+    "license": "https://opensource.org/licenses/MIT",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="../index.html">
+        <img src="../assets/dock-icon.svg" alt="">
+        <span>ClipDock</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="../index.html#workflow">How it works</a>
+        <a href="../index.html#sources">Sources</a>
+        <a href="../index.html#install">Install</a>
+        <a href="./youtube-to-davinci-resolve.html">YouTube guide</a>
+      </nav>
+      <div class="top-actions">
+        <span class="studio-pill"><span class="studio-dot" aria-hidden="true"></span>Resolve Studio required</span>
+        <button id="theme-toggle" class="theme-btn" type="button">Light sheet</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="guide-hero">
+      <div class="guide-wrap">
+        <p class="breadcrumbs"><a href="../index.html">ClipDock</a> / Guides / Pexels in DaVinci Resolve</p>
+        <h1>Use Pexels footage inside DaVinci Resolve</h1>
+        <p class="hero-lead">
+          <strong>ClipDock</strong> is a free, open-source plugin inside <strong>DaVinci Resolve Studio</strong> that lets you search Pexels stock videos and photos and import them straight into your Media Pool or timeline.
+        </p>
+        <div class="cta-row">
+          <a class="btn primary" href="https://github.com/Srcanesen/ClipDock/releases/latest">Download ClipDock (macOS &amp; Windows)</a>
+          <a class="btn" href="https://github.com/Srcanesen/ClipDock">View on GitHub</a>
+        </div>
+      </div>
+    </section>
+
+    <article class="guide-body">
+      <div class="guide-wrap">
+        <section class="guide-section">
+          <h2>1. What you need first</h2>
+          <ul>
+            <li><strong>DaVinci Resolve Studio:</strong> ClipDock runs as a Workflow Integration panel and does not work in the free edition of DaVinci Resolve.</li>
+            <li><strong>ClipDock installed:</strong> Quit Resolve, install ClipDock from the <a href="https://github.com/Srcanesen/ClipDock/releases/latest">latest release</a>, and restart Resolve.</li>
+            <li><strong>A free Pexels API key:</strong> Request a key from the <a href="https://www.pexels.com/api/">Pexels API page</a>.</li>
+            <li><strong>Optional conversion tools (not bundled):</strong> Original Pexels files download directly; converting videos to <strong>Fast</strong> (H.264 MP4) or <strong>Edit-ready</strong> (ProRes 422 LT MOV) requires system-installed <code>ffmpeg</code> and <code>ffprobe</code>.</li>
+          </ul>
+        </section>
+
+        <section class="guide-section">
+          <h2>2. Step-by-step inside DaVinci Resolve Studio</h2>
+          <ol>
+            <li>Open your project in DaVinci Resolve Studio, then open <strong>Workspace › Workflow Integrations › ClipDock</strong>.</li>
+            <li>Select the <strong>Stock</strong> source tab and confirm <strong>Pexels</strong> is selected on the stock source toggle.</li>
+            <li>Paste your free Pexels API key into the key panel shown right on the Search page (or in ClipDock <strong>Settings</strong>) and click <strong>Connect</strong>. On macOS, the key is stored in Keychain. If you already typed a search, connecting runs it immediately.</li>
+            <li>Switch between <strong>Videos</strong> and <strong>Photos</strong> and use the orientation filter (all, vertical, horizontal or square) to match your timeline aspect ratio.</li>
+            <li>Click a result to preview it in the clip panel. Pick <strong>Original</strong>, <strong>Fast</strong> (H.264 MP4) or <strong>Edit-ready</strong> (ProRes 422 LT MOV) for videos, and choose <strong>Active bin</strong> or <strong>ClipDock bin</strong> under <strong>More options</strong>.</li>
+            <li>Click <strong>Add to Media Pool</strong>, choose <strong>Add at playhead</strong> or <strong>Add at end of timeline</strong> from the action menu, or drag the finished file from ClipDock into Resolve.</li>
+          </ol>
+          <p>Files are saved in <code>Downloads/ClipDock</code> by default (changeable in Settings) and stay accessible in <strong>History</strong>. Once a file is sent to or dragged into Resolve, ClipDock protects it from folder cleanup in Settings.</p>
+        </section>
+
+        <section class="guide-section">
+          <h2>3. Common problems and fixes</h2>
+          <div class="trouble-list">
+            <div class="trouble-item">
+              <h3>Pexels search shows disconnected or rejects the key</h3>
+              <p>Check that you pasted your Pexels API key (not a Pixabay key) into the key panel on the <strong>Stock</strong> tab while Pexels is selected, or in <strong>Settings</strong>. If secure storage fails, read the status message shown beside the key input before retrying.</p>
+            </div>
+            <div class="trouble-item">
+              <h3>Pixabay appears instead of Pexels (or photos are missing)</h3>
+              <p>Pexels and Pixabay share the <strong>Stock</strong> tab, and Pixabay only supports videos (no photos). Switch the Stock source toggle to <strong>Pexels</strong>, then choose <strong>Videos</strong> or <strong>Photos</strong>.</p>
+            </div>
+            <div class="trouble-item">
+              <h3>Fast or Edit-ready conversion fails</h3>
+              <p>Make sure <code>ffmpeg</code> and <code>ffprobe</code> are installed on your system and visible on <code>PATH</code> (or set <code>CLIPDOCK_FFMPEG_PATH</code> and <code>CLIPDOCK_FFPROBE_PATH</code> before launching Resolve). You can also download <strong>Original</strong> without converting.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="guide-section">
+          <div class="right-note">
+            <h2>Right-to-use and attribution notice</h2>
+            <p>Only download and use content you own or are licensed to use. Pexels media is subject to the <a href="https://www.pexels.com/license/">Pexels license</a>. ClipDock displays Pexels attribution alongside results and in the clip panel so you can credit creators when required.</p>
+          </div>
+        </section>
+      </div>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div>
+        <p>ClipDock is MIT licensed and is not affiliated with or endorsed by Blackmagic Design, Pexels or any other listed service.</p>
+      </div>
+      <div class="footer-links">
+        <a href="../index.html">Back to ClipDock home</a>
+        <a href="./youtube-to-davinci-resolve.html">Guide: Get a YouTube clip into DaVinci Resolve</a>
+        <a href="https://github.com/Srcanesen/ClipDock/releases/latest">Latest Release</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

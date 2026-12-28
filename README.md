@@ -1,16 +1,38 @@
-# ClipDock
+<div align="center">
 
-A free, open-source **DaVinci Resolve plugin** that finds, downloads and drops media into
-your project without leaving Resolve. Search YouTube, Pexels, Pixabay and Pinterest or
-paste a public link, then send the clip to the Media Pool, the playhead or the end of the timeline.
-ClipDock runs as a Workflow Integration panel inside DaVinci Resolve Studio.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-banner-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme-banner-light.svg">
+  <img alt="ClipDock" src="docs/assets/readme-banner-dark.svg" width="840">
+</picture>
 
-![License: MIT](https://img.shields.io/badge/License-MIT-blue)
-![DaVinci Resolve Studio 21](https://img.shields.io/badge/DaVinci_Resolve-Studio_21-orange)
-![macOS tested](https://img.shields.io/badge/macOS-tested-lightgrey)
-![Windows tested](https://img.shields.io/badge/Windows-tested-lightgrey)
+<p><strong>Find, trim and drop a clip without leaving Resolve</strong> — a free, open-source DaVinci Resolve Studio plugin for YouTube, Pexels, Pixabay, Pinterest and public social links.</p>
 
-![ClipDock with YouTube search results and the clip panel showing trim, quality and output format](docs/screenshot.jpg)
+<p>
+  <img src="docs/assets/clipdock-demo.gif" alt="ClipDock inside DaVinci Resolve Studio: searching YouTube, trimming In and Out points, choosing format and adding to the timeline" width="760">
+</p>
+
+<p>
+  <a href="https://github.com/Srcanesen/ClipDock/releases/latest">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-btn-mac-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme-btn-mac-light.svg">
+      <img alt="Download for macOS" src="docs/assets/readme-btn-mac-dark.svg" height="44">
+    </picture>
+  </a>
+  &nbsp;
+  <a href="https://github.com/Srcanesen/ClipDock/releases/latest">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-btn-win-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme-btn-win-light.svg">
+      <img alt="Download for Windows" src="docs/assets/readme-btn-win-dark.svg" height="44">
+    </picture>
+  </a>
+</p>
+
+<p><sub><strong>Resolve Studio required</strong> (does not run in the free edition) · macOS 12.3+ &amp; Windows 11 · <a href="https://srcanesen.github.io/ClipDock/">Project site &amp; guides</a></sub></p>
+
+</div>
 
 ## What it does
 
@@ -278,3 +300,9 @@ ClipDock is [MIT licensed](LICENSE). Third-party tools keep their own licenses.
 Bundled fonts use the SIL Open Font License:
 [Familjen Grotesk](static/fonts/OFL-FamiljenGrotesk.txt),
 [Fraunces](static/fonts/OFL-Fraunces.txt) and [DM Mono](static/fonts/OFL-DMMono.txt).
+
+## Community
+
+Have a question or idea? Join [GitHub Discussions](https://github.com/Srcanesen/ClipDock/discussions).
+
+If ClipDock saves you time in Resolve, consider giving the repository a star.
