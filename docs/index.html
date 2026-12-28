@@ -58,7 +58,7 @@
       </nav>
       <div class="top-actions">
         <span class="studio-pill"><span class="studio-dot" aria-hidden="true"></span>Resolve Studio required</span>
-        <button id="theme-toggle" class="theme-btn" type="button">Light sheet</button>
+        <button id="theme-toggle" class="theme-btn" type="button" aria-label="Switch to light theme">Light</button>
       </div>
     </div>
   </header>
@@ -66,10 +66,10 @@
   <main id="top">
     <section class="hero">
       <div class="wrap">
-        <p class="hero-kicker"><span>DaVinci Resolve Studio Plugin</span> · <span>MIT Open Source</span></p>
+        <p class="hero-kicker"><span>DaVinci Resolve Studio Plugin</span><span class="kicker-sep" aria-hidden="true">·</span><span>MIT Open Source</span></p>
         <h1>Find, trim and drop a clip without leaving Resolve.</h1>
         <p class="hero-lead">
-          <strong>ClipDock</strong> is a free, open-source Workflow Integration plugin that searches YouTube, Pexels, Pixabay and Pinterest or loads public links, trims before download, and imports straight into your project.
+          <strong>ClipDock</strong> is a free, open-source plugin that searches YouTube, Pexels, Pixabay and Pinterest or loads public links, trims before download, and imports into Resolve.
         </p>
         <div class="req-banner" role="note">
           <strong>Requires DaVinci Resolve Studio.</strong>
@@ -92,12 +92,12 @@
 
         <figure class="demo-stage">
           <div class="stage-frame">
-            <video id="demo-video" autoplay muted loop playsinline preload="metadata" poster="./assets/poster.png" aria-label="ClipDock walkthrough inside DaVinci Resolve Studio: searching YouTube, trimming In and Out points, choosing format and adding to timeline">
+            <video id="demo-video" autoplay muted loop playsinline preload="metadata" poster="./assets/poster.png" aria-label="ClipDock demo with sample content: searching YouTube, trimming In and Out points, choosing format and sending to the timeline">
               <source src="./assets/clipdock-demo.mp4" type="video/mp4">
             </video>
           </div>
           <figcaption class="stage-caption">
-            <span>ClipDock inside Resolve Studio: search, trim In/Out points, pick format, and send straight to your timeline.</span>
+            <span>ClipDock demo with sample content: search, trim In/Out points, pick format, and send to the timeline.</span>
             <span class="mono">NO TELEMETRY</span>
           </figcaption>
         </figure>
@@ -123,7 +123,7 @@
               <span class="step-meta">YouTube · Pexels · Pixabay · Pinterest · Social URLs</span>
             </div>
             <div class="step-media">
-              <img src="./assets/step-find.webp" alt="Close-up of ClipDock search bar and source tabs with YouTube video results" loading="lazy">
+              <img src="./assets/step-find.webp" alt="Close-up of ClipDock search bar and source tabs with YouTube video results">
             </div>
           </article>
 
@@ -135,7 +135,7 @@
               <span class="step-meta">Trimmed Original clips become MP4</span>
             </div>
             <div class="step-media">
-              <img src="./assets/step-trim.webp" alt="Close-up of ClipDock clip panel showing In and Out trim ruler, quality chips and output format options" loading="lazy">
+              <img src="./assets/step-trim.webp" alt="Close-up of ClipDock clip panel showing In and Out trim ruler, quality chips and output format options">
             </div>
           </article>
 
@@ -147,7 +147,7 @@
               <span class="step-meta">Media Pool · Playhead · Timeline end · History</span>
             </div>
             <div class="step-media">
-              <img src="./assets/step-send.webp" alt="Close-up of ClipDock action menu adding a trimmed clip directly to the active Resolve timeline" loading="lazy">
+              <img src="./assets/step-send.webp" alt="Close-up of ClipDock action menu adding a trimmed clip directly to the active Resolve timeline">
             </div>
           </article>
         </div>

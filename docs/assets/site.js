@@ -18,7 +18,10 @@
   function applyTheme(theme) {
     root.setAttribute('data-theme', theme);
     var btn = document.getElementById('theme-toggle');
-    if (btn) btn.textContent = theme === 'dark' ? 'Light sheet' : 'Darkroom';
+    if (btn) {
+      btn.textContent = theme === 'dark' ? 'Light' : 'Dark';
+      btn.setAttribute('aria-label', theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+    }
   }
 
   applyTheme(resolveInitialTheme());

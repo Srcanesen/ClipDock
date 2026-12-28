@@ -1,15 +1,17 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-banner-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme-banner-light.svg">
-  <img alt="ClipDock" src="docs/assets/readme-banner-dark.svg" width="840">
-</picture>
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme-banner-light.svg">
+    <img alt="ClipDock" src="docs/assets/readme-banner-dark.svg" width="840">
+  </picture>
+</h1>
 
 <p><strong>Find, trim and drop a clip without leaving Resolve</strong> — a free, open-source DaVinci Resolve Studio plugin for YouTube, Pexels, Pixabay, Pinterest and public social links.</p>
 
 <p>
-  <img src="docs/assets/clipdock-demo.gif" alt="ClipDock inside DaVinci Resolve Studio: searching YouTube, trimming In and Out points, choosing format and adding to the timeline" width="760">
+  <img src="docs/assets/clipdock-demo.gif" alt="ClipDock demo with sample content: searching YouTube, trimming In and Out points, choosing format and sending to the timeline" width="100%">
 </p>
 
 <p>

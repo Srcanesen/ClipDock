@@ -56,7 +56,7 @@
       </nav>
       <div class="top-actions">
         <span class="studio-pill"><span class="studio-dot" aria-hidden="true"></span>Resolve Studio required</span>
-        <button id="theme-toggle" class="theme-btn" type="button">Light sheet</button>
+        <button id="theme-toggle" class="theme-btn" type="button" aria-label="Switch to light theme">Light</button>
       </div>
     </div>
   </header>
@@ -104,16 +104,39 @@ winget install --id DenoLand.Deno --exact --scope user</code></pre>
 
         <section class="guide-section">
           <h2>2. Step-by-step inside DaVinci Resolve Studio</h2>
-          <ol>
-            <li>Open your project and timeline in DaVinci Resolve Studio.</li>
-            <li>Open <strong>Workspace › Workflow Integrations › ClipDock</strong>. Check the destination pill in the top-right corner to confirm your active project and timeline are connected.</li>
-            <li>Stay on the <strong>YouTube</strong> tab, type a search query (use the orientation buttons to narrow vertical Shorts or horizontal clips), or paste a single-video link (regular, Shorts, live, embed or YouTube Music URL) into the search box.</li>
-            <li>Click a result card to open the clip panel. To download only part of a video, enter <strong>IN</strong> and <strong>OUT</strong> times (or pick a section under <strong>Chapters</strong> or <strong>Find a subtitle line</strong> in <strong>More options</strong>).</li>
-            <li>Choose quality (such as 2160p, 1080p or 720p) or toggle <strong>Audio only</strong> (WAV, MP3 or AAC M4A). Open <strong>More options</strong> if you want optional SRT subtitles saved beside the clip or to switch between the <strong>Active bin</strong> and a dedicated <strong>ClipDock bin</strong>.</li>
-            <li>Pick an output format: <strong>Original</strong> (keeps the source container, or creates an MP4 when trimmed), <strong>Fast</strong> (H.264 MP4) or <strong>Edit-ready</strong> (ProRes 422 LT MOV).</li>
-            <li>Click <strong>Add to Media Pool</strong>, or open the arrow menu beside it to choose <strong>Add at playhead</strong>, <strong>Add at end of timeline</strong> or <strong>Download only</strong>.</li>
-          </ol>
-          <p>Downloads are saved to <code>Downloads/ClipDock</code> by default (changeable in Settings) and stay reusable in <strong>History</strong>.</p>
+          <p>Open your project and timeline in DaVinci Resolve Studio, then open <strong>Workspace › Workflow Integrations › ClipDock</strong>. Check the destination pill in the top-right corner to confirm your project and timeline are connected.</p>
+
+          <div class="guide-step">
+            <div class="guide-step-copy">
+              <h3>Step 1 — Search or paste a YouTube link</h3>
+              <p>Stay on the <strong>YouTube</strong> tab, type a search query (use the orientation buttons to narrow vertical Shorts or horizontal clips), or paste a single-video link (regular, Shorts, live, embed or YouTube Music URL) into the search box.</p>
+            </div>
+            <div class="guide-step-media">
+              <img src="../assets/step-find.webp" alt="ClipDock YouTube tab with search bar and sample search results">
+            </div>
+          </div>
+
+          <div class="guide-step">
+            <div class="guide-step-copy">
+              <h3>Step 2 — Trim In/Out points and pick a format</h3>
+              <p>Click a result card to open the clip panel. Enter <strong>IN</strong> and <strong>OUT</strong> times (or pick a section under <strong>Chapters</strong> or <strong>Find a subtitle line</strong> in <strong>More options</strong>), choose quality or <strong>Audio only</strong> (WAV, MP3, AAC) with optional SRT subtitles, and pick <strong>Original</strong> (trimmed clips become MP4), <strong>Fast</strong> (H.264 MP4) or <strong>Edit-ready</strong> (ProRes 422 LT MOV).</p>
+            </div>
+            <div class="guide-step-media">
+              <img src="../assets/step-trim.webp" alt="ClipDock clip panel with sample video showing IN and OUT trim points, quality chips and output format">
+            </div>
+          </div>
+
+          <div class="guide-step">
+            <div class="guide-step-copy">
+              <h3>Step 3 — Send to Media Pool or timeline</h3>
+              <p>Choose the <strong>Active bin</strong> or <strong>ClipDock bin</strong> in <strong>More options</strong>, then click <strong>Add to Media Pool</strong> or open the arrow menu beside it to pick <strong>Add at playhead</strong>, <strong>Add at end of timeline</strong> or <strong>Download only</strong>.</p>
+            </div>
+            <div class="guide-step-media">
+              <img src="../assets/step-send.webp" alt="ClipDock After download menu showing Download only, Add to Media Pool, Add at playhead and Add at end of timeline">
+            </div>
+          </div>
+
+          <p style="margin-top:16px;">Downloads are saved to <code>Downloads/ClipDock</code> by default (changeable in Settings) and stay reusable in <strong>History</strong>.</p>
         </section>
 
         <section class="guide-section">
