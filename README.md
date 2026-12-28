@@ -20,16 +20,14 @@
       <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-btn-mac-dark.svg">
       <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme-btn-mac-light.svg">
       <img alt="Download for macOS" src="docs/assets/readme-btn-mac-dark.svg" height="44">
-    </picture>
-  </a>
+    </picture></a>
   &nbsp;
   <a href="https://github.com/Srcanesen/ClipDock/releases/latest">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-btn-win-dark.svg">
       <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme-btn-win-light.svg">
       <img alt="Download for Windows" src="docs/assets/readme-btn-win-dark.svg" height="44">
-    </picture>
-  </a>
+    </picture></a>
 </p>
 
 <p><sub><strong>Resolve Studio required</strong> (does not run in the free edition) · macOS 12.3+ &amp; Windows 11 · <a href="https://srcanesen.github.io/ClipDock/">Project site &amp; guides</a></sub></p>
